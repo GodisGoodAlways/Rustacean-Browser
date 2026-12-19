@@ -53,6 +53,8 @@ struct WEBCOMMON_API KeyEvent {
 
     // The key at the same position on a US keyboard, or Key_Invalid where the UI can't tell.
     Web::UIEvents::KeyCode physical_key { Web::UIEvents::KeyCode::Key_Invalid };
+    // The key for the character the key types with no modifiers held, or Key_Invalid where the UI can't tell.
+    Web::UIEvents::KeyCode unmodified_key { Web::UIEvents::KeyCode::Key_Invalid };
 };
 
 inline bool is_keyboard_scroll_key(Web::UIEvents::KeyCode key, u32 modifiers)
@@ -97,6 +99,13 @@ constexpr double wheel_tick_120ths_from_pixel_delta(double pixel_delta, WheelDel
     if (precision == WheelDeltaPrecision::Precise)
         return pixel_delta * (tick_120ths_per_tick / pixels_per_precise_tick);
     return pixel_delta * (tick_120ths_per_tick / pixels_per_notch);
+}
+
+// A step of a mouse wheel with the platform's control key held zooms the browser instead of scrolling, once the page
+// has not canceled its wheel event. A touchpad's precise scrolling scrolls, with that key held or not.
+constexpr bool wheel_step_zooms_the_browser(u32 modifiers, WheelDeltaPrecision precision)
+{
+    return (modifiers & Web::UIEvents::Mod_PlatformCtrl) != 0 && precision == WheelDeltaPrecision::Discrete;
 }
 
 // Input that scrolls with a gesture, such as a touchpad, reports whether the user is still making that gesture,
@@ -192,6 +201,11 @@ struct WEBCOMMON_API MouseEvent {
     Optional<Web::ScrollbarDraggedByCompositor> scrollbar_dragged_by_compositor {};
     PointerInputData pointer_data {};
     Optional<WheelGestureMark> wheel_gesture_mark {};
+    // How far a locked pointer moved, in device pixels, which the UI measures. Every event of a locked pointer has one,
+    // and goes to the pointer-lock target of the page that holds the lock, or nowhere once that lock ended, but for the
+    // release of a button, which the page still hears of.
+    Optional<Gfx::FloatPoint> locked_pointer_movement {};
+    bool ends_middle_button_scroll { false };
 };
 
 struct WEBCOMMON_API PinchEvent {

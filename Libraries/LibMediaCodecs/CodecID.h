@@ -9,35 +9,9 @@
 #include <AK/Array.h>
 #include <AK/Format.h>
 #include <LibMediaCodecs/TrackType.h>
+#include <LibMediaCodecs/VocabularyRustFFI.h>
 
 namespace Media {
-
-enum class CodecID : u8 {
-    Unknown,
-    // On2 / Google
-    VP8,
-    VP9,
-    // MPEG
-    H264,
-    H265,
-    MP3,
-    AAC,
-    // AOMedia
-    AV1,
-    // Xiph
-    Theora,
-    Vorbis,
-    Opus,
-    FLAC,
-    // PCM
-    U8,
-    S16LE,
-    S24LE,
-    S32LE,
-    F32LE,
-    ALaw,
-    MuLaw,
-};
 
 constexpr Array all_codec_ids {
     CodecID::VP8,
@@ -58,6 +32,7 @@ constexpr Array all_codec_ids {
     CodecID::F32LE,
     CodecID::ALaw,
     CodecID::MuLaw,
+    CodecID::RawYUV,
 };
 
 inline TrackType track_type_from_codec_id(CodecID codec)
@@ -69,6 +44,7 @@ inline TrackType track_type_from_codec_id(CodecID codec)
     case CodecID::H265:
     case CodecID::Theora:
     case CodecID::AV1:
+    case CodecID::RawYUV:
         return TrackType::Video;
     case CodecID::MP3:
     case CodecID::AAC:
@@ -130,6 +106,8 @@ constexpr StringView codec_id_to_string(CodecID codec)
         return "A-law PCM"sv;
     case CodecID::MuLaw:
         return "μ-law PCM"sv;
+    case CodecID::RawYUV:
+        return "raw YUV"sv;
     }
     return "Unknown"sv;
 }

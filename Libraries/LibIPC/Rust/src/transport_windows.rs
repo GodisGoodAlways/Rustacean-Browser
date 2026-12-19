@@ -12,6 +12,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::time::Duration;
 
+use ak::time::MonotonicTime;
 use windows_sys::Win32::Foundation::HANDLE;
 use windows_sys::Win32::Networking::WinSock::SOCKET;
 use windows_sys::Win32::System::IO::OVERLAPPED_ENTRY;
@@ -19,12 +20,12 @@ use windows_sys::Win32::System::IO::OVERLAPPED_ENTRY;
 use crate::handle_broker::{self, Channel, Token};
 pub use crate::receive_queue::ReceivedMessage;
 use crate::transport::{
-    AtomicIoThreadState, AttentionList, IDLE_MEMORY_RELEASE_DELAY_IN_MILLISECONDS, Inbox, Incoming,
-    IncomingMessageObserver, IoThreadMembership, IoThreadState, MonotonicDeadline, OutgoingPayload, SharesIoThread,
-    is_shared_io_thread, lock, release_unused_allocator_memory, start_shared_io_thread, wait_for,
+    ArrivalListener, AtomicIoThreadState, AttentionList, IDLE_MEMORY_RELEASE_DELAY_IN_MILLISECONDS, Inbox, Incoming,
+    IncomingMessageObserver, IoThreadMembership, IoThreadState, OutgoingPayload, SharesIoThread, is_shared_io_thread,
+    lock, release_unused_allocator_memory, start_shared_io_thread, wait_for,
 };
-pub use crate::windows_descriptor::OwnedDescriptor;
-use crate::windows_descriptor::{handle_of, is_socket, socket_of, start_winsock};
+pub use crate::windows_descriptor::{DescriptorKind, OwnedDescriptor};
+use crate::windows_descriptor::{handle_of, socket_of, start_winsock};
 use crate::windows_io::{
     CompletionPort, Event, OverlappedSlot, ReadStart, WaitPacket, WriteStart, cancel_and_wait, finished_transfer,
     is_end_of_stream, means_peer_hung_up, peek_available, read_available, select_socket_events, set_socket_nonblocking,
@@ -308,7 +309,7 @@ enum ReadProgress {
 }
 
 struct Shared {
-    descriptor: i32,
+    descriptor: usize,
     stream: Stream,
     registry_token: u64,
     channel: Channel,
@@ -1019,7 +1020,7 @@ impl TransportWindows {
             descriptor,
             unprocessed_bytes,
         } = handle;
-        let is_socket = is_socket(descriptor.as_raw());
+        let is_socket = descriptor.is_socket();
         if is_socket {
             set_socket_nonblocking(socket_of(descriptor.as_raw()))?;
         }
@@ -1206,8 +1207,24 @@ impl TransportWindows {
         self.shared.inbox.take_incoming()
     }
 
-    pub fn wait_until_readable(&self, deadline: Option<MonotonicDeadline>) {
+    pub fn wait_until_readable(&self, deadline: Option<MonotonicTime>) {
         self.shared.inbox.wait_until_readable(deadline);
+    }
+
+    pub(crate) fn take_first_incoming_matching(
+        &self,
+        matches: impl FnMut(&[u8]) -> bool,
+        deadline: Option<MonotonicTime>,
+    ) -> Result<ReceivedMessage, crate::response_router::WaitError> {
+        self.shared.inbox.take_first_matching(matches, deadline)
+    }
+
+    pub(crate) fn has_incoming_messages(&self) -> bool {
+        self.shared.inbox.has_messages()
+    }
+
+    pub(crate) fn has_incoming_waiters(&self) -> bool {
+        self.shared.inbox.has_waiters()
     }
 
     pub fn interrupt_wait_until_readable(&self) {
@@ -1246,6 +1263,16 @@ impl TransportWindows {
         }
         drop(incoming);
         self.shared.barriers_waiting.fetch_sub(1, Ordering::AcqRel);
+    }
+
+    /// Sets what the IO thread tells of every arrival as it hands it over, and of what is there to take already. It
+    /// runs while the IO thread holds a lock, so it should only pass on what it hears.
+    pub fn set_arrival_listener(&self, listener: ArrivalListener) {
+        self.shared.inbox.set_arrival_listener(listener);
+    }
+
+    pub(crate) fn set_response_router(&self, response_router: Arc<crate::response_router::ResponseRouter>) {
+        self.shared.inbox.set_response_router(response_router);
     }
 
     pub fn set_incoming_message_observer(

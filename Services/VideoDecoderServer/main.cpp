@@ -4,10 +4,10 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <AK/Array.h>
 #include <LibCore/ArgsParser.h>
 #include <LibCore/CrashHandler.h>
 #include <LibCore/EventLoop.h>
+#include <LibCore/InheritedHandles.h>
 #include <LibCore/Platform/TaskRole.h>
 #include <LibCore/Platform/ThreadQoS.h>
 #include <LibCore/Process.h>
@@ -15,37 +15,22 @@
 #include <LibCore/System.h>
 #include <LibGfx/DrmRenderNode.h>
 #include <LibGfx/GpuDeviceIdentity.h>
-#include <LibIPC/SingleServer.h>
 #include <LibMain/Main.h>
+#include <LibMediaCodecs/Direct3D12/D3D12VideoDevice.h>
 #include <LibMediaCodecs/FFmpeg/BundledFFmpeg.h>
-#include <LibMediaCodecs/FFmpeg/FFmpegVideoDecoder.h>
 #include <LibMediaCodecs/FFmpeg/MallocTuning.h>
-#include <LibMediaCodecs/HardwareVideoDecoders.h>
 #include <LibMediaCodecs/VAAPI/VAAPIDisplay.h>
-#include <LibMediaCodecs/VideoDecoderRegistry.h>
 #include <LibMediaCodecs/Vulkan/VulkanVideoDevice.h>
 #include <LibPlatformFeatures/ProcessFeatures.h>
-#include <VideoDecoderServer/ControlConnection.h>
 #include <VideoDecoderServer/Sandbox.h>
 
 #if defined(AK_OS_LINUX) && !defined(AK_OS_ANDROID)
 #    include <LibMediaCodecs/FFmpeg/SystemFFmpeg.h>
 #endif
 
-static Media::DecoderErrorOr<NonnullOwnPtr<Media::VideoDecoder>> create_software_video_decoder(Media::CodecID codec_id, ReadonlyBytes codec_initialization_data, Media::DecoderLatency latency)
-{
-    return NonnullOwnPtr<Media::VideoDecoder> { TRY(Media::FFmpeg::FFmpegVideoDecoder::try_create(codec_id, codec_initialization_data, latency)) };
-}
-
-// Software decoders belong in the MediaServer, away from the GPU access this process will have. These are only for
-// exercising the path through this process where no hardware decoder is available, as in tests.
-static ReadonlySpan<Media::VideoDecoderRegistration> software_video_decoders_for_testing()
-{
-    static Array const decoders {
-        Media::VideoDecoderRegistration { Media::FFmpeg::FFmpegVideoDecoder::capabilities, create_software_video_decoder },
-    };
-    return decoders;
-}
+// Serves the connections of the process on the event loop of this thread, which runs once this returns 0. The hardware
+// decoders are hosted for as long as the process runs.
+extern "C" int video_decoder_server_initialize(ReadonlyBytes mach_server_name, bool host_software_decoders);
 
 ErrorOr<int> ladybird_main(Main::Arguments arguments)
 {
@@ -82,10 +67,18 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
     PlatformFeatures::ProcessFeatures::initialize_for_current_process(TRY(PlatformFeatures::ProcessFeatures::from_string(PlatformFeatures::FeatureProcess::VideoDecoderServer, platform_features)));
     auto const& features = PlatformFeatures::ProcessFeatures::the();
 
+#if defined(AK_OS_WINDOWS)
+    if (auto crash_report = Core::take_inherited_handle("crash-report"sv); !crash_report.is_error()) {
+        if (auto result = Core::CrashHandler::initialize(crash_report.value()); result.is_error())
+            warnln("Could not install crash report handler: {}", result.error());
+        (void)crash_report.release_value().release();
+    }
+#else
     if (crash_report_fd >= 0) {
         if (auto result = Core::CrashHandler::initialize(crash_report_fd); result.is_error())
             warnln("Could not install crash report handler: {}", result.error());
     }
+#endif
 
     if (wait_for_debugger)
         Core::Process::wait_for_debugger_and_break();
@@ -99,7 +92,8 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
     auto stats_log = TRY(Core::StatsLog::create(stats_log_directory, "ladybird-video"sv));
 
     Optional<Gfx::GpuDeviceIdentity> gpu_device_identity;
-    if (!gpu_device.is_empty() && features.is_enabled(PlatformFeatures::Feature::VulkanVideo)) {
+    auto decodes_on_a_gpu_device = features.is_enabled(PlatformFeatures::Feature::VulkanVideo) || features.is_enabled(PlatformFeatures::Feature::D3D12Video);
+    if (!gpu_device.is_empty() && decodes_on_a_gpu_device) {
         gpu_device_identity = Gfx::GpuDeviceIdentity::from_string(gpu_device);
         if (!gpu_device_identity.has_value())
             return Error::from_string_literal("Malformed GPU device identity");
@@ -136,21 +130,20 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
             warnln("Could not open a VA-API display for decoding video: {}", result.error());
     }
 #endif
-
-    Vector<Media::VideoDecoderRegistration> hosted_decoders;
-    auto hardware_decoders = Media::hardware_video_decoders();
-    hosted_decoders.append(hardware_decoders.data(), hardware_decoders.size());
-    if (host_software_decoders) {
-        auto software_decoders = software_video_decoders_for_testing();
-        hosted_decoders.append(software_decoders.data(), software_decoders.size());
+#ifdef AK_OS_WINDOWS
+    if (gpu_device_identity.has_value()) {
+        if (auto result = Media::D3D12VideoDevice::create_for_process(gpu_device_identity.value()); result.is_error())
+            warnln("Could not create a Direct3D 12 device for decoding video: {}", result.error());
     }
+#endif
 
     Core::CrashHandler::refresh_loaded_images();
 
     if (!disable_sandbox)
         TRY(VideoDecoderServer::apply_sandbox(mach_server_name));
 
-    auto client = TRY(IPC::take_over_accepted_client_from_system_server<VideoDecoderServer::ControlConnection>(mach_server_name, hosted_decoders));
+    if (auto result = video_decoder_server_initialize(mach_server_name.bytes(), host_software_decoders); result != 0)
+        return result;
 
     if (stats_log)
         stats_log->start_sampling();

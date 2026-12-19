@@ -15,8 +15,11 @@
 #    include <LibGfx/DrmRenderNode.h>
 #    include <LibGfx/LinuxDmaBufHandle.h>
 #    include <LibMediaCodecs/CodecID.h>
-#    include <LibMediaCodecs/CodecParameters.h>
 #    include <LibMediaCodecs/Export.h>
+
+extern "C" {
+enum class LadybirdMediaVAAPIProfile : u8;
+}
 
 namespace Media {
 
@@ -41,13 +44,13 @@ public:
 
     // Whether the driver decodes the codec's most common profile into 4:2:0 surfaces of the bit depth.
     bool decodes(CodecID, u8 bit_depth) const;
-    // Whether the driver decodes the stream into 4:2:0 surfaces of 8 or 10 bits, going by the profile and bit depth
-    // its parameters name.
-    bool decodes(ParsedCodec const&) const;
+    // Whether the driver decodes the profile into 4:2:0 surfaces of the bit depth.
+    bool decodes_profile(LadybirdMediaVAAPIProfile, u8 bit_depth) const;
 
     // Exports the surface as one dma-buf image with a plane for luma and one for interleaved chroma.
     ErrorOr<Gfx::LinuxDmaBufHandle> export_surface(u32 surface) const;
-    // Waits for the decoding into the surface to finish, which must happen before another device reads it.
+    // Waits for the decoding into the surface to finish, which must happen before another device reads it. Fails only
+    // when the bitstream could not be decoded, and ends the process when the driver fails in any other way.
     ErrorOr<void> wait_for_surface(u32 surface) const;
 
 private:

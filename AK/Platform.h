@@ -171,6 +171,17 @@
 #endif
 #define NEVER_INLINE __attribute__((noinline))
 
+// For a function that may still be running when the value that guards the stack changes, so that it does not check a
+// value that it took before the change.
+#ifdef NO_STACK_PROTECTOR
+#    undef NO_STACK_PROTECTOR
+#endif
+#if defined(AK_COMPILER_CLANG) || defined(AK_COMPILER_GCC)
+#    define NO_STACK_PROTECTOR __attribute__((no_stack_protector))
+#else
+#    define NO_STACK_PROTECTOR
+#endif
+
 #ifdef COLD
 #    undef COLD
 #endif
@@ -305,7 +316,6 @@
 
 #if defined(AK_OS_BSD_GENERIC) && !defined(AK_OS_FREEBSD) || defined(AK_OS_HAIKU) || defined(AK_OS_WINDOWS)
 #    define CLOCK_MONOTONIC_COARSE CLOCK_MONOTONIC
-#    define CLOCK_REALTIME_COARSE CLOCK_REALTIME
 #endif
 
 #ifndef AK_SYSTEM_CACHE_ALIGNMENT_SIZE

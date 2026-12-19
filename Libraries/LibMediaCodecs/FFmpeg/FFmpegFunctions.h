@@ -69,6 +69,7 @@ static_assert(sizeof(void*) != 8 || (sizeof(AVChannelCustom) == 32 && offsetof(A
     F(av_frame_ref)                         \
     F(av_frame_move_ref)                    \
     F(av_frame_get_buffer)                  \
+    F(av_frame_get_plane_buffer)            \
     F(av_buffer_ref)                        \
     F(av_buffer_unref)                      \
     F(av_hwdevice_ctx_alloc)                \
@@ -125,6 +126,8 @@ struct MEDIACODECS_API FFmpegFunctions {
     using CodecIDTable = Array<AVCodecID, all_codec_ids.size() + 1>;
     CodecIDTable codec_ids;
     AVCodecID ffmpeg_codec_id(CodecID codec_id) const { return codec_ids[to_underlying(codec_id)]; }
+
+    bool is_bundled() const;
 
 #ifdef LADYBIRD_SYSTEM_FFMPEG_NAMESPACE
     // Null if the library lacks any of the functions.

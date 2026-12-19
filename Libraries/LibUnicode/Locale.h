@@ -21,7 +21,6 @@ namespace Unicode {
 
 struct LanguageID {
     String to_string() const;
-    Utf16String to_utf16_string() const;
     bool operator==(LanguageID const&) const = default;
 
     bool is_root { false };
@@ -61,22 +60,6 @@ using Extension = AK::Variant<LocaleExtension, TransformedExtension, OtherExtens
 struct LocaleID {
     String to_string() const;
     Utf16String to_utf16_string() const;
-
-    template<typename ExtensionType>
-    Vector<Extension> remove_extension_type()
-    {
-        Vector<Extension> removed_extensions {};
-        auto tmp_extensions = move(extensions);
-
-        for (auto& extension : tmp_extensions) {
-            if (extension.has<ExtensionType>())
-                removed_extensions.append(move(extension));
-            else
-                extensions.append(move(extension));
-        }
-
-        return removed_extensions;
-    }
 
     template<typename ExtensionType, typename Callback>
     void for_each_extension_of_type(Callback&& callback)
@@ -188,10 +171,6 @@ Utf16String canonicalize_unicode_extension_values(StringView key, Utf16View valu
 
 Utf16View default_locale();
 bool is_locale_available(StringView locale);
-
-Style style_from_string(StringView style);
-Style style_from_string(Utf16View style);
-Utf16String style_to_string(Style style);
 
 Optional<Utf16String> add_likely_subtags(Utf16View);
 Optional<Utf16String> remove_likely_subtags(Utf16View);

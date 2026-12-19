@@ -23,9 +23,6 @@ public:
     Utf16String const& nonce() const;
     void set_nonce(Utf16View nonce);
 
-    void focus(Bindings::FocusOptions const& = {});
-    void blur();
-
 protected:
     void attribute_changed(Utf16FlyString const&, Optional<Utf16String> const&, Optional<Utf16String> const&, Optional<Utf16FlyString> const&);
     WebIDL::ExceptionOr<void> cloned(DOM::Node&, bool) const;

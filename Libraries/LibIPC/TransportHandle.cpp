@@ -10,6 +10,7 @@
 #include <LibIPC/Encoder.h>
 #include <LibIPC/Transport.h>
 #include <LibIPC/TransportHandle.h>
+#include <LibIPC/TransportHandleFFI.h>
 
 #if defined(AK_OS_WINDOWS)
 #    include <LibIPC/HandleBroker.h>
@@ -60,6 +61,17 @@ ErrorOr<NonnullOwnPtr<Transport>> TransportHandle::create_transport() const
     VERIFY(MACH_PORT_VALID(m_receive_right.port()));
     VERIFY(m_send_right.port() != MACH_PORT_NULL);
     return Transport::create(move(m_receive_right), move(m_send_right));
+}
+
+ErrorOr<void> TransportHandle::hand_over_to_rust(Function<void(LadybirdIPCTransportHandle)> const& hand_over) const
+{
+    VERIFY(MACH_PORT_VALID(m_receive_right.port()));
+    VERIFY(m_send_right.port() != MACH_PORT_NULL);
+    // Nothing has been read from a connection whose rights are still in a handle.
+    if (!m_unprocessed_bytes.is_empty() || !m_unprocessed_attachments.is_empty())
+        return Error::from_string_literal("TransportHandle: A Mach transport hands over nothing it read");
+    hand_over({ .receive_right = m_receive_right.release(), .send_right = m_send_right.release() });
+    return {};
 }
 
 ErrorOr<TransportHandlePair> TransportHandle::create_pair()
@@ -134,19 +146,56 @@ TransportHandle::TransportHandle(File file, ByteBuffer unprocessed_bytes, Vector
 
 ErrorOr<NonnullOwnPtr<Transport>> TransportHandle::create_transport() const
 {
+#    if defined(AK_OS_WINDOWS)
+    auto attachment = m_file.take_attachment();
+    if (attachment.is_socket())
+        return Transport::adopt_socket(attachment.release_socket(), move(m_unprocessed_bytes), move(m_unprocessed_attachments));
+    if (!m_unprocessed_attachments.is_empty())
+        return Error::from_string_literal("Transport: A Windows transport hands over no attachments");
+    return Transport::adopt_pipe(attachment.release_handle(), move(m_unprocessed_bytes));
+#    else
     return Transport::adopt_fd(m_file.take_fd(), move(m_unprocessed_bytes), move(m_unprocessed_attachments));
+#    endif
+}
+
+ErrorOr<void> TransportHandle::hand_over_to_rust(Function<void(LadybirdIPCTransportHandle)> const& hand_over) const
+{
+#    if defined(AK_OS_WINDOWS)
+    auto attachment = m_file.take_attachment();
+    if (attachment.is_socket() || !m_unprocessed_attachments.is_empty())
+        return Error::from_string_literal("TransportHandle: Rust takes over only a pipe that hands over no attachments");
+    hand_over({
+        .pipe = attachment.release_handle().release(),
+        .unprocessed_bytes = m_unprocessed_bytes.data(),
+        .unprocessed_bytes_size = m_unprocessed_bytes.size(),
+    });
+#    else
+    Vector<int> unprocessed_attachments;
+    unprocessed_attachments.ensure_capacity(m_unprocessed_attachments.size());
+    for (auto& attachment : m_unprocessed_attachments)
+        unprocessed_attachments.unchecked_append(attachment.to_fd());
+    m_unprocessed_attachments.clear();
+    hand_over({
+        .socket = m_file.take_fd(),
+        .unprocessed_bytes = m_unprocessed_bytes.data(),
+        .unprocessed_bytes_size = m_unprocessed_bytes.size(),
+        .unprocessed_attachments = unprocessed_attachments.data(),
+        .unprocessed_attachment_count = unprocessed_attachments.size(),
+    });
+#    endif
+    m_unprocessed_bytes.clear();
+    return {};
 }
 
 ErrorOr<TransportHandlePair> TransportHandle::create_pair()
 {
 #    if defined(AK_OS_WINDOWS)
     // NB: A pipe has a name while it is made, which a process in a sandbox may not give anything, so the broker makes it.
-    auto handles = TRY(HandleBroker::the().make_pipe(HandleBroker::Pipe::Duplex));
-    return TransportHandlePair { TransportHandle { File::adopt_fd(handles[0]) }, TransportHandle { File::adopt_fd(handles[1]) } };
+    auto ends = TRY(HandleBroker::the().make_pipe(HandleBroker::Pipe::Duplex));
+    return TransportHandlePair { TransportHandle { File::adopt_handle(move(ends[0])) }, TransportHandle { File::adopt_handle(move(ends[1])) } };
 #    else
-    int fds[2] {};
-    TRY(Core::System::socketpair(AF_LOCAL, SOCK_STREAM | SOCK_CLOEXEC, 0, fds));
-    return TransportHandlePair { TransportHandle { File::adopt_fd(fds[0]) }, TransportHandle { File::adopt_fd(fds[1]) } };
+    auto sockets = TRY(Core::System::socketpair(AF_LOCAL, SOCK_STREAM | SOCK_CLOEXEC, 0));
+    return TransportHandlePair { TransportHandle { File::adopt_socket(move(sockets[0])) }, TransportHandle { File::adopt_socket(move(sockets[1])) } };
 #    endif
 }
 

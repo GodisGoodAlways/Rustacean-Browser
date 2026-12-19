@@ -9,15 +9,16 @@ set(SOURCES
     ElapsedTimer.cpp
     Environment.cpp
     EventLoop.cpp
+    EventLoopFFI.cpp
     EventLoopImplementation.cpp
     EventReceiver.cpp
     File.cpp
     GeolocationAuthorization.cpp
     GeolocationProvider.cpp
     ImmutableBytes.cpp
+    InheritedHandles.cpp
     MimeData.cpp
     Notifier.cpp
-    ReportTime.cpp
     Resource.cpp
     ResourceImplementation.cpp
     ResourceImplementationFile.cpp
@@ -25,7 +26,6 @@ set(SOURCES
     SocketAddress.cpp
     StandardPaths.cpp
     StatsLog.cpp
-    SystemServerTakeover.cpp
     ThreadEventQueue.cpp
     Timer.cpp
     TimeZone.cpp
@@ -45,11 +45,11 @@ if (WIN32)
         AnonymousBufferWindows.cpp
         EventLoopImplementationWindows.cpp
         FileWindows.cpp
+        HandleWindows.cpp
         LocalServerWindows.cpp
         MappedFileWindows.cpp
         ProcessWindows.cpp
         SocketWindows.cpp
-        SocketpairWindows.cpp
         SystemWindows.cpp
         TCPServerWindows.cpp
         UDPServerWindows.cpp
@@ -59,6 +59,7 @@ else()
         AnonymousBuffer.cpp
         EventLoopImplementationUnix.cpp
         FilePosix.cpp
+        Handle.cpp
         LocalServer.cpp
         MappedFile.cpp
         Process.cpp
@@ -77,6 +78,10 @@ if (HAVE_INOTIFY)
     list(APPEND SOURCES FileWatcherInotify.cpp)
 else()
     list(APPEND SOURCES FileWatcherUnimplemented.cpp)
+endif()
+
+if (LINUX)
+    list(APPEND SOURCES Zygote.cpp)
 endif()
 
 # FIXME: Implement MemoryPressure for *BSD
@@ -138,7 +143,7 @@ if (NOT LADYBIRD_VERSION STREQUAL "")
         set(browser_is_final_release 1)
     endif()
 endif()
-string(JOIN " " browser_product_name "Ladybird" ${browser_release_stage})
+string(JOIN " " browser_product_name "${LADYBIRD_BROWSER_NAME}" ${browser_release_stage})
 configure_file(BrowserVersion.h.in BrowserVersion.h @ONLY)
 if (ENABLE_INSTALL_HEADERS)
     install(FILES "${CMAKE_CURRENT_BINARY_DIR}/BrowserVersion.h" COMPONENT Lagom_Development
@@ -179,7 +184,9 @@ if (ANDROID)
 endif()
 
 if ((APPLE AND NOT IOS) OR LINUX)
-    target_sources(LibCore PRIVATE CrashHandlerPOSIX.cpp)
+    target_sources(LibCore PRIVATE CrashHandler.cpp CrashHandlerPOSIX.cpp)
+elseif (WIN32)
+    target_sources(LibCore PRIVATE CrashHandler.cpp CrashHandlerWindows.cpp CrashReportDataWindows.cpp)
 else()
     target_sources(LibCore PRIVATE CrashHandlerUnimplemented.cpp)
 endif()

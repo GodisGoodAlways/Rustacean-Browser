@@ -26,6 +26,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Instant;
 
 use ak::Utf16String;
+use libcore_rust::args_parser::{ArgsParser, option, option_with_value};
 
 use crate::ast::ProgramType;
 use crate::compile::parse;
@@ -38,6 +39,7 @@ use crate::layout::cell::Gc;
 use crate::layout::realm::Realm;
 use crate::layout::value::Value;
 use crate::parser_error::ParserError;
+use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::Throw;
 use crate::runtime::promise::PromiseState;
 use crate::runtime::source_text_module::SourceTextModule;
@@ -564,22 +566,20 @@ fn describe_thrown_value(vm: &Vm, error_value: Value) -> TestError {
     };
     if error_value.is_object() {
         let object = error_value.as_object();
-        let name = object.get_without_side_effects(vm, &vm.names.name);
+        let name = object.get_without_side_effects(vm, &NAMES.name);
         if !name.is_undefined() && !name.is_accessor() {
             error.error_type = value_to_utf8_string_without_side_effects(name);
         } else {
-            let constructor_value = object.get_without_side_effects(vm, &vm.names.constructor);
+            let constructor_value = object.get_without_side_effects(vm, &NAMES.constructor);
             if constructor_value.is_object() {
-                let name = constructor_value
-                    .as_object()
-                    .get_without_side_effects(vm, &vm.names.name);
+                let name = constructor_value.as_object().get_without_side_effects(vm, &NAMES.name);
                 if !name.is_undefined() {
                     error.error_type = value_to_utf8_string_without_side_effects(name);
                 }
             }
         }
 
-        let message = object.get_without_side_effects(vm, &vm.names.message);
+        let message = object.get_without_side_effects(vm, &NAMES.message);
         if !message.is_undefined() && !message.is_accessor() {
             error.details = value_to_utf8_string_without_side_effects(message);
         }
@@ -786,38 +786,74 @@ struct Options {
     disable_core_dumping: bool,
 }
 
-fn parse_options(arguments: &[String]) -> Result<Options, String> {
+#[derive(Clone, Copy)]
+enum OptionTarget {
+    HarnessLocation,
+    ParseOnly,
+    Timeout,
+    DisableCoreDump,
+}
+
+const ARGS_PARSER: ArgsParser<'static, OptionTarget> = ArgsParser {
+    general_help: Some("LibJS test262 runner for streaming tests"),
+    options: &[
+        option_with_value(
+            "Directory containing the harness files",
+            "harness-location",
+            Some(b'l'),
+            Some("harness-files"),
+            OptionTarget::HarnessLocation,
+        ),
+        option(
+            "Only parse the files",
+            "parse-only",
+            Some(b'p'),
+            OptionTarget::ParseOnly,
+        ),
+        option_with_value(
+            "Seconds before test should timeout",
+            "timeout",
+            Some(b't'),
+            Some("seconds"),
+            OptionTarget::Timeout,
+        ),
+        option(
+            "Disable core dumping",
+            "disable-core-dump",
+            None,
+            OptionTarget::DisableCoreDump,
+        ),
+    ],
+    positional_arguments: &[],
+};
+
+impl Options {
+    fn accept_value(&mut self, target: OptionTarget, value: &str) -> bool {
+        match target {
+            OptionTarget::HarnessLocation => self.harness_directory = value.to_string(),
+            OptionTarget::ParseOnly => self.parse_only = true,
+            OptionTarget::Timeout => {
+                let Ok(timeout_in_seconds) = value.parse() else {
+                    return false;
+                };
+                self.timeout_in_seconds = timeout_in_seconds;
+            }
+            OptionTarget::DisableCoreDump => self.disable_core_dumping = true,
+        }
+        true
+    }
+}
+
+fn parse_options(arguments: &[String]) -> Result<Options, c_int> {
     let mut options = Options {
         harness_directory: String::new(),
         parse_only: false,
         timeout_in_seconds: 10,
         disable_core_dumping: false,
     };
-    let mut arguments = arguments.iter().skip(1);
-    while let Some(argument) = arguments.next() {
-        let (name, inline_value) = match argument.split_once('=') {
-            Some((name, value)) if name.starts_with("--") => (name, Some(value.to_string())),
-            _ => (argument.as_str(), None),
-        };
-        let mut value = |name: &str| {
-            inline_value
-                .clone()
-                .or_else(|| arguments.next().cloned())
-                .ok_or(format!("{name} needs a value"))
-        };
-        match name {
-            "-l" | "--harness-location" => options.harness_directory = value(name)?,
-            "-p" | "--parse-only" => options.parse_only = true,
-            "-t" | "--timeout" => {
-                let text = value(name)?;
-                options.timeout_in_seconds = text.parse().map_err(|_| format!("Invalid value for {name}: {text}"))?;
-            }
-            // The runtime has no debug logging to enable, so this is accepted and does nothing.
-            "-d" | "--debug" => {}
-            "--disable-core-dump" => options.disable_core_dumping = true,
-            _ => return Err(format!("Unknown option {argument}")),
-        }
-    }
+    ARGS_PARSER.parse(arguments, &mut std::io::stdout(), |target, value| {
+        options.accept_value(target, value)
+    })?;
     Ok(options)
 }
 
@@ -1229,9 +1265,6 @@ pub unsafe extern "C" fn libjs_rust_test262_runner_main(argc: c_int, argv: *cons
         .collect();
     match parse_options(&arguments) {
         Ok(options) => run(&options),
-        Err(error) => {
-            eprintln!("test262-runner: {error}");
-            1
-        }
+        Err(exit_code) => exit_code,
     }
 }

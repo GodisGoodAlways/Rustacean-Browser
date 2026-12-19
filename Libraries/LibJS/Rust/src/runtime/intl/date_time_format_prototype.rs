@@ -11,7 +11,7 @@ use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::object::Object;
 use crate::layout::value::Value;
-use crate::runtime::abstract_operations::call;
+use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::{Must, ThrowCompletionOr};
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
@@ -28,6 +28,7 @@ use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
 use crate::runtime::property_key::PropertyKey;
 use crate::runtime::prototype_object::typed_this_object;
 use crate::runtime::realm::Realm;
+use crate::runtime::temporal::now::system_utc_epoch_milliseconds;
 use crate::runtime::value::ordinary_has_instance;
 use crate::unicode::date_time_format::{self as unicode, CalendarPatternFieldValue, HourCycle};
 
@@ -85,7 +86,7 @@ fn unwrapped_this_date_time_format(vm: &Vm) -> ThrowCompletionOr<Gc<DateTimeForm
 
 impl DateTimeFormatPrototype {
     pub fn create(vm: &Vm, realm: Gc<Realm>) -> Gc<DateTimeFormatPrototype> {
-        realm.create_object(vm, |_| DateTimeFormatPrototype {
+        realm.create_prototype_object(vm, |_| DateTimeFormatPrototype {
             base: Object::new_with_prototype(
                 vm,
                 Self::CLASS,
@@ -97,7 +98,7 @@ impl DateTimeFormatPrototype {
     }
 
     fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
-        let names = &vm.names;
+        let names = &NAMES;
 
         // 11.3.7 Intl.DateTimeFormat.prototype [ %Symbol.toStringTag% ], https://tc39.es/ecma402/#sec-intl.datetimeformat.prototype-%symbol.tostringtag%
         object.define_direct_property(
@@ -158,7 +159,7 @@ impl DateTimeFormatPrototype {
     // 11.3.2 Intl.DateTimeFormat.prototype.resolvedOptions ( ), https://tc39.es/ecma402/#sec-intl.datetimeformat.prototype.resolvedoptions
     fn resolved_options(vm: &Vm) -> ThrowCompletionOr<Value> {
         let realm = vm.current_realm().expect("a built-in function runs in a realm");
-        let names = &vm.names;
+        let names = &NAMES;
 
         // 1. Let dtf be the this value.
         // 2. If the implementation supports the normative optional constructor mode of 4.3 Note 1, then
@@ -222,7 +223,7 @@ impl DateTimeFormatPrototype {
         }
 
         if !date_time_format.has_date_style() && !date_time_format.has_time_style() {
-            for_each_calendar_field(vm, |row| {
+            for_each_calendar_field(|row| {
                 match format.field(row.field) {
                     None => {}
                     Some(CalendarPatternFieldValue::FractionalSecondDigits(digits)) => {
@@ -342,8 +343,6 @@ impl DateTimeFormatPrototype {
     // 11.3.6 Intl.DateTimeFormat.prototype.formatToParts ( date ), https://tc39.es/ecma402/#sec-Intl.DateTimeFormat.prototype.formatToParts
     // 15.7.1 Intl.DateTimeFormat.prototype.formatToParts ( date ), https://tc39.es/proposal-temporal/#sec-Intl.DateTimeFormat.prototype.formatToParts
     fn format_to_parts(vm: &Vm) -> ThrowCompletionOr<Value> {
-        let realm = vm.current_realm().expect("a built-in function runs in a realm");
-
         let date_value = vm.argument(0);
 
         // 1. Let dtf be the this value.
@@ -353,16 +352,9 @@ impl DateTimeFormatPrototype {
         // 3. If date is undefined, then
         let date = if date_value.is_undefined() {
             // a. Let x be ! Call(%Date.now%, undefined).
-            FormattableDateTime::Number(
-                call(
-                    vm,
-                    Value::from_object(realm.intrinsics().date_constructor_now_function().upcast::<Object>()),
-                    Value::UNDEFINED,
-                    &[],
-                )
-                .must()
-                .as_f64(),
-            )
+            // NB: %Date.now% returns SystemUTCEpochMilliseconds(), which is taken directly, since a call can exceed
+            //     the stack limit.
+            FormattableDateTime::Number(system_utc_epoch_milliseconds())
         }
         // 4. Else,
         else {

@@ -10,7 +10,7 @@
 #include <AK/RefCounted.h>
 #include <AK/Vector.h>
 #include <LibGC/Weak.h>
-#include <LibMedia/I420Picture.h>
+#include <LibMediaCodecs/I420Picture.h>
 #include <LibWeb/Forward.h>
 
 namespace Web::MediaCapture {
@@ -26,7 +26,7 @@ public:
     void remove_track(MediaStreamTrack&);
     bool has_tracks() const { return !m_tracks.is_empty(); }
 
-    void deliver(NonnullRefPtr<Media::I420Picture> const&);
+    void deliver(NonnullRefPtr<Media::I420Picture> const&, MonotonicTime captured_at);
     void end_tracks();
     void set_tracks_muted(bool);
     // End tracks for a lost source and notify their pages in a task.

@@ -6,8 +6,11 @@
 
 #pragma once
 
+#include <AK/Error.h>
 #include <AK/Function.h>
 #include <AK/HashTable.h>
+#include <AK/Platform.h>
+#include <LibCore/Forward.h>
 
 namespace WebView {
 
@@ -16,7 +19,10 @@ public:
     ProcessMonitor(Function<void(pid_t, Optional<int> exit_status)> exit_handler);
     ~ProcessMonitor();
 
-    void add_process(pid_t pid);
+    ErrorOr<void> add_process(Core::Process const&);
+#if !defined(AK_OS_WINDOWS)
+    void handle_exited_processes();
+#endif
 
 private:
     Function<void(pid_t, Optional<int> exit_status)> m_on_process_exit;

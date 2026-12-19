@@ -105,7 +105,7 @@ impl LineDataState {
         let (building, finished) = match self {
             Self::Empty => (&[][..], &[][..]),
             Self::Building(data) => (data.line_boxes.as_slice(), &[][..]),
-            Self::Finished(data) => (&[][..], data.lines.as_slice()),
+            Self::Finished(data) => (&[][..], &data.lines[..]),
         };
         building
             .iter()
@@ -128,6 +128,9 @@ pub(crate) struct CommittedSvgFacts {
     /// The masking area of a mask box, in the user space of the element it masks. An empty area disables rendering of
     /// that element.
     pub(crate) mask_area_in_target_user_space: Option<libgfx_rust::FloatRect>,
+    /// The mask layers of the CSS box a mask box was laid out for that paint the mask, one bit per layer, where that box
+    /// has more than one mask layer.
+    pub(crate) css_mask_layers: u32,
     pub(crate) resource_content_units_are_object_bounding_box: bool,
     /// The `pathLength` of a geometry element, where its element has one.
     pub(crate) author_path_length: Option<f32>,
@@ -165,6 +168,10 @@ pub(crate) struct RootInputCells {
     /// and friends): the table's border area lies outside the grid, so it owns the part of an outer border on the far
     /// side of the first or last grid line, while a cell owns the part on the inner side of its grid lines.
     pub(crate) is_collapsed_borders_table_box: bool,
+    /// Which sizes of the box the sizing steps that set them last took from the style of the box and the layout input
+    /// its formatting context gave it alone, with no size of its contents asked for. The formatting context that
+    /// places the box decides what the placed box holds of this: see [`fragment_tree::SizeHeld`].
+    pub(crate) sizes_found_to_follow_layout_input: fragment_tree::SizeHeld,
 }
 
 impl RootInputCells {
@@ -192,11 +199,34 @@ impl RootInputCells {
         // Negative inline sizes are not allowed in CSS. We have a bug somewhere! Clamp to 0 to avoid doing too much damage.
         self.content_inline_size = clamp_to_max_dimension_value(value.max(CssPixels::default()));
         self.has_definite_inline_size = true;
+        // NB: The caller says nothing about where the size comes from. So the size no longer follows the layout input,
+        //     until a sizing step that knows that it does says so again.
+        self.sizes_found_to_follow_layout_input = self
+            .sizes_found_to_follow_layout_input
+            .without(fragment_tree::SizeHeld::INLINE.with(fragment_tree::SizeHeld::INLINE_BESIDE_FLOATS));
     }
 
     pub(crate) fn set_content_block_size(&mut self, value: CssPixels) {
         // Negative block sizes are not allowed in CSS. We have a bug somewhere! Clamp to 0 to avoid doing too much damage.
         self.content_block_size = clamp_to_max_dimension_value(value.max(CssPixels::default()));
+        self.sizes_found_to_follow_layout_input = self
+            .sizes_found_to_follow_layout_input
+            .without(fragment_tree::SizeHeld::BLOCK);
+    }
+
+    /// Which sizes of the box follow from its style and its layout input alone, as the sizing steps that set them
+    /// last found.
+    pub(crate) fn sizes_following_layout_input(&self) -> fragment_tree::SizeHeld {
+        self.sizes_found_to_follow_layout_input
+    }
+
+    /// Notes whether a sizing step found `size` of the box to follow from its style and layout input alone.
+    pub(crate) fn note_size_follows_layout_input(&mut self, size: fragment_tree::SizeHeld, follows: bool) {
+        self.sizes_found_to_follow_layout_input = if follows {
+            self.sizes_found_to_follow_layout_input.with(size)
+        } else {
+            self.sizes_found_to_follow_layout_input.without(size)
+        };
     }
 
     /// Resolves every margin, border and padding of `style`, with percentages against `basis`.
@@ -306,6 +336,8 @@ impl RootInputCells {
         if from.is_orthogonal_to(to) {
             std::mem::swap(&mut self.content_inline_size, &mut self.content_block_size);
             std::mem::swap(&mut self.has_definite_inline_size, &mut self.has_definite_block_size);
+            // NB: The sizing steps found these for the axes of the other frame.
+            self.sizes_found_to_follow_layout_input = fragment_tree::SizeHeld::NONE;
         }
         self
     }
@@ -538,8 +570,7 @@ pub(crate) fn cells_before_sizing(
 ) -> RootInputCells {
     assert!(!node.is_invalid());
     let facts = NodeFacts::new(pass, node);
-
-    let style = StyleValues::for_node(pass, node);
+    let style = facts.style();
     let percentage_basis_inline_size = constraints.percentage_basis_inline_size;
     let percentage_basis_block_size = constraints.percentage_basis_block_size;
 
@@ -615,7 +646,7 @@ pub(crate) fn cells_before_sizing(
                 && facts.display().is_block_outside()
                 && facts.parent_is_unfloated_flow_container()
                 && containing_block_has_definite_size(Axis::Inline)
-                && !formatting_context::frame_established_by(pass, node).is_orthogonal_to(pass.frame)
+                && !geometry::Frame::of(style.writing_mode()).is_orthogonal_to(pass.frame)
             {
                 let available = containing_block_size_for_axis(Axis::Inline);
                 return Some(clamp_to_max_dimension_value(
@@ -676,31 +707,32 @@ pub(crate) fn cells_before_sizing(
         )))
     };
 
-    let min_inline_size = is_definite_size(style.min_width(), Axis::Inline);
-    let max_inline_size = is_definite_size(style.max_width(), Axis::Inline);
-    let min_block_size = is_definite_size(style.min_height(), Axis::Block);
-    let max_block_size = is_definite_size(style.max_height(), Axis::Block);
     let mut content_inline_size = is_definite_size(style.width(), Axis::Inline);
     let mut content_block_size = is_definite_size(style.height(), Axis::Block);
 
-    cells.has_definite_inline_size = content_inline_size.is_some();
-    cells.has_definite_block_size = content_block_size.is_some();
+    // A limit only matters on an axis with a definite size. Apply the maximum first so the
+    // minimum wins. Both the size and its limits are already clamped by is_definite_size().
     if let Some(size) = content_inline_size.as_mut() {
-        if let Some(minimum) = min_inline_size {
-            *size = clamp_to_max_dimension_value((*size).max(minimum));
+        if let Some(maximum) = is_definite_size(style.max_width(), Axis::Inline) {
+            *size = (*size).min(maximum);
         }
-        if let Some(maximum) = max_inline_size {
-            *size = clamp_to_max_dimension_value((*size).min(maximum));
+        // An automatic minimum places no limit here, where an automatic inline size would stretch the box.
+        if !crate::layout::sizing_context::is_plain_auto(style.min_width())
+            && let Some(minimum) = is_definite_size(style.min_width(), Axis::Inline)
+        {
+            *size = (*size).max(minimum);
         }
     }
     if let Some(size) = content_block_size.as_mut() {
-        if let Some(minimum) = min_block_size {
-            *size = clamp_to_max_dimension_value((*size).max(minimum));
+        if let Some(maximum) = is_definite_size(style.max_height(), Axis::Block) {
+            *size = (*size).min(maximum);
         }
-        if let Some(maximum) = max_block_size {
-            *size = clamp_to_max_dimension_value((*size).min(maximum));
+        if let Some(minimum) = is_definite_size(style.min_height(), Axis::Block) {
+            *size = (*size).max(minimum);
         }
     }
+    cells.has_definite_inline_size = content_inline_size.is_some();
+    cells.has_definite_block_size = content_block_size.is_some();
     cells.content_inline_size = content_inline_size.unwrap_or_default();
     cells.content_block_size = content_block_size.unwrap_or_default();
 

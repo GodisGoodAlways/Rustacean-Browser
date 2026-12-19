@@ -35,10 +35,6 @@ static int memfd_create(char const* name, unsigned int flags)
 }
 #endif
 
-#if defined(AK_OS_LINUX)
-#    include <sys/sendfile.h>
-#endif
-
 #if defined(AK_OS_MACOS) || defined(AK_OS_IOS)
 #    include <mach-o/dyld.h>
 #    include <mach/vm_statistics.h>
@@ -220,15 +216,6 @@ ErrorOr<void> commit_memory(void* address, size_t size, MemoryTag tag)
     auto* ptr = ::mmap(address, size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, mmap_anonymous_fd(tag), 0);
     if (ptr == MAP_FAILED)
         return Error::from_syscall("mmap"sv, errno);
-    return {};
-}
-
-ErrorOr<void> protect_memory_readonly(void* address, size_t size)
-{
-    if (size == 0)
-        return {};
-    if (::mprotect(address, size, PROT_READ) < 0)
-        return Error::from_syscall("mprotect"sv, errno);
     return {};
 }
 
@@ -548,15 +535,20 @@ ErrorOr<bool> isatty(int fd)
     return rc == 1;
 }
 
-ErrorOr<TerminalSize> terminal_size(int fd)
+ErrorOr<bool> isatty(Handle const& handle)
+{
+    return isatty(handle.fd());
+}
+
+ErrorOr<TerminalSize> terminal_size(Handle const& handle)
 {
     struct winsize ws {};
-    if (::ioctl(fd, TIOCGWINSZ, &ws) < 0)
+    if (::ioctl(handle.fd(), TIOCGWINSZ, &ws) < 0)
         return Error::from_syscall("ioctl"sv, errno);
     return TerminalSize { ws.ws_col, ws.ws_row };
 }
 
-ErrorOr<void> enable_ansi_escape_sequence_processing(int)
+ErrorOr<void> enable_ansi_escape_sequence_processing(Handle const&)
 {
     // POSIX terminals interpret escape sequences natively.
     return {};
@@ -646,12 +638,12 @@ ErrorOr<void> utimensat(int fd, StringView path, struct timespec const times[2],
     return {};
 }
 
-ErrorOr<int> socket(int domain, int type, int protocol)
+ErrorOr<SocketHandle> socket(int domain, int type, int protocol)
 {
     auto fd = ::socket(domain, type, protocol);
     if (fd < 0)
         return Error::from_syscall("socket"sv, errno);
-    return fd;
+    return SocketHandle::adopt(fd);
 }
 
 ErrorOr<void> set_socket_blocking(int socket, bool enabled)
@@ -674,12 +666,12 @@ ErrorOr<void> listen(int sockfd, int backlog)
     return {};
 }
 
-ErrorOr<int> accept(int sockfd, struct sockaddr* address, socklen_t* address_length)
+ErrorOr<SocketHandle> accept(int sockfd, struct sockaddr* address, socklen_t* address_length)
 {
     auto fd = ::accept(sockfd, address, address_length);
     if (fd < 0)
         return Error::from_syscall("accept"sv, errno);
-    return fd;
+    return SocketHandle::adopt(fd);
 }
 
 ErrorOr<void> connect(int sockfd, struct sockaddr const* address, socklen_t address_length)
@@ -742,6 +734,14 @@ ErrorOr<AddressInfoVector> getaddrinfo(char const* nodename, char const* servnam
     struct addrinfo* results = nullptr;
 
     int const rc = ::getaddrinfo(nodename, servname, &hints, &results);
+    // Some systems return EAI_NONAME for both missing names and missing address families.
+    // Others use EAI_NODATA for the latter.
+    if (rc == EAI_NONAME)
+        return AddressInfoVector { {}, nullptr };
+#ifdef EAI_NODATA
+    if (rc == EAI_NODATA)
+        return AddressInfoVector { {}, nullptr };
+#endif
     if (rc != 0) {
         if (rc == EAI_SYSTEM) {
             return Error::from_syscall("getaddrinfo"sv, errno);
@@ -787,14 +787,15 @@ ErrorOr<void> getpeername(int sockfd, struct sockaddr* address, socklen_t* addre
     return {};
 }
 
-ErrorOr<void> socketpair(int domain, int type, int protocol, int sv[2])
+ErrorOr<Array<SocketHandle, 2>> socketpair(int domain, int type, int protocol)
 {
+    int sv[2] {};
     if (::socketpair(domain, type, protocol, sv) < 0)
         return Error::from_syscall("socketpair"sv, errno);
-    return {};
+    return Array<SocketHandle, 2> { SocketHandle::adopt(sv[0]), SocketHandle::adopt(sv[1]) };
 }
 
-ErrorOr<Array<int, 2>> pipe2(int flags, PipeReadEnd)
+static ErrorOr<Array<int, 2>> create_pipe(int flags)
 {
     Array<int, 2> fds;
 
@@ -832,6 +833,12 @@ ErrorOr<Array<int, 2>> pipe2(int flags, PipeReadEnd)
 #endif
 
     return fds;
+}
+
+ErrorOr<Array<Handle, 2>> pipe2(int flags, PipeReadEnd)
+{
+    auto fds = TRY(create_pipe(flags));
+    return Array<Handle, 2> { Handle::adopt(fds[0]), Handle::adopt(fds[1]) };
 }
 
 ErrorOr<void> access(StringView pathname, int mode, int flags)
@@ -999,37 +1006,14 @@ ErrorOr<void> set_close_on_exec(int fd, bool enabled)
     return {};
 }
 
-ErrorOr<size_t> transfer_file_through_socket(int source_fd, int target_fd, size_t source_offset, size_t source_length)
+ErrorOr<void> set_close_on_exec(Handle const& handle, bool enabled)
 {
-#if defined(AK_OS_LINUX)
-    auto sent = ::sendfile(target_fd, source_fd, reinterpret_cast<off_t*>(&source_offset), source_length);
-    if (sent < 0)
-        return Error::from_syscall("sendfile"sv, errno);
-    return sent;
-#elif defined(AK_OS_MACOS)
-    auto sent_length = static_cast<off_t>(source_length);
-    if (sent_length == 0)
-        return 0;
-    auto result = ::sendfile(source_fd, target_fd, static_cast<off_t>(source_offset), &sent_length, nullptr, 0);
-    if (result != 0) {
-        if ((errno != EAGAIN && errno != EINTR) || sent_length == 0)
-            return Error::from_syscall("sendfile"sv, errno);
-    }
-    return sent_length;
-#else
-    static auto page_size = PAGE_SIZE;
+    return set_close_on_exec(handle.fd(), enabled);
+}
 
-    // mmap requires the offset to be page-aligned, so we must handle that here.
-    auto aligned_source_offset = (source_offset / page_size) * page_size;
-    auto offset_adjustment = source_offset - aligned_source_offset;
-    auto mapped_source_length = source_length + offset_adjustment;
-
-    // FIXME: We could use MappedFile here if we update it to support offsets and not auto-close the source fd.
-    auto* mapped = TRY(mmap(nullptr, mapped_source_length, PROT_READ, MAP_SHARED, source_fd, aligned_source_offset));
-    ScopeGuard guard { [&]() { (void)munmap(mapped, mapped_source_length); } };
-
-    return write(target_fd, { static_cast<u8*>(mapped) + offset_adjustment, source_length });
-#endif
+ErrorOr<void> set_close_on_exec(SocketHandle const& socket, bool enabled)
+{
+    return set_close_on_exec(socket.fd(), enabled);
 }
 
 }

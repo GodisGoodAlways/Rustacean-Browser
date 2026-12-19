@@ -10,12 +10,9 @@
 
 #include <AK/Debug.h>
 #include <AK/ScopeGuard.h>
-#include <LibFetch/Fetch/Infrastructure/HTTP/MIME.h>
 #include <LibFetch/ReferrerPolicy/AbstractOperations.h>
 #include <LibGC/Heap.h>
 #include <LibGC/Root.h>
-#include <LibJS/HostClassBuilder.h>
-#include <LibJS/Runtime/VM.h>
 #include <LibWeb/CSS/CSSImportRule.h>
 #include <LibWeb/CSS/CSSStyleSheet.h>
 #include <LibWeb/CSS/Fetch.h>
@@ -28,13 +25,15 @@
 #include <LibWeb/DOM/DocumentLoadEventDelayer.h>
 #include <LibWeb/Fetch/Infrastructure/HTTP/ResponseView.h>
 #include <LibWeb/HTML/Window.h>
+#include <LibWeb/StyleEngineRustFFI.h>
+#include <LibWebCommon/Fetch/Infrastructure/HTTP/MIME.h>
 
 namespace Web::CSS {
 
 using Parser::ValueParserFFI::NativeRule;
 
 // NB: Implemented in Libraries/LibWeb/Bindings/Rust/src/css/exports.rs.
-extern "C" void* web_css_import_rule_create(void* vm, NativeRule const* rule, void* import, void* sheet);
+extern "C" void* web_css_import_rule_create(NativeRule const* rule, void* import, void* sheet);
 
 // NB: What the implementation of CSSImportRule in Rust asks of the C++ code of LibWeb.
 extern "C" {
@@ -160,7 +159,7 @@ CSSImportRule& StyleSheetImport::cssom_rule() const
         auto import = StyleSheetImportCell::create(const_cast<StyleSheetImport&>(*this));
         auto* sheet = parent_style_sheet();
         // NB: The new object tells this import that it is its rule.
-        web_css_import_rule_create(JS::HostABI::vm_to_abi(JS::VM::the()), native_rule().handle(), static_cast<GC::Cell*>(import.ptr()), sheet ? &sheet->cssom_sheet() : nullptr);
+        web_css_import_rule_create(native_rule().handle(), static_cast<GC::Cell*>(import.ptr()), sheet ? &sheet->cssom_sheet() : nullptr);
     }
     return *m_cssom_rule;
 }
@@ -174,8 +173,8 @@ void StyleSheetImport::set_cssom_rule(CSSImportRule& rule)
 URL const& StyleSheetImport::url() const
 {
     if (!m_cached_url.has_value()) {
-        auto value = StyleValue::adopt_rust_style_value_data(StyleValueFFI::rust_style_value_retain(static_cast<StyleValueFFI::StyleValueData const*>(m_rule.url_data())));
-        m_cached_url = value->as_url().url();
+        auto const& url = *static_cast<StyleValueFFI::StyleValueData const*>(m_rule.url_data())->url._0;
+        m_cached_url = url_from_rust_data(url.url, url.url_type, url.modifiers);
     }
     return *m_cached_url;
 }
@@ -186,7 +185,7 @@ void StyleSheetImport::set_parent_style_sheet(StyleSheetState* parent_style_shee
         m_parent_style_sheet->native_sheet().set_import(m_identity, nullptr);
         if (m_style_sheet && m_parent_style_sheet.ptr() != parent_style_sheet) {
             for (auto owner : m_parent_style_sheet->owning_documents_or_shadow_roots())
-                m_style_sheet->remove_owning_document_or_shadow_root(*owner);
+                StyleEngineFFI::rust_style_sheet_remove_owner(m_style_sheet->native_sheet().handle(), owner.ptr());
         }
         m_parent_style_sheet->remove_critical_subresource(*this);
     }
@@ -201,7 +200,7 @@ void StyleSheetImport::set_parent_style_sheet(StyleSheetState* parent_style_shee
     if (m_style_sheet && parent_style_sheet) {
         parent_style_sheet->native_sheet().set_import(m_identity, &m_style_sheet->native_sheet());
         for (auto owning_document_or_shadow_root : parent_style_sheet->owning_documents_or_shadow_roots())
-            m_style_sheet->add_owning_document_or_shadow_root(*owning_document_or_shadow_root);
+            StyleEngineFFI::rust_style_sheet_add_owner(m_style_sheet->native_sheet().handle(), owning_document_or_shadow_root.ptr());
     }
 
     if (loading_state() != StyleSheetState::LoadingState::Unloaded)
@@ -358,12 +357,12 @@ void StyleSheetImport::set_style_sheet(NonnullRefPtr<StyleSheetState> style_shee
     if (m_parent_style_sheet) {
         m_parent_style_sheet->native_sheet().set_import(m_identity, &m_style_sheet->native_sheet());
         for (auto owning_document_or_shadow_root : m_parent_style_sheet->owning_documents_or_shadow_roots())
-            m_style_sheet->add_owning_document_or_shadow_root(*owning_document_or_shadow_root);
+            StyleEngineFFI::rust_style_sheet_add_owner(m_style_sheet->native_sheet().handle(), owning_document_or_shadow_root.ptr());
     }
 
     // The rules the import brings in arrive now, at the position the import already holds.
     if (m_parent_style_sheet)
-        record_imported_style_sheet_loaded(m_identity, *m_parent_style_sheet);
+        StyleEngineFFI::rust_sheet_record_rule_inserted(m_parent_style_sheet->native_sheet().handle(), nullptr, m_identity);
     m_style_sheet->invalidate_owners();
 }
 

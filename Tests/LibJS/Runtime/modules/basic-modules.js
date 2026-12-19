@@ -181,6 +181,12 @@ describe("in- and exports", () => {
         const result = expectModulePassed("./module-with-default.mjs");
         expect(result).toHaveProperty("defaultValue");
         expect(result.default).toBe(result.defaultValue);
+        expect(result.liveValue).toBe("updated");
+    });
+
+    test("an import or re-export can have an empty module specifier", () => {
+        const result = expectModulePassed("./empty-specifier/index.mjs");
+        expect(result.reexported).toBe(42);
     });
 
     test("can re-export an imported binding as default", () => {
@@ -190,6 +196,10 @@ describe("in- and exports", () => {
 
     test("declaration exports which can be used in the module it self", () => {
         expectModulePassed("./declarations-tests.mjs");
+    });
+
+    test("functions called by the name of an import or declaration get undefined as this", () => {
+        expectModulePassed("./call-imported-function.mjs");
     });
 
     test("var declarations can repeat a name", () => {
@@ -221,6 +231,16 @@ describe("in- and exports", () => {
         expect(result).not.toHaveProperty("only");
         expect(result.readB()).toBe(4);
         expectModulePassed("./trailing-nul-import-names.mjs");
+    });
+
+    test("string module names decode escape sequences", () => {
+        const result = expectModulePassed("./escaped-export-names.mjs");
+        expect(result.A).toBe(1);
+        expect(result["C\nD"]).toBe(2);
+        expect(result["😀"]).toBe(3);
+        expect(result["😀\t"]).toBe(4);
+        expect(result.linecontinuation).toBe(5);
+        expect(result).not.toHaveProperty("x41");
     });
 
     test("can combine string and default exports", () => {
@@ -270,6 +290,10 @@ describe("in- and exports", () => {
         expectModulePassed("./namespace-re-export-entry.mjs");
     });
 
+    test("namespace reads see the current values of bindings", () => {
+        expectModulePassed("./namespace-live-bindings.mjs");
+    });
+
     test("import variable before import statement behaves as undefined and non mutable variable", () => {
         expectModulePassed("./accessing-var-import-before-decl.mjs");
     });
@@ -284,6 +308,16 @@ describe("in- and exports", () => {
 
     test("can have top level using declarations which trigger at the end of running a module", () => {
         expectModulePassed("./top-level-dispose.mjs");
+    });
+
+    test("module evaluation waits for asynchronous disposal before resolving the import", () => {
+        let order = null;
+        import("./top-level-async-dispose.mjs").then(module => {
+            order = module.order;
+            order.push("imported");
+        });
+        runQueuedPromiseJobs();
+        expect(order).toEqual(["body", "before await", "queued", "after await", "sync", "imported"]);
     });
 
     test("default export of parenthesized named class expression", () => {
@@ -372,6 +406,7 @@ describe("scoping in modules", () => {
         expect(result.constantAssignmentThrows).toBeTrue();
         expect(result.classValues).toEqual([22, 3, 1]);
         expect(result.importedValues).toEqual([true, "object"]);
+        expect(result.bindingsByName).toEqual([11, 22, 3, "function", true, "object"]);
         expect(result.default).toBe("11,22");
     });
 
@@ -381,6 +416,19 @@ describe("scoping in modules", () => {
         expect(result.incrementThisValue).toBeUndefined();
         expect(result.valuesAfterIncrement).toEqual([1, 1, "number", "default value", true]);
         expect(result.assignmentThrows).toBeTrue();
+        expect(result.readBeforeInitializationThrows).toBeTrue();
+        expect(result.readAlias()).toBeTrue();
+    });
+
+    test("eval reads live imports by name and cannot assign to them", () => {
+        const result = expectModulePassed("./imported-bindings.mjs");
+        expect(result.errorsBeforeInitialization).toEqual(["ReferenceError", "TypeError"]);
+        const read = result.evaluateInModule("() => [counter, source.counter, nestedNamespace.passed, alias]");
+        expect(read()).toEqual([1, 1, true, true]);
+        expect(result.evaluateInModule("increment()")).toBeUndefined();
+        expect(() => result.evaluateInModule("counter = 10")).toThrow(TypeError);
+        expect(() => result.evaluateInModule("source = null")).toThrow(TypeError);
+        expect(read()).toEqual([2, 2, true, true]);
     });
 
     test("module-level bindings stay reachable across top-level await", () => {
@@ -417,5 +465,52 @@ describe("top-level await", () => {
     test("for await at the top level", () => {
         const result = expectModulePassed("./top-level-for-await.mjs");
         expect(result.result).toEqual([1, 2, "a", "b", "closed", "first", "iterator failed", "1x", "2x"]);
+    });
+});
+
+describe("synchronous throw after an async dependency", () => {
+    function importAndCollectError(filename) {
+        let thrownError = null;
+        let moduleLoaded = false;
+
+        import(filename)
+            .then(() => {
+                moduleLoaded = true;
+            })
+            .catch(error => {
+                thrownError = error;
+            });
+
+        runQueuedPromiseJobs();
+
+        expect(moduleLoaded).toBeFalse();
+        return thrownError;
+    }
+
+    test("async dependency fulfills after a later dependency threw", () => {
+        const error = importAndCollectError("./throw-after-async-dependency.mjs");
+        expect(error).toBeInstanceOf(TypeError);
+        expect(error.message).toBe("thrown after async dependency");
+        expect(globalThis.throwAfterAsyncDependencyLeafDone).toBeTrue();
+
+        expect(importAndCollectError("./throw-after-async-dependency.mjs")).toBe(error);
+    });
+
+    test("async dependency rejects after a later dependency threw", () => {
+        const error = importAndCollectError("./throw-after-async-dependency-rejecting.mjs");
+        expect(error).toBeInstanceOf(TypeError);
+        expect(error.message).toBe("thrown after async dependency");
+
+        const leafError = importAndCollectError("./throw-after-async-dependency-rejecting-leaf.mjs");
+        expect(leafError).toBeInstanceOf(RangeError);
+    });
+
+    test("async dependency fulfills after a cycle member threw", () => {
+        const error = importAndCollectError("./throw-after-async-dependency-cycle-entry.mjs");
+        expect(error).toBeInstanceOf(TypeError);
+        expect(globalThis.throwAfterAsyncDependencyCycleLeafDone).toBeTrue();
+
+        expect(importAndCollectError("./throw-after-async-dependency-cycle-a.mjs")).toBe(error);
+        expect(importAndCollectError("./throw-after-async-dependency-cycle-b.mjs")).toBe(error);
     });
 });

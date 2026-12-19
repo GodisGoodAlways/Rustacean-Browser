@@ -9,7 +9,7 @@
 #include <AK/OwnPtr.h>
 #include <LibCore/EventLoop.h>
 #include <LibGfx/Size.h>
-#include <LibMedia/FFmpeg/FFmpegVideoEncoder.h>
+#include <LibMediaCodecs/FFmpeg/FFmpegVideoEncoder.h>
 #include <LibThreading/Thread.h>
 #include <LibWeb/MediaCapture/VideoTrackEncoder.h>
 
@@ -25,6 +25,16 @@ static constexpr Array SUPPORTED_CODECS { Media::CodecID::VP8 };
 ReadonlySpan<Media::CodecID> VideoTrackEncoder::supported_codecs()
 {
     return SUPPORTED_CODECS;
+}
+
+extern "C" {
+// Called by Bindings/Rust/src/web_rtc/rtc_rtp_capabilities.rs.
+void web_video_track_encoder_supported_codecs(ReadonlySpan<Media::CodecID>* codecs);
+}
+
+void web_video_track_encoder_supported_codecs(ReadonlySpan<Media::CodecID>* codecs)
+{
+    *codecs = VideoTrackEncoder::supported_codecs();
 }
 
 // Roughly what other browsers spend on a camera of the same size: 0.7 Mbit/s at 640x360, 2.5 Mbit/s at 1280x720.
@@ -58,11 +68,11 @@ VideoTrackEncoder::VideoTrackEncoder(Media::CodecID codec, OnFrame on_frame)
 
 VideoTrackEncoder::~VideoTrackEncoder() = default;
 
-void VideoTrackEncoder::encode(NonnullRefPtr<Media::I420Picture> picture, AK::Duration timestamp)
+void VideoTrackEncoder::encode(NonnullRefPtr<Media::I420Picture> picture, MonotonicTime captured_at)
 {
     MutexLocker locker(m_mutex);
     m_pending_picture = move(picture);
-    m_pending_timestamp = timestamp;
+    m_pending_captured_at = captured_at;
     m_wake.signal();
 }
 
@@ -84,14 +94,14 @@ void VideoTrackEncoder::stop()
 void VideoTrackEncoder::run()
 {
     OwnPtr<Media::FFmpeg::FFmpegVideoEncoder> encoder;
-    Optional<AK::Duration> last_timestamp;
+    Optional<MonotonicTime> last_captured_at;
     // A size that no encoder could be made for is passed over until the pictures come at another size.
     Optional<Gfx::IntSize> failed_size;
     auto size_of = [](Media::I420Picture const& picture) { return Gfx::IntSize { static_cast<int>(picture.width()), static_cast<int>(picture.height()) }; };
 
     while (true) {
         RefPtr<Media::I420Picture> picture;
-        AK::Duration timestamp;
+        MonotonicTime captured_at;
         bool as_key_frame = false;
         {
             MutexLocker locker(m_mutex);
@@ -100,7 +110,7 @@ void VideoTrackEncoder::run()
             if (m_is_stopping)
                 return;
             picture = move(m_pending_picture);
-            timestamp = m_pending_timestamp;
+            captured_at = m_pending_captured_at;
             as_key_frame = m_key_frame_is_wanted;
             m_key_frame_is_wanted = false;
         }
@@ -121,11 +131,11 @@ void VideoTrackEncoder::run()
         }
 
         // The encoder takes timestamps that increase, and two pictures can come in on the same tick of the clock.
-        if (last_timestamp.has_value() && timestamp <= *last_timestamp)
-            timestamp = *last_timestamp + AK::Duration::from_milliseconds(1);
-        last_timestamp = timestamp;
+        if (last_captured_at.has_value() && captured_at <= last_captured_at.value())
+            captured_at = last_captured_at.value() + AK::Duration::from_milliseconds(1);
+        last_captured_at = captured_at;
 
-        auto frame = encoder->encode(*picture, timestamp, as_key_frame);
+        auto frame = encoder->encode(*picture, captured_at - MonotonicTime {}, as_key_frame);
         if (frame.is_error()) {
             dbgln("VideoTrackEncoder: Encoding failed: {}", frame.error().description());
             // After an encoding error, later frames may depend on an unusable frame.
@@ -142,9 +152,9 @@ void VideoTrackEncoder::run()
         auto event_loop = m_event_loop->take();
         if (!event_loop)
             return;
-        event_loop->deferred_invoke([self = NonnullRefPtr { *this }, timestamp, frame = frame.release_value().release_value()]() mutable {
+        event_loop->deferred_invoke([self = NonnullRefPtr { *this }, captured_at, frame = frame.release_value().release_value()]() mutable {
             if (self->m_on_frame)
-                self->m_on_frame(self->m_codec, frame.is_key_frame, timestamp, move(frame.data));
+                self->m_on_frame(self->m_codec, frame.is_keyframe, captured_at, move(frame.data));
         });
     }
 }

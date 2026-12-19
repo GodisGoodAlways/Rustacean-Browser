@@ -16,18 +16,20 @@
 use ak::Utf16StringUnits;
 use smallvec::SmallVec;
 
+use crate::dom::bindings;
+use crate::dom::bindings::OnMainThread;
 use crate::dom::hooks;
 use crate::dom::hooks::ImageStep;
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
-use crate::dom::strings::BorrowedString;
 use crate::html::image;
 use crate::html::microsyntaxes::is_ascii_digit;
-use crate::html::microsyntaxes::is_ascii_whitespace;
 use crate::html::microsyntaxes::is_valid_floating_point_number;
 use crate::html::presentational_hints::attribute;
 use crate::stage::MainThread;
+use libwebcommon_rust::infra::character_types::is_ascii_whitespace;
+use libwebcommon_rust::mime_sniff::mime_type::MimeType;
 
 crate::stage::main_thread_ffi_entries!(without_host);
 
@@ -56,33 +58,17 @@ struct ImageSource {
 type ImageSources = SmallVec<[ImageSource; 4]>;
 
 /// https://html.spec.whatwg.org/multipage/images.html#source-set
-struct SourceSet {
+pub struct SourceSet {
     /// The string that the URLs of the image sources other than the default source are parts of.
     srcset: ak::Utf16String,
     default_source: ak::Utf16String,
     sources: ImageSources,
 }
 
-#[inline(always)]
-fn units_length(units: Utf16StringUnits<'_>) -> usize {
-    match units {
-        Utf16StringUnits::Ascii(units) | Utf16StringUnits::Latin1(units) => units.len(),
-        Utf16StringUnits::Utf16(units) => units.len(),
-    }
-}
-
-#[inline(always)]
-fn unit_at(units: Utf16StringUnits<'_>, position: usize) -> u16 {
-    match units {
-        Utf16StringUnits::Ascii(units) | Utf16StringUnits::Latin1(units) => u16::from(units[position]),
-        Utf16StringUnits::Utf16(units) => units[position],
-    }
-}
-
 /// The string of the code units of `units` from `start` up to `end`.
 fn substring(string: &ak::Utf16String, start: usize, end: usize) -> ak::Utf16String {
     let units = string.as_units();
-    if start == 0 && end == units_length(units) {
+    if start == 0 && end == units.len() {
         return string.clone();
     }
     match units {
@@ -104,8 +90,8 @@ fn parse_a_srcset_attribute(input: Utf16StringUnits<'_>) -> ImageSources {
     }
 
     // 1. Let input be the value passed to this algorithm.
-    let length = units_length(input);
-    let at = |position: usize| (position < length).then(|| unit_at(input, position));
+    let length = input.len();
+    let at = |position: usize| (position < length).then(|| input.code_unit_at(position));
 
     // 2. Let position be a pointer into input, initially pointing at the start of the string.
     let mut position = 0;
@@ -138,10 +124,10 @@ fn parse_a_srcset_attribute(input: Utf16StringUnits<'_>) -> ImageSources {
         let mut descriptors: SmallVec<[(usize, usize); 4]> = SmallVec::new();
 
         // 8. If url ends with U+002C (,), then:
-        if unit_at(input, url_end - 1) == COMMA {
+        if input.code_unit_at(url_end - 1) == COMMA {
             // 1. Remove all trailing U+002C COMMA characters from url. If this removed more than one character, that is
             //    a parse error.
-            while url_end > url_start && unit_at(input, url_end - 1) == COMMA {
+            while url_end > url_start && input.code_unit_at(url_end - 1) == COMMA {
                 url_end -= 1;
             }
         }
@@ -264,9 +250,9 @@ fn parse_a_srcset_attribute(input: Utf16StringUnits<'_>) -> ImageSources {
 
         // 13. For each descriptor in descriptors, run the appropriate set of steps from the following list:
         for &(start, end) in &descriptors {
-            let last_character = unit_at(input, end - 1);
+            let last_character = input.code_unit_at(end - 1);
             let without_last_character: SmallVec<[u16; 32]> =
-                (start..end - 1).map(|position| unit_at(input, position)).collect();
+                (start..end - 1).map(|position| input.code_unit_at(position)).collect();
             let is_valid_non_negative_integer =
                 !without_last_character.is_empty() && without_last_character.iter().all(|&unit| is_ascii_digit(unit));
             let is_valid_float = is_valid_floating_point_number(&without_last_character);
@@ -436,7 +422,7 @@ fn create_a_source_set(
     // 4. If default source is not the empty string and source set does not contain an image source with a pixel
     //    density descriptor value of 1, and no image source with a width descriptor, append default source to source
     //    set.
-    if units_length(default_source.as_units()) != 0
+    if !default_source.is_empty()
         && !sources.iter().any(|source| {
             source.descriptor == Descriptor::PixelDensity(1.0) || matches!(source.descriptor, Descriptor::Width(_))
         })
@@ -474,50 +460,70 @@ impl SourceSet {
         }
     }
 
-    /// The URL and pixel density of the image source that selecting an image source from the source set gives, where
-    /// it is not empty.
+    /// The URL and pixel density of the image source that selecting an image source from the source set gives, for a
+    /// device pixel ratio of `device_pixel_ratio`.
     /// https://html.spec.whatwg.org/multipage/images.html#select-an-image-source-from-a-source-set
-    fn select_an_image_source(&self, device_pixel_ratio: f64) -> Option<(ak::Utf16String, f64)> {
+    pub fn select_an_image_source(&self, device_pixel_ratio: f64) -> Option<(ak::Utf16String, f64)> {
         let pixel_density = |source: &ImageSource| match source.descriptor {
             Descriptor::PixelDensity(density) => density,
             _ => unreachable!("the source densities of a source set are normalized"),
         };
 
-        // 1. If an entry b in sourceSet has the same associated pixel density descriptor as an earlier entry a in
-        //    sourceSet, then remove entry b. Repeat this step until none of the entries in sourceSet have the same
-        //    associated pixel density descriptor as an earlier entry.
-        let mut unique_pixel_density_sources = ImageSources::new();
-        for source in &self.sources {
-            let density = pixel_density(source).to_bits();
-            if !unique_pixel_density_sources
+        // 1. If sourceSet is empty, then return null.
+        if self.sources.is_empty() {
+            return None;
+        }
+
+        // 2. Let candidates be a new list.
+        let mut candidates = ImageSources::new();
+
+        // 3. For each image source entry of sourceSet:
+        for entry in &self.sources {
+            // 1. If candidates does not contain an image source whose associated pixel density is equal to entry's
+            //    associated pixel density, then append entry to candidates.
+            let density = pixel_density(entry).to_bits();
+            if !candidates
                 .iter()
-                .any(|unique| pixel_density(unique).to_bits() == density)
+                .any(|candidate| pixel_density(candidate).to_bits() == density)
             {
-                unique_pixel_density_sources.push(*source);
+                candidates.push(*entry);
             }
         }
 
-        // 2. In an implementation-defined manner, choose one image source from sourceSet. Let selectedSource be this
-        //    choice.
-        //    NB: Match other engines by selecting the lowest density that is at least the display's device pixel ratio,
-        //        otherwise the greatest density available.
-        // 3. Return selectedSource and its associated pixel density.
-        unique_pixel_density_sources.sort_by(|a, b| pixel_density(a).total_cmp(&pixel_density(b)));
-        let selected = unique_pixel_density_sources
+        // 4. Set candidates to the result of sorting candidates in ascending order, with a being less than b if a's
+        //    associated pixel density is less than b's associated pixel density.
+        candidates.sort_by(|a, b| pixel_density(a).total_cmp(&pixel_density(b)));
+
+        // 5. Let devicePixelRatio be 1.0.
+        // 6. If document is fully active, then set devicePixelRatio to the result of determining the device pixel ratio
+        //    for document.
+        // NB: The caller passes devicePixelRatio.
+
+        // 7. Let selectedSource be the first image source in candidates whose associated pixel density is greater than or
+        //    equal to devicePixelRatio, if there is one; otherwise the last image source in candidates.
+        let selected_source = candidates
             .iter()
-            .find(|source| pixel_density(source) >= device_pixel_ratio)
-            .or(unique_pixel_density_sources.last())?;
-        Some((self.url(selected), pixel_density(selected)))
+            .find(|candidate| pixel_density(candidate) >= device_pixel_ratio)
+            .or(candidates.last())
+            .expect("candidates is not empty");
+
+        // 8. If candidates contains an image source whose associated pixel density is greater than selectedSource's
+        //    associated pixel density and whose image data is already available without a network request (for
+        //    example, in document's list of available images, in an in-memory cache, or via a data: URL), then the user
+        //    agent may set selectedSource to one such image source.
+
+        // 9. Return (selectedSource's URL, selectedSource's associated pixel density).
+        Some((self.url(selected_source), pixel_density(selected_source)))
     }
 }
 
 /// The value of the attribute of `element` whose qualified name is `name`.
-fn attribute_value(main_thread: &MainThread<'_>, element: NodeRef, name: &str) -> Option<ak::Utf16String> {
+fn attribute_value(main_thread: &MainThread<'_>, element: NodeRef, name: usize) -> Option<ak::Utf16String> {
     let element = element.read(main_thread).as_element().expect("the node is an element");
     attribute(element, name).map(|value| value.to_utf16_string())
 }
 
-fn has_attribute(main_thread: &MainThread<'_>, element: NodeRef, name: &str) -> bool {
+fn has_attribute(main_thread: &MainThread<'_>, element: NodeRef, name: usize) -> bool {
     let element = element.read(main_thread).as_element().expect("the node is an element");
     attribute(element, name).is_some()
 }
@@ -527,7 +533,7 @@ fn empty_string() -> ak::Utf16String {
 }
 
 /// https://html.spec.whatwg.org/multipage/images.html#update-the-source-set
-fn update_the_source_set(main_thread: &mut MainThread<'_>, element: NodeRef) -> SourceSet {
+pub(crate) fn update_the_source_set(main_thread: &mut MainThread<'_>, element: NodeRef) -> SourceSet {
     // When asked to update the source set for a given img or link element el, user agents must do the following:
     let is_img = element.class_id() == NodeClassId::HTMLImageElement;
     assert!(is_img || element.class_id() == NodeClassId::HTMLLinkElement);
@@ -536,14 +542,17 @@ fn update_the_source_set(main_thread: &mut MainThread<'_>, element: NodeRef) -> 
     // NB: The source set is what this returns.
 
     // 2. Let elements be « el ».
-    // 3. If el is an img element whose parent node is a picture element, then replace the contents of elements with
-    //    el's parent node's child elements, retaining relative order.
+    // 3. Let img be el if el is an img element, otherwise null.
+    let img = is_img.then_some(element);
+
+    // 4. If img is not null:
+    //    1. Set img's dimension attribute source to img.
+    //    NB: This happens where the loop below returns, so that the dimension attribute source changes at most once.
+    //    2. If img's parent node is a picture element, then replace the contents of elements with img's parent node's
+    //       child elements, retaining relative order.
     let picture = element
         .parent()
         .filter(|parent| is_img && parent.class_id() == NodeClassId::HTMLPictureElement);
-
-    // 4. Let img be el if el is an img element, otherwise null.
-    let img = is_img.then_some(element);
 
     // 5. For each child in elements:
     let mut child = picture.map_or(Some(element), |picture| picture.first_child());
@@ -558,17 +567,45 @@ fn update_the_source_set(main_thread: &mut MainThread<'_>, element: NodeRef) -> 
             // 4. If el is an img element that has a srcset attribute, then set srcset to that attribute's value.
             // 5. Otherwise, if el is a link element that has an imagesrcset attribute, then set srcset to that
             //    attribute's value.
-            let srcset = attribute_value(main_thread, element, if is_img { "srcset" } else { "imagesrcset" });
+            let srcset = attribute_value(
+                main_thread,
+                element,
+                if is_img {
+                    ak::fly_string_raw!("srcset")
+                } else {
+                    ak::fly_string_raw!("imagesrcset")
+                },
+            );
 
             // 6. If el is an img element that has a sizes attribute, then set sizes to that attribute's value.
             // 7. Otherwise, if el is a link element that has an imagesizes attribute, then set sizes to that
             //    attribute's value.
-            let sizes = attribute_value(main_thread, element, if is_img { "sizes" } else { "imagesizes" });
+            let sizes = attribute_value(
+                main_thread,
+                element,
+                if is_img {
+                    ak::fly_string_raw!("sizes")
+                } else {
+                    ak::fly_string_raw!("imagesizes")
+                },
+            );
 
             // 8. If el is an img element that has a src attribute, then set default source to that attribute's value.
             // 9. Otherwise, if el is a link element that has an href attribute, then set default source to that
             //    attribute's value.
-            let default_source = attribute_value(main_thread, element, if is_img { "src" } else { "href" });
+            let default_source = attribute_value(
+                main_thread,
+                element,
+                if is_img {
+                    ak::fly_string_raw!("src")
+                } else {
+                    ak::fly_string_raw!("href")
+                },
+            );
+
+            if let Some(img) = img {
+                set_dimension_attribute_source(main_thread, img, None);
+            }
 
             // 10. Set el's source set to the result of creating a source set given default source, srcset, sizes, and
             //     img.
@@ -590,7 +627,7 @@ fn update_the_source_set(main_thread: &mut MainThread<'_>, element: NodeRef) -> 
 
         // 3. If child does not have a srcset attribute, continue to the next child.
         // 4. Parse child's srcset attribute and let source set be the returned source set.
-        let Some(srcset) = attribute_value(main_thread, current, "srcset") else {
+        let Some(srcset) = attribute_value(main_thread, current, ak::fly_string_raw!("srcset")) else {
             continue;
         };
         let mut sources = parse_a_srcset_attribute(srcset.as_units());
@@ -601,14 +638,14 @@ fn update_the_source_set(main_thread: &mut MainThread<'_>, element: NodeRef) -> 
         }
 
         // 6. If child has a media attribute, and its value does not match the environment, continue to the next child.
-        if let Some(media) = attribute_value(main_thread, current, "media")
+        if let Some(media) = attribute_value(main_thread, current, ak::fly_string_raw!("media"))
             && !media_matches_the_environment(main_thread, element, &media)
         {
             continue;
         }
 
         // 7. Parse child's sizes attribute with img, and let source set's source size be the returned value.
-        let mut sizes = attribute_value(main_thread, current, "sizes");
+        let mut sizes = attribute_value(main_thread, current, ak::fly_string_raw!("sizes"));
         // AD-HOC: Parsing a sizes attribute treats an absent attribute as the empty string, but the source element's
         //         sizes attribute definition says:
         //         https://html.spec.whatwg.org/multipage/embedded-content.html#attr-source-sizes
@@ -621,24 +658,17 @@ fn update_the_source_set(main_thread: &mut MainThread<'_>, element: NodeRef) -> 
 
         // 8. If child has a type attribute, and its value is an unknown or unsupported MIME type, continue to the next
         //    child.
-        if let Some(mime_type) = attribute_value(main_thread, current, "type")
-            && !is_supported_image_type(main_thread, element, &mime_type)
+        if let Some(mime_type) = attribute_value(main_thread, current, ak::fly_string_raw!("type"))
+            && !is_supported_image_type(mime_type.as_units())
         {
             continue;
         }
 
-        // 9. If child has width or height attributes, set el's dimension attribute source to child. Otherwise, set
-        //    el's dimension attribute source to el.
-        let dimension_attribute_source = (has_attribute(main_thread, current, "width")
-            || has_attribute(main_thread, current, "height"))
+        // 9. If child has width or height attributes, set el's dimension attribute source to child.
+        let dimension_attribute_source = (has_attribute(main_thread, current, ak::fly_string_raw!("width"))
+            || has_attribute(main_thread, current, ak::fly_string_raw!("height")))
         .then_some(current);
-        hooks::image_step(
-            main_thread,
-            element,
-            ImageStep::SetDimensionAttributeSource,
-            0,
-            dimension_attribute_source,
-        );
+        set_dimension_attribute_source(main_thread, element, dimension_attribute_source);
 
         // 10. Normalize the source densities of source set.
         normalize_the_source_densities(&mut sources, source_size);
@@ -654,7 +684,18 @@ fn update_the_source_set(main_thread: &mut MainThread<'_>, element: NodeRef) -> 
     SourceSet::empty()
 }
 
-fn media_matches_the_environment(main_thread: &mut MainThread<'_>, node: NodeRef, media: &ak::Utf16String) -> bool {
+/// Sets the dimension attribute source of `img`, an img element, to `source`, a source element, or to `img` itself
+/// where `source` is null.
+fn set_dimension_attribute_source(main_thread: &mut MainThread<'_>, img: NodeRef, source: Option<NodeRef>) {
+    hooks::image_step(main_thread, img, ImageStep::SetDimensionAttributeSource, 0, source);
+}
+
+/// https://html.spec.whatwg.org/multipage/common-microsyntaxes.html#matches-the-environment
+pub(crate) fn media_matches_the_environment(
+    main_thread: &mut MainThread<'_>,
+    node: NodeRef,
+    media: &ak::Utf16String,
+) -> bool {
     hooks::image_step(
         main_thread,
         node,
@@ -664,20 +705,73 @@ fn media_matches_the_environment(main_thread: &mut MainThread<'_>, node: NodeRef
     ) != 0.0
 }
 
-fn is_supported_image_type(main_thread: &mut MainThread<'_>, node: NodeRef, mime_type: &ak::Utf16String) -> bool {
-    hooks::image_step(
-        main_thread,
-        node,
-        ImageStep::IsSupportedImageType,
-        mime_type.raw_identity(),
-        None,
-    ) != 0.0
+/// Whether the user agent supports the image MIME type `type_`, which counts as supported when it is empty.
+pub(crate) fn is_supported_image_type(type_: Utf16StringUnits<'_>) -> bool {
+    let code_points: Vec<char> = match type_ {
+        Utf16StringUnits::Ascii(units) | Utf16StringUnits::Latin1(units) => {
+            units.iter().map(|&unit| char::from(unit)).collect()
+        }
+        Utf16StringUnits::Utf16(units) => char::decode_utf16(units.iter().copied())
+            .map(|code_point| code_point.unwrap_or(char::REPLACEMENT_CHARACTER))
+            .collect(),
+    };
+    let is_whitespace = |code_point: &char| matches!(code_point, ' ' | '\t' | '\n' | '\r' | '\u{c}');
+    let start = code_points
+        .iter()
+        .position(|code_point| !is_whitespace(code_point))
+        .unwrap_or(code_points.len());
+    let end = code_points
+        .iter()
+        .rposition(|code_point| !is_whitespace(code_point))
+        .map_or(start, |end| end + 1);
+    let trimmed = &code_points[start..end];
+    if trimmed.is_empty() {
+        return true;
+    }
+    let Some(mime_type) = MimeType::parse(trimmed) else {
+        return false;
+    };
+    let essence = mime_type.essence();
+    essence.type_ == "image"
+        && matches!(
+            essence.subtype,
+            "avif"
+                | "bmp"
+                | "gif"
+                | "vnd.microsoft.icon"
+                | "x-icon"
+                | "jpeg"
+                | "jpg"
+                | "pjpeg"
+                | "jxl"
+                | "png"
+                | "apng"
+                | "x-png"
+                | "webp"
+                | "svg+xml"
+        )
+}
+
+/// Whether the user agent supports the image MIME type whose `length` code units are Latin-1 at `latin1`, where it is
+/// not null, or UTF-16 at `utf16`, which counts as supported when it is empty.
+///
+/// # Safety
+///
+/// `latin1` or `utf16` must point at `length` code units of a string that stays alive for the call.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_is_supported_image_type(
+    latin1: *const u8,
+    utf16: *const u16,
+    length: usize,
+) -> bool {
+    // SAFETY: Guaranteed by the caller.
+    is_supported_image_type(unsafe { crate::dom::character_data::units_of_view(latin1, utf16, length) })
 }
 
 /// The source element that the dimension attribute source of `img`, an img element, is to be, or null where it is to
 /// be the img element itself.
 /// https://html.spec.whatwg.org/multipage/images.html#update-the-source-set
-fn dimension_attribute_source(main_thread: &mut MainThread<'_>, img: NodeRef) -> Option<NodeRef> {
+pub(crate) fn dimension_attribute_source(main_thread: &mut MainThread<'_>, img: NodeRef) -> Option<NodeRef> {
     // INTEROP: Chrome, Firefox and Safari expose dimension hints to synchronous style queries before the deferred
     //          image update. Select only the source element here; resolving sizes could depend on layout, and
     //          currentSrc must remain deferred.
@@ -693,33 +787,31 @@ fn dimension_attribute_source(main_thread: &mut MainThread<'_>, img: NodeRef) ->
         if current.class_id() != NodeClassId::HTMLSourceElement {
             continue;
         }
-        let Some(srcset) = attribute_value(main_thread, current, "srcset") else {
+        let Some(srcset) = attribute_value(main_thread, current, ak::fly_string_raw!("srcset")) else {
             continue;
         };
         if parse_a_srcset_attribute(srcset.as_units()).is_empty() {
             continue;
         }
-        if let Some(media) = attribute_value(main_thread, current, "media")
+        if let Some(media) = attribute_value(main_thread, current, ak::fly_string_raw!("media"))
             && !media_matches_the_environment(main_thread, img, &media)
         {
             continue;
         }
-        if let Some(mime_type) = attribute_value(main_thread, current, "type")
-            && !is_supported_image_type(main_thread, img, &mime_type)
+        if let Some(mime_type) = attribute_value(main_thread, current, ak::fly_string_raw!("type"))
+            && !is_supported_image_type(mime_type.as_units())
         {
             continue;
         }
 
         // 5.9. If child has width or height attributes, set el's dimension attribute source to child.
-        //      Otherwise, set el's dimension attribute source to el.
-        return (has_attribute(main_thread, current, "width") || has_attribute(main_thread, current, "height"))
-            .then_some(current);
+        return (has_attribute(main_thread, current, ak::fly_string_raw!("width"))
+            || has_attribute(main_thread, current, ak::fly_string_raw!("height")))
+        .then_some(current);
     }
     None
 }
 
-/// Writes the URL and pixel density of the image source that selecting an image source from `source_set` gives to
-/// `url` and `pixel_density`, and returns whether there is one.
 /// Updates the source set for `element`, an img or link element, and selects an image source from it for a display
 /// whose device pixel ratio is `device_pixel_ratio`.
 /// https://html.spec.whatwg.org/multipage/images.html#select-an-image-source
@@ -731,84 +823,26 @@ pub(crate) fn select_an_image_source(
     // 1. Update the source set for el.
     let source_set = update_the_source_set(main_thread, element);
 
-    // 2. If el's source set is empty, return null as the URL and undefined as the pixel density.
-    // 3. Return the result of selecting an image from el's source set.
+    // 2. Return the result of selecting an image source from a source set given el's source set and el's node document.
     source_set.select_an_image_source(device_pixel_ratio)
 }
 
-fn write_selected_image_source(
-    source_set: &SourceSet,
-    device_pixel_ratio: f64,
-    url: &mut usize,
-    pixel_density: &mut f64,
-) -> bool {
-    let Some((selected_url, selected_pixel_density)) = source_set.select_an_image_source(device_pixel_ratio) else {
-        return false;
-    };
-    *url = selected_url.into_raw();
-    *pixel_density = selected_pixel_density;
-    true
+/// https://html.spec.whatwg.org/multipage/images.html#update-the-source-set
+pub fn source_set_of_link_element(cx: impl OnMainThread, link: &NodeCell) -> SourceSet {
+    let (mut main_thread, link) = bindings::main_thread_and_node(cx, link);
+    update_the_source_set(&mut main_thread, link)
 }
 
-/// Updates the source set for `element`, an img or link element, and selects an image source from it for a display
-/// whose device pixel ratio is `device_pixel_ratio`. Where there is one, writes its URL, whose reference passes to the
-/// caller, to `url` and its pixel density to `pixel_density`, and returns true.
-/// https://html.spec.whatwg.org/multipage/images.html#select-an-image-source
-///
-/// # Safety
-///
-/// The element must be a live img or link element, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_select_an_image_source(
-    element: &NodeCell,
-    device_pixel_ratio: f64,
-    url: &mut usize,
-    pixel_density: &mut f64,
-) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The element is live.
-    let element = unsafe { NodeRef::from_cell(element, &main_thread) };
-
-    // 1. Update the source set for el.
-    let source_set = update_the_source_set(&mut main_thread, element);
-
-    // 2. If el's source set is empty, return null as the URL and undefined as the pixel density.
-    // 3. Return the result of selecting an image from el's source set.
-    write_selected_image_source(&source_set, device_pixel_ratio, url, pixel_density)
-}
-
-/// Creates a source set given `default_source`, `srcset`, `sizes` and null, for `document`, and selects an image
-/// source from it as [`rust_html_select_an_image_source`] does.
-///
-/// # Safety
-///
-/// The document must be live, the strings must be the raw words of live strings, and the call must be made on the
-/// main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_select_an_image_source_from_new_source_set(
+/// https://html.spec.whatwg.org/multipage/images.html#create-a-source-set
+pub fn create_a_source_set_for_document(
+    cx: impl OnMainThread,
     document: &NodeCell,
-    default_source: usize,
-    srcset: usize,
-    sizes: usize,
-    device_pixel_ratio: f64,
-    url: &mut usize,
-    pixel_density: &mut f64,
-) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The document is live.
-    let document = unsafe { NodeRef::from_cell(document, &main_thread) };
-    // SAFETY: The strings are live.
-    let (default_source, srcset, sizes) = unsafe {
-        (
-            BorrowedString::from_raw(default_source).to_utf16_string(),
-            BorrowedString::from_raw(srcset).to_utf16_string(),
-            BorrowedString::from_raw(sizes).to_utf16_string(),
-        )
-    };
-    let source_set = create_a_source_set(&mut main_thread, document, default_source, srcset, &sizes, None);
-    write_selected_image_source(&source_set, device_pixel_ratio, url, pixel_density)
+    default_source: ak::Utf16String,
+    srcset: ak::Utf16String,
+    sizes: &ak::Utf16String,
+) -> SourceSet {
+    let (mut main_thread, document) = bindings::main_thread_and_node(cx, document);
+    create_a_source_set(&mut main_thread, document, default_source, srcset, sizes, None)
 }
 
 /// The source element that the dimension attribute source of `img`, an img element, is to be, or null where it is to

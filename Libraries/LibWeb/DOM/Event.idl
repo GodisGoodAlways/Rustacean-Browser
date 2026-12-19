@@ -1,32 +1,32 @@
 // https://dom.spec.whatwg.org/#event
-[Exposed=*]
+[Exposed=*, ImplementedIn=Rust]
 interface Event {
     constructor(DOMString type, optional EventInit eventInitDict = {});
 
-    readonly attribute DOMString type;
-    [DirectGetter] readonly attribute EventTarget? target;
-    [DirectGetter=target] readonly attribute EventTarget? srcElement; // legacy
-    [ImplementedAs=current_target_value, ImplementedInBindings, ReturnsJSValue] readonly attribute EventTarget? currentTarget;
-    sequence<EventTarget> composedPath();
+    readonly attribute [FlyString] DOMString type;
+    [DirectGetter, ReturnsJSValue] readonly attribute EventTarget? target;
+    [DirectGetter=event_target, ReturnsJSValue] readonly attribute EventTarget? srcElement; // legacy
+    [DirectGetter, ReturnsJSValue] readonly attribute EventTarget? currentTarget;
+    [ReturnsJSValue] sequence<EventTarget> composedPath();
 
     const unsigned short NONE = 0;
     const unsigned short CAPTURING_PHASE = 1;
     const unsigned short AT_TARGET = 2;
     const unsigned short BUBBLING_PHASE = 3;
-    readonly attribute unsigned short eventPhase;
+    [DirectGetter] readonly attribute unsigned short eventPhase;
 
     undefined stopPropagation();
-    attribute boolean cancelBubble; // legacy alias of .stopPropagation()
+    [DirectGetter] attribute boolean cancelBubble; // legacy alias of .stopPropagation()
     undefined stopImmediatePropagation();
 
-    readonly attribute boolean bubbles;
-    readonly attribute boolean cancelable;
+    [DirectGetter] readonly attribute boolean bubbles;
+    [DirectGetter] readonly attribute boolean cancelable;
     attribute boolean returnValue;  // legacy
     undefined preventDefault();
-    readonly attribute boolean defaultPrevented;
-    readonly attribute boolean composed;
+    [DirectGetter] readonly attribute boolean defaultPrevented;
+    [DirectGetter] readonly attribute boolean composed;
 
-    [LegacyUnforgeable] readonly attribute boolean isTrusted;
+    [LegacyUnforgeable, DirectGetter] readonly attribute boolean isTrusted;
     readonly attribute DOMHighResTimeStamp timeStamp;
 
     undefined initEvent([FlyString] DOMString type, optional boolean bubbles = false, optional boolean cancelable = false); // legacy

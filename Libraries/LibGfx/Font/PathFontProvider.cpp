@@ -72,7 +72,7 @@ void PathFontProvider::for_each_typeface_in_uri(StringView uri, HashTable<String
     }
     auto root = root_or_error.release_value();
 
-    root->for_each_descendant_file([&](Core::Resource& resource) -> IterationDecision {
+    auto load_file = [&](Core::Resource& resource) -> IterationDecision {
         auto uri = resource.uri();
         auto path = LexicalPath(uri.bytes_as_string_view());
         auto is_truetype = path.has_extension(".ttf"sv) || path.has_extension(".ttc"sv) || path.has_extension(".otf"sv);
@@ -106,10 +106,14 @@ void PathFontProvider::for_each_typeface_in_uri(StringView uri, HashTable<String
             }
         }
         return IterationDecision::Continue;
-    });
+    };
+    if (root->is_directory())
+        root->for_each_descendant_file(load_file);
+    else
+        load_file(*root);
 }
 
-RefPtr<Gfx::Font> PathFontProvider::get_font(FlyString const& family, float point_size, unsigned weight, unsigned width, unsigned slope, Optional<FontVariationSettings> const& font_variation_settings, Optional<Gfx::ShapeFeatures> const& shape_features)
+RefPtr<Gfx::Font> PathFontProvider::get_font(Utf16FlyString const& family, float point_size, unsigned weight, unsigned width, unsigned slope, Optional<FontVariationSettings> const& font_variation_settings, Optional<Gfx::ShapeFeatures> const& shape_features)
 {
     auto const compute_default_font_variation_settings = [&](unsigned weight, unsigned width) {
         FontVariationSettings default_font_variation_settings;
@@ -172,7 +176,7 @@ RefPtr<Gfx::Font> PathFontProvider::get_font(FlyString const& family, float poin
     return nullptr;
 }
 
-void PathFontProvider::for_each_typeface_with_family_name(FlyString const& family_name, Function<void(Typeface const&)> callback)
+void PathFontProvider::for_each_typeface_with_family_name(Utf16FlyString const& family_name, Function<void(Typeface const&)> callback)
 {
     auto it = m_typeface_by_family.find(family_name);
     if (it == m_typeface_by_family.end())

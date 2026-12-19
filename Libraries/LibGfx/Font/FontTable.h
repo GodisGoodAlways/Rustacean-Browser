@@ -32,8 +32,6 @@ public:
 
     u16 u16_at(size_t offset) const;
     i16 i16_at(size_t offset) const { return static_cast<i16>(u16_at(offset)); }
-    u32 u32_at(size_t offset) const;
-    i32 i32_at(size_t offset) const { return static_cast<i32>(u32_at(offset)); }
 
 private:
     ReadonlyBytes m_bytes;
@@ -55,13 +53,8 @@ public:
     FontTable(hb_face_t*, FourCC tag);
     ~FontTable();
 
-    // The table and the font data after it. FreeType reads the fixed-size fields of a table from here, so a field
-    // that a table which is too short cuts off comes from the data that follows the table.
-    FontDataReader const& with_following_data() const { return m_with_following_data; }
-
 private:
     hb_blob_t* m_blob { nullptr };
-    FontDataReader m_with_following_data;
 };
 
 }

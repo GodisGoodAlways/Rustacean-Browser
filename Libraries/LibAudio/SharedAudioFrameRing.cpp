@@ -67,36 +67,75 @@ SharedAudioFrameRing::SharedAudioFrameRing(Core::AnonymousBuffer buffer, Header*
     set_storage(header->ring, channel_count, frame_capacity, { samples, static_cast<size_t>(frame_capacity * channel_count) });
 }
 
-static u64 frames_in_nanoseconds(i64 nanoseconds, u32 sample_rate)
+// Capture times this close to where contiguous frames would put them are taken to follow on, which keeps timing
+// jitter from splitting up audio that has none of its frames missing.
+static constexpr AK::Duration CAPTURE_TIME_TOLERANCE = AK::Duration::from_milliseconds(5);
+
+static MonotonicTime capture_time_of(CaptureTimeAnchor const& anchor, u64 frame_index, u32 sample_rate)
 {
-    auto whole_seconds = nanoseconds / 1'000'000'000;
-    auto remainder_ns = nanoseconds % 1'000'000'000;
-    return static_cast<u64>(whole_seconds * sample_rate + (remainder_ns * sample_rate) / 1'000'000'000);
+    auto captured_at = MonotonicTime {} + AK::Duration::from_nanoseconds(anchor.captured_at_ns);
+    if (frame_index >= anchor.frame_index)
+        return captured_at + AK::Duration::from_time_units(static_cast<i64>(frame_index - anchor.frame_index), 1, sample_rate);
+    return captured_at - AK::Duration::from_time_units(static_cast<i64>(anchor.frame_index - frame_index), 1, sample_rate);
 }
 
-u64 SharedAudioFrameRing::estimate_frames_played(i64 monotonic_ns) const
+size_t SharedAudioFrameRing::try_push_captured(ReadonlySpan<float> interleaved_samples, MonotonicTime captured_at)
 {
-    auto previous_estimate = m_last_estimated_frames_played.load(AK::MemoryOrder::memory_order_relaxed);
-    auto anchor = m_shared_header->consumption.read();
-    if (!anchor.has_value())
-        return previous_estimate;
-
-    u64 estimate = anchor->frames_consumed;
-    if (monotonic_ns < anchor->played_at_ns) {
-        // The device still holds the tail of what it consumed.
-        auto pending_frames = frames_in_nanoseconds(anchor->played_at_ns - monotonic_ns, m_sample_rate);
-        estimate = pending_frames >= estimate ? 0 : estimate - pending_frames;
-    } else if (anchor->playing) {
-        estimate += frames_in_nanoseconds(monotonic_ns - anchor->played_at_ns, m_sample_rate);
+    // Frames that didn't fit leave the ones after them out of step with the frames before, which needs a new anchor.
+    auto frame_index = frames_written();
+    // The consumer can write to the shared header, so an anchor count it couldn't have been given starts over.
+    auto anchors = m_shared_header->capture_time.read().value_or({});
+    if (anchors.count > CaptureTimeAnchors::CAPACITY)
+        anchors = {};
+    auto follows_on = anchors.count > 0 && frame_index > 0;
+    if (follows_on) {
+        auto expected = capture_time_of(anchors.anchors[anchors.count - 1], frame_index, m_sample_rate);
+        auto difference = captured_at > expected ? captured_at - expected : expected - captured_at;
+        follows_on = difference <= CAPTURE_TIME_TOLERANCE;
     }
-    estimate = min(estimate, frames_written());
-
-    // Only ever raise the published estimate, whichever thread gets there first.
-    while (estimate > previous_estimate) {
-        if (m_last_estimated_frames_played.compare_exchange_strong(previous_estimate, estimate, AK::MemoryOrder::memory_order_relaxed))
-            return estimate;
+    // A full ring takes none of the frames, which need no anchor then.
+    if (!follows_on && frames_free() > 0) {
+        // An anchor is needed until the frames up to the next one have been read. Past the capacity, the oldest
+        // anchor's frames are timed by the anchor before them instead.
+        auto head = m_header->head.load(AK::MemoryOrder::memory_order_acquire);
+        auto first_needed = 0u;
+        while (first_needed + 1 < anchors.count && anchors.anchors[first_needed + 1].frame_index <= head)
+            first_needed++;
+        if (anchors.count - first_needed == CaptureTimeAnchors::CAPACITY)
+            first_needed++;
+        CaptureTimeAnchors new_anchors;
+        for (auto i = first_needed; i < anchors.count; i++)
+            new_anchors.anchors[new_anchors.count++] = anchors.anchors[i];
+        new_anchors.anchors[new_anchors.count++] = { .frame_index = frame_index, .captured_at_ns = captured_at.nanoseconds() };
+        m_shared_header->capture_time.store(new_anchors);
     }
-    return previous_estimate;
+    return try_push(interleaved_samples);
+}
+
+SharedAudioFrameRing::CapturedFrames SharedAudioFrameRing::try_pop_captured(Span<float> interleaved_samples)
+{
+    // The tail is read first, so the anchors are at least as new as the frames that can be popped.
+    auto frames_available = this->frames_available();
+    if (frames_available == 0)
+        return { .frame_count = 0, .captured_at = MonotonicTime::now() };
+    auto head = m_header->head.load(AK::MemoryOrder::memory_order_relaxed);
+    // The frames wait for anchors that are being written, rather than being timed when they are read.
+    auto maybe_anchors = m_shared_header->capture_time.read();
+    if (!maybe_anchors.has_value() || maybe_anchors.value().count > CaptureTimeAnchors::CAPACITY)
+        return { .frame_count = 0, .captured_at = MonotonicTime::now() };
+    auto const& anchors = maybe_anchors.value();
+    if (anchors.count == 0)
+        return { .frame_count = try_pop(interleaved_samples), .captured_at = MonotonicTime::now() };
+
+    // The frames are timed by the last anchor at or before them, and are taken only up to the next one.
+    auto anchor_index = 0u;
+    while (anchor_index + 1 < anchors.count && anchors.anchors[anchor_index + 1].frame_index <= head)
+        anchor_index++;
+    auto frame_count = min(frames_available, interleaved_samples.size() / m_channel_count);
+    if (anchor_index + 1 < anchors.count)
+        frame_count = min<u64>(frame_count, anchors.anchors[anchor_index + 1].frame_index - head);
+    auto captured_at = capture_time_of(anchors.anchors[anchor_index], head, m_sample_rate);
+    return { .frame_count = try_pop(interleaved_samples.trim(frame_count * m_channel_count)), .captured_at = captured_at };
 }
 
 size_t SharedAudioFrameRing::pop_mixing_into(Span<float> mix, float gain)

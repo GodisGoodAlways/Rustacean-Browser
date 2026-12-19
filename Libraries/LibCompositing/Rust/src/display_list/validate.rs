@@ -14,7 +14,7 @@ use super::commands::*;
 use libgfx_rust::filter::Filter;
 use libgfx_rust::{
     CapStyle, Color, CompositingAndBlendingOperator, GlyphRunOrientation, GradientInterpolationMethod,
-    GradientInterpolationType, HueInterpolationMethod, IntRect, InterpolationColorSpace, JoinStyle, LineStyle,
+    GradientInterpolationType, HueInterpolationMethod, IntRect, IntSize, InterpolationColorSpace, JoinStyle, LineStyle,
     MaskKind, Orientation, PolarColorSpace, RectangularColorSpace, ScalingMode, ShouldAntiAlias, WindingRule,
 };
 use std::mem::{align_of, offset_of, size_of};
@@ -62,6 +62,7 @@ tape_enum!(Canvas2DPatternRepetition as u8 { Repeat, RepeatX, RepeatY, NoRepeat 
 tape_enum!(WindingRule as i32 { Nonzero, EvenOdd });
 tape_enum!(LineStyle as u8 { Solid, Dotted, Dashed });
 tape_enum!(ScalingMode as i32 { None, Bilinear, BilinearMipmap, NearestNeighbor });
+tape_enum!(Canvas2DColorSpace as u8 { Srgb, SrgbLinear, DisplayP3, DisplayP3Linear });
 tape_enum!(MaskKind as i32 { Alpha, Luminance });
 tape_enum!(ShouldAntiAlias as u8 { Yes, No });
 tape_enum!(InterpolationColorSpace as i32 { LinearRGB, SRGB });
@@ -294,6 +295,7 @@ fn validate_canvas_2d_paint(payload: Payload, offset: usize) -> Result<(), Valid
     payload.enum_at::<Canvas2DPaintKind>(offset + offset_of!(Canvas2DPaint, kind))?;
     payload.enum_at::<Canvas2DPatternRepetition>(offset + offset_of!(Canvas2DPaint, pattern_repetition))?;
     payload.bool_at(offset + offset_of!(Canvas2DPaint, pattern_has_image))?;
+    payload.bool_at(offset + offset_of!(Canvas2DPaint, pattern_smoothing_disabled))?;
     validate_color_stops(payload, offset + offset_of!(Canvas2DPaint, color_stops), false)?;
     validate_optional_at(
         payload,
@@ -311,7 +313,7 @@ fn validate_canvas_2d_compositing(payload: Payload, offset: usize) -> Result<(),
         payload.filter_span_at(offset + offset_of!(Canvas2DCompositing, filter))?;
     }
     payload.bool_at(offset + offset_of!(Canvas2DCompositing, filter_in_bitmap_space))?;
-    // The player turns the global alpha into a byte, which only a value from 0 to 1 converts to.
+    // The global alpha is the opacity of what the canvas draws, which only a value from 0 to 1 is.
     let global_alpha = payload.f32_at(offset + offset_of!(Canvas2DCompositing, global_alpha));
     if !(0.0..=1.0).contains(&global_alpha) {
         return Err("Canvas 2D stream command has a global alpha outside 0 to 1");
@@ -380,6 +382,7 @@ fn validate_command_fields(
                 offset_of!(OptionalColor, has_value),
             )?;
             p.bool_at(offset_of!(DrawScaledDecodedImageFrame, apply_force_dark))?;
+            p.bool_at(offset_of!(DrawScaledDecodedImageFrame, force_dark_as_fill))?;
         }
         T::DrawRepeatedDecodedImageFrame => {
             p.enum_at::<ScalingMode>(offset_of!(DrawRepeatedDecodedImageFrame, scaling_mode))?;
@@ -396,6 +399,7 @@ fn validate_command_fields(
                 offset_of!(OptionalColor, has_value),
             )?;
             p.bool_at(offset_of!(DrawRepeatedDecodedImageFrame, apply_force_dark))?;
+            p.bool_at(offset_of!(DrawRepeatedDecodedImageFrame, force_dark_as_fill))?;
         }
         T::DrawRepeatedTile => {
             nested.add(offset_of!(DrawRepeatedTile, tile))?;
@@ -404,6 +408,11 @@ fn validate_command_fields(
                 DrawRepeatedTile,
                 compositing_and_blending_operator
             ))?;
+            validate_optional_at(
+                p,
+                offset_of!(DrawRepeatedTile, isolated_backdrop_color),
+                offset_of!(OptionalColor, has_value),
+            )?;
             let repeat = offset_of!(DrawRepeatedTile, repeat);
             p.bool_at(repeat + offset_of!(Repeat, x))?;
             p.bool_at(repeat + offset_of!(Repeat, y))?;
@@ -435,6 +444,11 @@ fn validate_command_fields(
                 PaintLinearGradient,
                 compositing_and_blending_operator
             ))?;
+            validate_optional_at(
+                p,
+                offset_of!(PaintLinearGradient, isolated_backdrop_color),
+                offset_of!(OptionalColor, has_value),
+            )?;
         }
         T::PaintRadialGradient => {
             validate_color_stops(p, offset_of!(PaintRadialGradient, color_stops), true)?;
@@ -443,6 +457,11 @@ fn validate_command_fields(
                 PaintRadialGradient,
                 compositing_and_blending_operator
             ))?;
+            validate_optional_at(
+                p,
+                offset_of!(PaintRadialGradient, isolated_backdrop_color),
+                offset_of!(OptionalColor, has_value),
+            )?;
         }
         T::PaintConicGradient => {
             validate_color_stops(p, offset_of!(PaintConicGradient, color_stops), true)?;
@@ -451,6 +470,11 @@ fn validate_command_fields(
                 PaintConicGradient,
                 compositing_and_blending_operator
             ))?;
+            validate_optional_at(
+                p,
+                offset_of!(PaintConicGradient, isolated_backdrop_color),
+                offset_of!(OptionalColor, has_value),
+            )?;
         }
         T::PaintTextShadow => {
             p.array_span_at::<DisplayListGlyph>(offset_of!(PaintTextShadow, glyphs))?;
@@ -472,7 +496,6 @@ fn validate_command_fields(
             )?;
             p.enum_at::<WindingRule>(offset_of!(FillPath, winding_rule))?;
             p.enum_at::<ShouldAntiAlias>(offset_of!(FillPath, should_anti_alias))?;
-            p.enum_at::<CompositingAndBlendingOperator>(offset_of!(FillPath, compositing_and_blending_operator))?;
         }
         T::StrokePath => {
             p.enum_at::<CapStyle>(offset_of!(StrokePath, cap_style))?;
@@ -506,8 +529,12 @@ fn validate_command_fields(
         T::PaintVectorImage => {
             nested.add(offset_of!(PaintVectorImage, records))?;
             p.bool_at(offset_of!(PaintVectorImage, requires_direct_replay))?;
+            p.bool_at(offset_of!(PaintVectorImage, apply_force_dark))?;
         }
-        T::CompositorScrollbar => p.bool_at(offset_of!(CompositorScrollbar, vertical))?,
+        T::CompositorScrollbar => {
+            p.bool_at(offset_of!(CompositorScrollbar, vertical))?;
+            p.bool_at(offset_of!(CompositorScrollbar, ignores_pointer_input))?;
+        }
         T::PaintScrollBar => p.bool_at(offset_of!(PaintScrollBar, vertical))?,
         T::Canvas2DFillPath => {
             p.span_at(offset_of!(Canvas2DFillPath, path_data))?;
@@ -544,6 +571,20 @@ fn validate_command_fields(
             p.span_at(offset_of!(Canvas2DClipPath, path_data))?;
             p.enum_at::<WindingRule>(offset_of!(Canvas2DClipPath, winding_rule))?;
         }
+        T::Canvas2DPutPixels => {
+            let (_, size) = p.span_at(offset_of!(Canvas2DPutPixels, pixels))?;
+            let size_offset = offset_of!(Canvas2DPutPixels, size);
+            let width = p.i32_at(size_offset + offset_of!(IntSize, width));
+            let height = p.i32_at(size_offset + offset_of!(IntSize, height));
+            let pixels_size = i64::from(width)
+                .checked_mul(i64::from(height))
+                .and_then(|area| area.checked_mul(4))
+                .and_then(|pixels_size| usize::try_from(pixels_size).ok());
+            if width <= 0 || height <= 0 || pixels_size != Some(size) {
+                return Err("Canvas 2D pixels do not fill their size");
+            }
+            p.enum_at::<Canvas2DColorSpace>(offset_of!(Canvas2DPutPixels, color_space))?;
+        }
         T::PaintOuterBoxShadow
         | T::PaintInnerBoxShadow
         | T::FillRectWithRoundedCorners
@@ -571,7 +612,6 @@ fn validate_inline_clip(payload: Payload, offset: usize) -> Result<(), Validatio
     payload.enum_at::<ClipMode>(offset + offset_of!(DisplayListInlineClip, mode))?;
     payload.enum_at::<WindingRule>(offset + offset_of!(DisplayListInlineClip, path_winding_rule))?;
     payload.span_at(offset + offset_of!(DisplayListInlineClip, path_data))?;
-    payload.bool_at(offset + offset_of!(DisplayListInlineClip, has_own_space))?;
     Ok(())
 }
 
@@ -644,7 +684,7 @@ fn validate_header_bytes(bytes: &[u8], kind: TapeKind) -> Result<DisplayListComm
             if !header.command_type.is_canvas_2d() {
                 return Err("Canvas 2D stream holds a command of a display list");
             }
-            // The canvas player plays commands one by one under the state of the canvas.
+            // A canvas draws its commands one by one under its state.
             if header.inline_clip_count != 0 || header.has_inline_transform {
                 return Err("Canvas 2D stream command has inline clips or an inline transform");
             }
@@ -900,6 +940,42 @@ mod tests {
             validate(&blur[..blur.len() - 1]),
             Err("Display list command has a malformed filter")
         );
+    }
+
+    #[test]
+    fn each_bool_of_a_compositor_scrollbar_is_checked() {
+        let mut builder = DisplayListBuilder::new();
+        builder.append(
+            &CompositorScrollbar {
+                scroll_node_index: SpatialNodeIndex(1),
+                thumb_rect: IntRect::new(90, 0, 10, 25),
+                track_rect: IntRect::new(90, 0, 10, 100),
+                expanded_gutter_rect: IntRect::new(86, 0, 14, 100),
+                expanded_thumb_rect: IntRect::new(88, 0, 12, 25),
+                scroll_size: 0.25,
+                expanded_scroll_size: 0.25,
+                min_scroll_offset: 0.0,
+                max_scroll_offset: 300.0,
+                vertical: true,
+                ignores_pointer_input: false,
+            },
+            &[],
+            ContextRef::default(),
+        );
+        let recorded = builder.finish();
+        let run_bytes = run_table_bytes(&recorded.command_runs);
+        assert!(validate_tape(&recorded.bytes, &run_bytes).is_ok());
+        for offset in [
+            offset_of!(CompositorScrollbar, vertical),
+            offset_of!(CompositorScrollbar, ignores_pointer_input),
+        ] {
+            let mut tape = recorded.bytes.clone();
+            tape[HEADER_SIZE + offset] = 2;
+            assert_eq!(
+                validate_tape(&tape, &run_bytes),
+                Err("Display list command has an invalid bool")
+            );
+        }
     }
 
     #[test]

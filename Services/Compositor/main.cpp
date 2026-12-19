@@ -8,11 +8,14 @@
 #include <Compositor/ConnectionFromClient.h>
 #include <Compositor/FontSkia.h>
 #include <Compositor/MainDispatchQueue.h>
+#include <Compositor/OpenGLContext.h>
 #include <Compositor/Sandbox.h>
 #include <Compositor/SkiaBackendContext.h>
+#include <Compositor/VideoFrameSkia.h>
 #include <LibCore/ArgsParser.h>
 #include <LibCore/CrashHandler.h>
 #include <LibCore/EventLoop.h>
+#include <LibCore/InheritedHandles.h>
 #include <LibCore/Platform/TaskRole.h>
 #include <LibCore/Platform/ThreadQoS.h>
 #include <LibCore/Process.h>
@@ -57,6 +60,8 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
     args_parser.add_option(force_fontconfig, "Force using fontconfig for font loading", "force-fontconfig");
     args_parser.add_option(disable_sandbox, "Disable process sandboxing", "disable-sandbox");
     args_parser.add_option(gpu_device, "The GPU to paint on, as the presentation identifies it", "gpu-device", 0, "identity");
+    StringView presentation_render_node;
+    args_parser.add_option(presentation_render_node, "The presentation GPU's render node", "presentation-render-node", 0, "major:minor");
     StringView drm_format_modifiers;
     args_parser.add_option(drm_format_modifiers, "The DRM format modifiers the presentation can import from that GPU", "drm-format-modifiers", 0, "hex,...");
     args_parser.parse(arguments);
@@ -76,6 +81,13 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
             return Error::from_string_literal("Malformed GPU device identity");
     }
 
+    if (!presentation_render_node.is_empty()) {
+        auto node = Gfx::DrmRenderNode::from_string(presentation_render_node);
+        if (!node.has_value())
+            return Error::from_string_literal("Malformed presentation render node");
+        Compositor::OpenGLContext::set_presentation_render_node(*node);
+    }
+
     if (!drm_format_modifiers.is_empty()) {
         Vector<u64> modifiers;
         for (auto modifier : drm_format_modifiers.split_view(',')) {
@@ -87,10 +99,18 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
         Compositor::set_presentation_drm_format_modifiers(move(modifiers));
     }
 
+#if defined(AK_OS_WINDOWS)
+    if (auto crash_report = Core::take_inherited_handle("crash-report"sv); !crash_report.is_error()) {
+        if (auto result = Core::CrashHandler::initialize(crash_report.value()); result.is_error())
+            warnln("Could not install crash report handler: {}", result.error());
+        (void)crash_report.release_value().release();
+    }
+#else
     if (crash_report_fd >= 0) {
         if (auto result = Core::CrashHandler::initialize(crash_report_fd); result.is_error())
             warnln("Could not install crash report handler: {}", result.error());
     }
+#endif
 
     if (wait_for_debugger)
         Core::Process::wait_for_debugger_and_break();
@@ -121,6 +141,19 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
         Gfx::SkiaBackendContext::initialize_gpu_backend(preferred_gpu_device);
     auto skia_backend_context = Gfx::SkiaBackendContext::the_main_thread_context();
 
+#if defined(AK_OS_LINUX) && defined(USE_VULKAN)
+    if (skia_backend_context) {
+        auto const& context = skia_backend_context->vulkan_context();
+        VkPhysicalDeviceProperties properties;
+        vkGetPhysicalDeviceProperties(context.physical_device, &properties);
+        auto name = StringView { properties.deviceName, strnlen(properties.deviceName, sizeof(properties.deviceName)) };
+        auto device = ByteString::formatted("{} ({:04x}:{:04x}), preferred: {}", name, properties.vendorID, properties.deviceID, context.is_preferred_device);
+        Core::CrashHandler::record_vulkan_device(device);
+    } else {
+        Core::CrashHandler::record_vulkan_device("none (CPU painting)"sv);
+    }
+#endif
+
     auto& event_loop = Core::EventLoop::initialize_for_current_thread();
 #ifdef AK_OS_MACOS
     if (auto result = Compositor::drain_main_dispatch_queue_in_event_loop(); result.is_error())
@@ -139,6 +172,17 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
     if (skia_backend_context && features.is_enabled(PlatformFeatures::Feature::YCbCrImport) && skia_backend_context->vulkan_context().can_sample_through_ycbcr_conversion) {
         gpu_device_identity = skia_backend_context->vulkan_context().device_identity;
         gpu_render_node = skia_backend_context->vulkan_context().render_node;
+        Compositor::allow_video_surface_import();
+    }
+#endif
+#ifdef AK_OS_MACOS
+    // Any GPU the Compositor paints with can sample an IOSurface, so importing one needs no device to be named.
+    Compositor::allow_video_surface_import();
+#endif
+#ifdef USE_DIRECTX
+    if (skia_backend_context && features.is_enabled(PlatformFeatures::Feature::Direct3DVideoImport)) {
+        gpu_device_identity = Gfx::GpuDeviceIdentity::from_direct3d_adapter_luid(skia_backend_context->direct3d_context().adapter_luid());
+        Compositor::allow_video_surface_import();
     }
 #endif
 

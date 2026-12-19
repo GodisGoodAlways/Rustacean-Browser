@@ -44,8 +44,6 @@ public:
     LocationEdit(QWidget*, WebView::Settings&, NonnullOwnPtr<WebView::OmniboxSuggestionProvider>);
 
     void set_trailing_action(QAction*);
-    // The content blocker's button stands in the field, before the bookmark star.
-    QAction* trailing_action() const;
     // The star pops as the page is bookmarked, and its fill fades as the bookmark is removed. It moves only for a change
     // the user makes, rather than as another page is shown, so such a change is made through here.
     enum class TrailingActionMotion : u8 {
@@ -105,7 +103,7 @@ private:
     virtual void focusInEvent(QFocusEvent* event) override;
     virtual void focusOutEvent(QFocusEvent* event) override;
     virtual void keyPressEvent(QKeyEvent* event) override;
-    virtual void native_text_editing_command_will_execute(Web::TextEditingCommand const&) override;
+    virtual void apply_text_editing_command(Web::TextEditingCommand const&) override;
     virtual void mouseReleaseEvent(QMouseEvent* event) override;
     virtual void resizeEvent(QResizeEvent* event) override;
     virtual QSize sizeHint() const override;

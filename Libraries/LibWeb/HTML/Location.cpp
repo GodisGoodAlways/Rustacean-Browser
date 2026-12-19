@@ -7,20 +7,12 @@
  */
 
 #include <AK/Utf16String.h>
-#include <LibGC/RootVector.h>
-#include <LibJS/HostClassBuilder.h>
-#include <LibJS/Runtime/Completion.h>
-#include <LibJS/Runtime/NativeFunction.h>
-#include <LibJS/Runtime/Object.h>
-#include <LibJS/Runtime/PrimitiveString.h>
-#include <LibJS/Runtime/PropertyDescriptor.h>
-#include <LibJS/Runtime/PropertyKey.h>
 #include <LibWeb/Bindings/Location.h>
-#include <LibWeb/Bindings/WrapperWorld.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/RustFFI.h>
 #include <LibWeb/HTML/BrowsingContext.h>
 #include <LibWeb/HTML/CrossOrigin/AbstractOperations.h>
+#include <LibWeb/HTML/DOMStringList.h>
 #include <LibWeb/HTML/LocalNavigable.h>
 #include <LibWeb/HTML/Location.h>
 #include <LibWeb/HTML/Navigation.h>
@@ -71,214 +63,8 @@ void Location::visit_edges(GC::Cell::Visitor& visitor)
 {
     Base::visit_edges(visitor);
     m_window.visit([&](auto const& window) { visitor.visit(window); });
+    visitor.visit(m_empty_dom_string_list);
 }
-
-}
-
-namespace Web::Bindings {
-
-GC::Ref<JS::NativeFunction> create_location_cross_origin_method(JS::Realm& realm, Utf16FlyString const& property)
-{
-    VERIFY(property == u"replace"sv);
-    return JS::NativeFunction::create(realm, LocationPrototype::replace, 1, property);
-}
-
-GC::Ref<JS::NativeFunction> create_location_cross_origin_setter(JS::Realm& realm, Utf16FlyString const& property)
-{
-    VERIFY(property == u"href"sv);
-    return JS::NativeFunction::create(realm, LocationPrototype::href_setter, 1, property, &realm, "set"sv);
-}
-
-// https://html.spec.whatwg.org/multipage/nav-history-apis.html#the-location-interface
-void initialize_location_object(JS::Realm& realm, JS::HostObject& location_wrapper)
-{
-    auto& vm = realm.vm();
-
-    // 2. Let valueOf be location's relevant realm.[[Intrinsics]].[[%Object.prototype.valueOf%]].
-    auto& intrinsics = realm.intrinsics();
-    auto value_of_function = intrinsics.object_prototype()->get_without_side_effects(vm.names.valueOf);
-
-    // 3. Perform ! location.[[DefineOwnProperty]]("valueOf", { [[Value]]: valueOf, [[Writable]]: false, [[Enumerable]]: false, [[Configurable]]: false }).
-    auto value_of_property_descriptor = JS::PropertyDescriptor {
-        .value = value_of_function,
-        .writable = false,
-        .enumerable = false,
-        .configurable = false,
-    };
-
-    // NB: The spec initializes Location non-lazily, so this creation-time define always observes a same-origin Location.
-    //     Pass the known-absent current descriptor explicitly because our lazy initialization may otherwise make
-    //     OrdinaryDefineOwnProperty ask Location's custom [[GetOwnProperty]], which can take the cross-origin path.
-    Optional<JS::PropertyDescriptor> no_current_property;
-    MUST(location_wrapper.ordinary_define_own_property(vm.names.valueOf, value_of_property_descriptor, &no_current_property));
-
-    // 4. Perform ! location.[[DefineOwnProperty]](%Symbol.toPrimitive%, { [[Value]]: undefined, [[Writable]]: false, [[Enumerable]]: false, [[Configurable]]: false }).
-    auto to_primitive_property_descriptor = JS::PropertyDescriptor {
-        .value = JS::js_undefined(),
-        .writable = false,
-        .enumerable = false,
-        .configurable = false,
-    };
-    MUST(location_wrapper.ordinary_define_own_property(vm.well_known_symbol_to_primitive(), to_primitive_property_descriptor, &no_current_property));
-
-    // 5. Set the value of the [[DefaultProperties]] internal slot of location to location.[[OwnPropertyKeys]]().
-    // NB: [[DefaultProperties]] is only consulted by [[GetOwnProperty]] and [[DefineOwnProperty]] steps that we don't
-    //     implement, see https://github.com/whatwg/html/issues/4157.
-}
-
-namespace {
-
-struct LocationWrapperTraits {
-    static HTML::Location const& location_of(JS::HostObject const& wrapper)
-    {
-        return wrapped_implementation_of<HTML::Location>(wrapper);
-    }
-
-    // 7.10.5.1 [[GetPrototypeOf]] ( ), https://html.spec.whatwg.org/multipage/history.html#location-getprototypeof
-    static JS::ThrowCompletionOr<JS::Object*> get_prototype_of(JS::HostObject const& wrapper)
-    {
-        // 1. If IsPlatformObjectSameOrigin(this) is true, then return ! OrdinaryGetPrototypeOf(this).
-        if (HTML::is_platform_object_same_origin(location_of(wrapper)))
-            return MUST(wrapper.ordinary_get_prototype_of());
-
-        // 2. Return null.
-        return nullptr;
-    }
-
-    // 7.10.5.2 [[SetPrototypeOf]] ( V ), https://html.spec.whatwg.org/multipage/history.html#location-setprototypeof
-    static JS::ThrowCompletionOr<bool> set_prototype_of(JS::HostObject& wrapper, JS::Object* prototype)
-    {
-        // 1. Return ! SetImmutablePrototype(this, V).
-        return MUST(wrapper.set_immutable_prototype(prototype));
-    }
-
-    // 7.10.5.3 [[IsExtensible]] ( ), https://html.spec.whatwg.org/multipage/history.html#location-isextensible
-    static JS::ThrowCompletionOr<bool> is_extensible(JS::HostObject const&)
-    {
-        // 1. Return true.
-        return true;
-    }
-
-    // 7.10.5.4 [[PreventExtensions]] ( ), https://html.spec.whatwg.org/multipage/history.html#location-preventextensions
-    static JS::ThrowCompletionOr<bool> prevent_extensions(JS::HostObject&)
-    {
-        // 1. Return false.
-        return false;
-    }
-
-    // 7.10.5.5 [[GetOwnProperty]] ( P ), https://html.spec.whatwg.org/multipage/history.html#location-getownproperty
-    static JS::ThrowCompletionOr<Optional<JS::PropertyDescriptor>> get_own_property(JS::HostObject& wrapper, JS::PropertyKey const& property_key)
-    {
-        auto& vm = wrapper.vm();
-        auto const& location = location_of(wrapper);
-
-        // 1. If IsPlatformObjectSameOrigin(this) is true, then:
-        if (HTML::is_platform_object_same_origin(location)) {
-            // 1. Let desc be OrdinaryGetOwnProperty(this, P).
-            auto descriptor = MUST(wrapper.ordinary_get_own_property(property_key));
-
-            // 2. If the value of the [[DefaultProperties]] internal slot of this contains P, then set desc.[[Configurable]] to true.
-            // NB: We don't do this, matching other engines and WPT, which report these properties as non-configurable.
-            //     As written, this step lets OrdinaryDelete remove a default property, after which desc is undefined.
-            //     Spec issue: https://github.com/whatwg/html/issues/4157
-
-            // 3. Return desc.
-            return descriptor;
-        }
-
-        // 2. Let property be CrossOriginGetOwnPropertyHelper(this, P).
-        auto property = HTML::cross_origin_get_own_property_helper(wrapper, location, property_key);
-
-        // 3. If property is not undefined, then return property.
-        if (property.has_value())
-            return property;
-
-        // 4. Return ? CrossOriginPropertyFallback(P).
-        return TRY(HTML::cross_origin_property_fallback(vm, property_key));
-    }
-
-    // 7.10.5.6 [[DefineOwnProperty]] ( P, Desc ), https://html.spec.whatwg.org/multipage/history.html#location-defineownproperty
-    static JS::ThrowCompletionOr<bool> define_own_property(JS::HostObject& wrapper, JS::PropertyKey const& property_key, JS::PropertyDescriptor& descriptor, Optional<JS::PropertyDescriptor>* precomputed_get_own_property)
-    {
-        // 1. If IsPlatformObjectSameOrigin(this) is true, then:
-        if (HTML::is_platform_object_same_origin(location_of(wrapper))) {
-            // 1. If the value of the [[DefaultProperties]] internal slot of this contains P, then return false.
-            // NB: This step only exists to compensate for [[GetOwnProperty]] reporting [[DefaultProperties]] as configurable,
-            //     which we don't do. The default properties are non-configurable, so OrdinaryDefineOwnProperty already
-            //     rejects any change to them. Spec issue: https://github.com/whatwg/html/issues/4157
-
-            // 2. Return ? OrdinaryDefineOwnProperty(this, P, Desc).
-            return ordinary_define_own_property_and_preserve_wrapper_if_needed(wrapper, property_key, descriptor, precomputed_get_own_property);
-        }
-
-        // 2. Throw a "SecurityError" DOMException.
-        return throw_completion(*wrapper.vm().current_realm(), WebIDL::SecurityError::create(Utf16String::formatted("Can't define property '{}' on cross-origin object", property_key)));
-    }
-
-    // 7.10.5.7 [[Get]] ( P, Receiver ), https://html.spec.whatwg.org/multipage/history.html#location-get
-    static JS::ThrowCompletionOr<JS::Value> get(JS::HostObject const& wrapper, JS::PropertyKey const& property_key, JS::Value receiver, JS::CacheableGetPropertyMetadata* cacheable_metadata, JS::Object::PropertyLookupPhase phase)
-    {
-        // 1. If IsPlatformObjectSameOrigin(this) is true, then return ? OrdinaryGet(this, P, Receiver).
-        if (HTML::is_platform_object_same_origin(location_of(wrapper))) {
-            auto may_cache_lookup = phase == JS::Object::PropertyLookupPhase::OwnProperty;
-            return wrapper.ordinary_get(property_key, receiver, may_cache_lookup ? cacheable_metadata : nullptr, phase);
-        }
-
-        // 2. Return ? CrossOriginGet(this, P, Receiver).
-        return HTML::cross_origin_get(wrapper.vm(), wrapper, property_key, receiver);
-    }
-
-    // 7.10.5.8 [[Set]] ( P, V, Receiver ), https://html.spec.whatwg.org/multipage/history.html#location-set
-    static JS::ThrowCompletionOr<bool> set(JS::HostObject& wrapper, JS::PropertyKey const& property_key, JS::Value value, JS::Value receiver, JS::CacheableSetPropertyMetadata* cacheable_metadata, JS::Object::PropertyLookupPhase phase)
-    {
-        // 1. If IsPlatformObjectSameOrigin(this) is true, then return ? OrdinarySet(this, P, V, Receiver).
-        if (HTML::is_platform_object_same_origin(location_of(wrapper))) {
-            auto may_cache_lookup = phase == JS::Object::PropertyLookupPhase::OwnProperty;
-            return wrapper.ordinary_set(property_key, value, receiver, may_cache_lookup ? cacheable_metadata : nullptr, phase);
-        }
-
-        // 2. Return ? CrossOriginSet(this, P, V, Receiver).
-        return HTML::cross_origin_set(wrapper.vm(), wrapper, property_key, value, receiver);
-    }
-
-    // 7.10.5.9 [[Delete]] ( P ), https://html.spec.whatwg.org/multipage/history.html#location-delete
-    static JS::ThrowCompletionOr<bool> delete_property(JS::HostObject& wrapper, JS::PropertyKey const& property_key)
-    {
-        // 1. If IsPlatformObjectSameOrigin(this) is true, then return ? OrdinaryDelete(this, P).
-        if (HTML::is_platform_object_same_origin(location_of(wrapper)))
-            return wrapper.ordinary_delete(property_key);
-
-        // 2. Throw a "SecurityError" DOMException.
-        return throw_completion(*wrapper.vm().current_realm(), WebIDL::SecurityError::create(Utf16String::formatted("Can't delete property '{}' on cross-origin object", property_key)));
-    }
-
-    // 7.10.5.10 [[OwnPropertyKeys]] ( ), https://html.spec.whatwg.org/multipage/history.html#location-ownpropertykeys
-    static JS::ThrowCompletionOr<GC::RootVector<JS::Value>> own_property_keys(JS::HostObject const& wrapper)
-    {
-        auto const& location = location_of(wrapper);
-
-        // 1. If IsPlatformObjectSameOrigin(this) is true, then return OrdinaryOwnPropertyKeys(this).
-        if (HTML::is_platform_object_same_origin(location))
-            return wrapper.ordinary_own_property_keys();
-
-        // 2. Return CrossOriginOwnPropertyKeys(this).
-        return HTML::cross_origin_own_property_keys(location);
-    }
-
-    static void preserve_identity(JS::HostObject& wrapper)
-    {
-        preserve_identity_of_platform_object(wrapper);
-    }
-
-    static void finalize(JS::HostObject& wrapper)
-    {
-        finalize_platform_object(wrapper);
-    }
-};
-
-}
-
-constexpr JSHostObjectHooks location_wrapper_hooks = JS::make_host_object_hooks<LocationWrapperTraits>();
 
 }
 
@@ -432,6 +218,41 @@ WebIDL::ExceptionOr<void> Location::set_member(DOM::RustFFI::LocationMember memb
     VERIFY_NOT_REACHED();
 }
 
+// https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-location-ancestororigins
+WebIDL::ExceptionOr<GC::Ref<DOMStringList>> Location::ancestor_origins() const
+{
+    // NB: A window hosted by another process is always cross-origin, so step 2 would throw for it.
+    if (remote_window())
+        return WebIDL::SecurityError::create("Location's relevant document is not same origin-domain with the entry settings object's origin"_utf16);
+
+    // 1. If this's relevant Document is null, then return this's empty DOMStringList.
+    // INTEROP: Browsers discard the navigables of a removed navigable container right away, while the spec only
+    //          destroys their documents in a later task. So we treat the relevant Document of a navigable in a
+    //          destroyed subtree as null, except while it is being unloaded, as Window's top and parent getters do.
+    auto const relevant_document = this->relevant_document();
+    auto const has_been_discarded = [&] {
+        auto navigable = relevant_document->navigable();
+        return navigable && navigable->is_in_a_destroyed_subtree() && relevant_document->unload_counter() == 0;
+    };
+    if (!relevant_document || has_been_discarded()) {
+        if (!m_empty_dom_string_list)
+            m_empty_dom_string_list = DOMStringList::create({});
+        return GC::Ref { *m_empty_dom_string_list };
+    }
+
+    // 2. If this's relevant Document's origin is not same origin-domain with the entry settings object's origin, then
+    //    throw a "SecurityError" DOMException.
+    if (!relevant_document->origin().is_same_origin_domain(entry_settings_object().origin()))
+        return WebIDL::SecurityError::create("Location's relevant document is not same origin-domain with the entry settings object's origin"_utf16);
+
+    // 3. Assert: this's relevant Document's ancestor origins list is not null.
+    auto ancestor_origins_list = relevant_document->ancestor_origins_list();
+    VERIFY(ancestor_origins_list);
+
+    // 4. Otherwise, return this's relevant Document's ancestor origins list.
+    return GC::Ref { *ancestor_origins_list };
+}
+
 // https://html.spec.whatwg.org/multipage/history.html#dom-location-protocol
 WebIDL::ExceptionOr<Utf16String> Location::protocol() const
 {
@@ -573,6 +394,162 @@ WebIDL::ExceptionOr<void> Location::assign(Utf16String const& url)
     TRY(navigate(assign_url.release_value()));
 
     return {};
+}
+
+}
+
+// NB: The exports for the Rust bindings of Location, declared on the Rust side in
+//     Libraries/LibWeb/Bindings/Rust/src/bindings/location.rs and Libraries/LibWeb/Bindings/Rust/src/html/location.rs.
+namespace Web::HTML {
+
+enum class LocationString : u8 {
+    Href,
+    Origin,
+    Protocol,
+    Host,
+    Hostname,
+    Port,
+    Pathname,
+    Search,
+    Hash,
+};
+
+enum class LocationSteps : u8 {
+    SetHref,
+    SetProtocol,
+    SetHost,
+    SetHostname,
+    SetPort,
+    SetPathname,
+    SetSearch,
+    SetHash,
+    Assign,
+    Replace,
+    Reload,
+};
+
+// What the steps of a member did, for the Rust bindings.
+enum class LocationStepsResult : u8 {
+    Completed,
+    Threw,
+    // NB: The Location is not same origin-domain with the current settings object, so the Rust bindings perform the
+    //     rest of the security check that they deferred to the steps, and call them again if it passes.
+    NeedsCrossOriginSecurityCheck,
+};
+
+extern "C" {
+u8 web_html_location_string(DOM::RustFFI::HookException*, Bindings::Wrappable*, bool security_check_deferred, LocationString, FlatPtr* result);
+u8 web_html_location_steps(DOM::RustFFI::HookException*, Bindings::Wrappable*, bool security_check_deferred, LocationSteps, FlatPtr value);
+u8 web_html_location_ancestor_origins(DOM::RustFFI::HookException*, Bindings::Wrappable*, bool security_check_deferred, DOMStringList** result);
+
+bool web_html_location_is_same_origin(Bindings::Wrappable*);
+}
+
+// IsPlatformObjectSameOrigin(O) for the Location object that a wrapper wraps, which the internal methods of Location
+// objects that the Rust bindings implement ask first.
+bool web_html_location_is_same_origin(Bindings::Wrappable* location)
+{
+    return is_platform_object_same_origin(static_cast<Location&>(*location));
+}
+
+// NB: Performing a security check on a Location object that is same origin-domain with the current settings object
+//     returns before anything else. The Rust bindings perform the rest of the check on any other one.
+static bool needs_cross_origin_security_check(Location const& location, bool security_check_deferred)
+{
+    return security_check_deferred && !is_platform_object_same_origin(location);
+}
+
+template<typename T>
+static u8 result_of(DOM::RustFFI::HookException& exception, WebIDL::ExceptionOr<T>& result)
+{
+    if (!result.is_exception())
+        return to_underlying(LocationStepsResult::Completed);
+    DOM::store_hook_exception(exception, result.release_error());
+    return to_underlying(LocationStepsResult::Threw);
+}
+
+u8 web_html_location_string(DOM::RustFFI::HookException* exception, Bindings::Wrappable* wrappable, bool security_check_deferred, LocationString which, FlatPtr* result)
+{
+    *result = 0;
+    auto& location = static_cast<Location&>(*wrappable);
+    if (needs_cross_origin_security_check(location, security_check_deferred))
+        return to_underlying(LocationStepsResult::NeedsCrossOriginSecurityCheck);
+    auto string = [&]() -> WebIDL::ExceptionOr<Utf16String> {
+        switch (which) {
+        case LocationString::Href:
+            return location.href();
+        case LocationString::Origin:
+            return location.origin();
+        case LocationString::Protocol:
+            return location.protocol();
+        case LocationString::Host:
+            return location.host();
+        case LocationString::Hostname:
+            return location.hostname();
+        case LocationString::Port:
+            return location.port();
+        case LocationString::Pathname:
+            return location.pathname();
+        case LocationString::Search:
+            return location.search();
+        case LocationString::Hash:
+            return location.hash();
+        }
+        VERIFY_NOT_REACHED();
+    }();
+    auto status = result_of(*exception, string);
+    if (!string.is_error())
+        *result = string.release_value().to_raw_leaked();
+    return status;
+}
+
+u8 web_html_location_steps(DOM::RustFFI::HookException* exception, Bindings::Wrappable* wrappable, bool security_check_deferred, LocationSteps which, FlatPtr value)
+{
+    auto& location = static_cast<Location&>(*wrappable);
+    if (needs_cross_origin_security_check(location, security_check_deferred))
+        return to_underlying(LocationStepsResult::NeedsCrossOriginSecurityCheck);
+    auto string = [&] { return Utf16String::from_raw(value); };
+    auto result = [&]() -> WebIDL::ExceptionOr<void> {
+        switch (which) {
+        case LocationSteps::SetHref:
+            return location.set_href(string());
+        case LocationSteps::SetProtocol:
+            return location.set_protocol(string());
+        case LocationSteps::SetHost:
+            return location.set_host(string());
+        case LocationSteps::SetHostname:
+            return location.set_hostname(string());
+        case LocationSteps::SetPort:
+            return location.set_port(string());
+        case LocationSteps::SetPathname:
+            return location.set_pathname(string());
+        case LocationSteps::SetSearch:
+            return location.set_search(string());
+        case LocationSteps::SetHash:
+            return location.set_hash(string());
+        case LocationSteps::Assign:
+            return location.assign(string());
+        case LocationSteps::Replace:
+            return location.replace(string());
+        case LocationSteps::Reload:
+            return location.reload();
+        }
+        VERIFY_NOT_REACHED();
+    }();
+    return result_of(*exception, result);
+}
+
+u8 web_html_location_ancestor_origins(DOM::RustFFI::HookException* exception, Bindings::Wrappable* wrappable, bool security_check_deferred, DOMStringList** result)
+{
+    *result = nullptr;
+    auto& location = static_cast<Location&>(*wrappable);
+    if (needs_cross_origin_security_check(location, security_check_deferred))
+        return to_underlying(LocationStepsResult::NeedsCrossOriginSecurityCheck);
+    auto ancestor_origins = location.ancestor_origins();
+    auto status = result_of(*exception, ancestor_origins);
+    if (!ancestor_origins.is_error())
+        *result = ancestor_origins.release_value().ptr();
+    return status;
 }
 
 }

@@ -7,7 +7,6 @@
 
 #pragma once
 
-#include <LibJS/Forward.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Utils.h>
 #include <LibWeb/HTML/HTMLElement.h>
@@ -16,9 +15,6 @@ namespace Web::DOM {
 
 template<typename T>
 concept DocumentOrShadowRoot = OneOf<T, Document, ShadowRoot>;
-
-Element const* calculate_element_from_point(Node&, double x, double y);
-GC::RootVector<GC::Ref<Element>> calculate_elements_from_point(Node&, double x, double y);
 
 // https://html.spec.whatwg.org/multipage/interaction.html#dom-documentorshadowroot-activeelement
 template<DocumentOrShadowRoot T>

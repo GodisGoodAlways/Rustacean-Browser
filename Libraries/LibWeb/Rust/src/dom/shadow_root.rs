@@ -37,26 +37,34 @@ use super::strings::FlyStringField;
 use super::strings::units_contain_ascii;
 use super::strings::units_contain_ascii_uppercase;
 use super::strings::units_equal_ascii;
+use crate::html::custom_element_registry::CustomElementDefinition;
+use crate::html::custom_element_registry::is_value;
+use crate::html::custom_element_registry::look_up_a_custom_element_definition;
+use crate::html::custom_element_registry::look_up_a_custom_element_registry;
 use crate::stage::MainThread;
 
 crate::stage::main_thread_ffi_entries!(without_host);
 
+pub(crate) fn is_valid_custom_element_name(name: &FlyStringField) -> bool {
+    is_valid_custom_element_name_units(name.units())
+}
+
 /// https://html.spec.whatwg.org/multipage/custom-elements.html#valid-custom-element-name
-pub(super) fn is_valid_custom_element_name(name: &FlyStringField) -> bool {
+pub fn is_valid_custom_element_name_units(name: Utf16StringUnits<'_>) -> bool {
     // OPTIMIZATION: A valid custom element name must contain a hyphen. Check this first so ordinary built-in element
     //               names do not need the more expensive element local name validation below.
-    if !units_contain_ascii(name.units(), b'-') {
+    if !units_contain_ascii(name, b'-') {
         return false;
     }
 
     // A string name is a valid custom element name if all of the following are true:
     // - name is a valid element local name;
-    if !is_valid_element_local_name(name.units()) {
+    if !is_valid_element_local_name(name) {
         return false;
     }
 
     // - name's 0th code point is an ASCII lower alpha;
-    let first = match name.units() {
+    let first = match name {
         Utf16StringUnits::Ascii(units) | Utf16StringUnits::Latin1(units) => units.first().copied().map(u16::from),
         Utf16StringUnits::Utf16(units) => units.first().copied(),
     };
@@ -66,7 +74,7 @@ pub(super) fn is_valid_custom_element_name(name: &FlyStringField) -> bool {
 
     // - name does not contain any ASCII upper alphas;
     // - name contains a U+002D (-); and
-    if units_contain_ascii_uppercase(name.units()) {
+    if units_contain_ascii_uppercase(name) {
         return false;
     }
 
@@ -90,7 +98,7 @@ pub(super) fn is_valid_custom_element_name(name: &FlyStringField) -> bool {
         "missing-glyph",
     ]
     .iter()
-    .any(|reserved| units_equal_ascii(name.units(), reserved))
+    .any(|reserved| units_equal_ascii(name, reserved))
 }
 
 /// https://dom.spec.whatwg.org/#valid-shadow-host-name
@@ -164,7 +172,7 @@ fn element_prefix(element: &NodeRef) -> &ElementPrefix {
 
 /// The core of the shadow root `shadow_root`.
 #[inline(always)]
-fn core_of(shadow_root: &NodeRef) -> &ShadowRootCore {
+pub(super) fn core_of(shadow_root: &NodeRef) -> &ShadowRootCore {
     shadow_root
         .shadow_root_core()
         .expect("a shadow root has a shadow root core")
@@ -199,18 +207,21 @@ fn attach_a_shadow_root(
     }
 
     // 3. If element’s local name is a valid custom element name, or element’s is value is not null:
-    //    1. Let definition be the result of looking up a custom element definition given element’s custom element
-    //       registry, its namespace, its local name, and its is value.
-    //    2. If definition is non-null and definition’s disable shadow is true, then throw a "NotSupportedError"
-    //       DOMException.
-    // NB: C++ keeps the is value and the custom element registry, in the element's rare data, so an element without
-    //     rare data has no is value. C++ checks the condition again.
+    // OPTIMIZATION: The is value is kept in the element's rare data, so an element without rare data has no is value.
     // SAFETY: The element is live, and C++ does not change it during the call.
     let may_have_is_value = unsafe { element_prefix(&element).has_rare_data() };
-    if (may_have_is_value || is_valid_custom_element_name(name.local_name()))
-        && hooks::custom_element_definition_disables_shadow(main_thread, element)
-    {
-        return Err(AttachShadowRootResult::ShadowDisabled);
+    let is = may_have_is_value.then(|| is_value(element)).flatten();
+    if is.is_some() || is_valid_custom_element_name(name.local_name()) {
+        // 1. Let definition be the result of looking up a custom element definition given element’s custom element
+        //    registry, its namespace, its local name, and its is value.
+        let definition =
+            look_up_a_custom_element_definition(look_up_a_custom_element_registry(element), name, is.as_ref());
+
+        // 2. If definition is non-null and definition’s disable shadow is true, then throw a "NotSupportedError"
+        //    DOMException.
+        if definition.is_some_and(CustomElementDefinition::disable_shadow) {
+            return Err(AttachShadowRootResult::ShadowDisabled);
+        }
     }
 
     // 4. If element is a shadow host:
@@ -291,9 +302,7 @@ pub unsafe extern "C" fn rust_dom_attach_a_shadow_root(
     shadow: &mut NullableNodeRef,
 ) -> AttachShadowRootResult {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let element = unsafe { NodeRef::from_cell(element, &main_thread) };
+    let (mut main_thread, element) = unsafe { main_thread_and_node(element) };
     match attach_a_shadow_root(&mut main_thread, element, options) {
         Ok(Some(new_shadow)) => {
             *shadow = NullableNodeRef::from(Some(new_shadow));
@@ -347,8 +356,6 @@ fn set_shadow_root(element: NodeRef, shadow_root: Option<NodeRef>) {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_dom_set_shadow_root(element: &NodeCell, shadow_root: RawNullableNodeRef) {
     // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let element = unsafe { NodeRef::from_cell(element, &main_thread) };
+    let (_, element) = unsafe { main_thread_and_node(element) };
     set_shadow_root(element, shadow_root.into());
 }

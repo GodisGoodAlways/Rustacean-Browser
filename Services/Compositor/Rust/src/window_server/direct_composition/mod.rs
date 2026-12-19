@@ -37,6 +37,7 @@ use windows::Win32::Graphics::Dxgi::Common::{
 use windows::Win32::Graphics::Dxgi::{IDXGIAdapter1, IDXGIFactory2};
 use windows::core::{IUnknown, Interface};
 
+pub use device::destroy_released_textures_of_d3d11_device;
 pub use surface::SharedTexture;
 
 /// The GPU that the main thread's Skia context paints with on Direct3D 12.
@@ -228,6 +229,7 @@ impl WindowServer for DirectCompositionWindowServer {
         WindowServerCompositing {
             shows_tiles_of_painted_layers: self.shared.device_showing_composition_textures.is_some(),
             // DirectComposition has no backdrop filters, so those effects stay with the compositor.
+            shows_extended_range_tiles: false,
             filters_what_is_below_layers: false,
         }
     }

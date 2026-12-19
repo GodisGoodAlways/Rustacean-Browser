@@ -16,7 +16,7 @@ dictionary FontFaceDescriptors {
 enum FontFaceLoadStatus { "unloaded", "loading", "loaded", "error" };
 
 // https://drafts.csswg.org/css-font-loading/#fontface-interface
-[Exposed=(Window,Worker)]
+[Exposed=(Window,Worker), ImplementedIn=Rust]
 interface FontFace {
     // FIXME: BufferSource usage needs https://github.com/w3c/csswg-drafts/pull/10309
     constructor(CSSOMString family, (CSSOMString or BufferSource) source, optional FontFaceDescriptors descriptors = {});

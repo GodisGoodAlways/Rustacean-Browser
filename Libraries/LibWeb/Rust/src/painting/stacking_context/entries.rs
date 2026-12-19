@@ -6,10 +6,13 @@
 
 use super::StackingContextFacts;
 use crate::cow_column::{CowColumn, RowMut};
+use crate::fast_hash::FastSet;
 use crate::layout::LayoutNodeArena;
 use crate::layout::node_data::NodeSlotId;
 use crate::painting::paint_order;
+use crate::painting::paint_order_plan;
 use crate::painting::paint_read::GeometryRead;
+use crate::painting::paintable_data::PaintableFlag;
 use crate::painting::paintable_rows::PAINTABLE_SLOTS_PER_CHUNK;
 use crate::painting::record::change_ticks::RowPaintChange;
 use crate::painting::visual_context::dirty::VisualContextBoxDirtyKind;
@@ -22,12 +25,25 @@ pub(crate) struct NonzeroZIndexChildContext {
     pub slot: NodeSlotId,
 }
 
+/// A scroller whose scrollbars and resizer its stacking context paints after the box at `position` among those it
+/// paints after its in-flow content.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct OverlayAfterHoistedBoxes {
+    pub scroller: NodeSlotId,
+    pub position: u32,
+}
+
+pub(crate) fn slot_order(slot: NodeSlotId) -> (u32, u8) {
+    (slot.slot_index(), slot.generation())
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct StackingContextEntries {
     pub child_contexts_with_nonzero_z_index: Vec<NonzeroZIndexChildContext>,
     pub stack_level_zero_boxes: Vec<NodeSlotId>,
     pub non_positioned_float_count: u32,
     pub inline_or_replaced_count: u32,
+    pub overlays_after_hoisted_boxes: Vec<OverlayAfterHoistedBoxes>,
     pub needs_resort: bool,
 }
 
@@ -105,6 +121,14 @@ impl LayoutNodeArena {
     }
 
     pub(crate) fn drop_stacking_context_entries_of_root(&mut self, root: NodeSlotId) {
+        if let Some(entries) = self.stacking_context_entries(root) {
+            let scrollers: Vec<_> = entries
+                .overlays_after_hoisted_boxes
+                .iter()
+                .map(|overlay| overlay.scroller)
+                .collect();
+            self.set_overlays_painted_after_hoisted_boxes(&scrollers, false);
+        }
         drop_table(
             &mut self.paintable_rows.stacking_context_entries,
             root.slot_index() as usize,
@@ -284,13 +308,79 @@ impl LayoutNodeArena {
             table.child_contexts_with_nonzero_z_index = child_contexts_with_nonzero_z_index;
             table.stack_level_zero_boxes = stack_level_zero_boxes;
         }
+        self.update_overlays_painted_after_hoisted_boxes();
+    }
+
+    /// Places again the scrollbars and resizers each changed stacking context paints after the boxes hoisted out of
+    /// their scrollers. The context is planned again if any moved, and so is each scroller that went on or off its list.
+    fn update_overlays_painted_after_hoisted_boxes(&mut self) {
+        let mut contexts = std::mem::take(&mut self.paintable_rows.stacking_contexts_whose_overlays_may_move);
+        contexts.sort_unstable_by_key(|&slot| slot_order(slot));
+        contexts.dedup();
+        // A scroller can leave one context's list for another's, so every list changes before any scroller is marked.
+        let mut left = Vec::new();
+        let mut joined = Vec::new();
+        for context in contexts {
+            if !self.paintable_row_is_populated(context) {
+                continue;
+            }
+            let rows = self.paintable_rows();
+            let Some(entries) = rows.stacking_context_entries(context) else {
+                continue;
+            };
+            let overlays = paint_order_plan::overlays_after_hoisted_boxes(&rows, context, entries);
+            let scrollers = |overlays: &[OverlayAfterHoistedBoxes]| -> FastSet<NodeSlotId> {
+                overlays.iter().map(|overlay| overlay.scroller).collect()
+            };
+            let (listed, was_listed) = (scrollers(&overlays), scrollers(&entries.overlays_after_hoisted_boxes));
+            left.extend(was_listed.difference(&listed));
+            // A scroller whose row was populated anew since it was listed has lost its flag.
+            joined.extend(listed.iter().filter(|&scroller| {
+                !was_listed.contains(scroller)
+                    || !rows
+                        .paintable_data(*scroller)
+                        .has_flag(PaintableFlag::OverlayPaintedAfterHoistedBoxes)
+            }));
+            if overlays == entries.overlays_after_hoisted_boxes {
+                continue;
+            }
+            drop(rows);
+            if let Some(mut table) = table_mut(&mut self.paintable_rows.stacking_context_entries, context) {
+                table.overlays_after_hoisted_boxes = overlays;
+            }
+            self.note_paint_change(context, RowPaintChange::ORDER);
+        }
+        self.set_overlays_painted_after_hoisted_boxes(&left, false);
+        self.set_overlays_painted_after_hoisted_boxes(&joined, true);
+    }
+
+    fn set_overlays_painted_after_hoisted_boxes(&mut self, scrollers: &[NodeSlotId], painted_after: bool) {
+        for &scroller in scrollers {
+            if !self.paintable_row_is_populated(scroller) {
+                continue;
+            }
+            self.paintable_rows_mut()
+                .paintable_data_mut(scroller)
+                .set_flag(PaintableFlag::OverlayPaintedAfterHoistedBoxes, painted_after);
+            self.note_paint_change(scroller, RowPaintChange::ORDER);
+        }
     }
 
     pub(crate) fn rebuild_all_stacking_context_entries_from_records(&mut self, viewport: NodeSlotId) {
         let rows = self.paintable_row_count();
+        let mut listed_scrollers = Vec::new();
         for index in 0..rows {
+            if let Some(Some(entries)) = self.paintable_rows.stacking_context_entries.get(index) {
+                listed_scrollers.extend(
+                    entries
+                        .overlays_after_hoisted_boxes
+                        .iter()
+                        .map(|overlay| overlay.scroller),
+                );
+            }
             drop_table(&mut self.paintable_rows.stacking_context_entries, index);
         }
+        self.set_overlays_painted_after_hoisted_boxes(&listed_scrollers, false);
         self.paintable_rows.stacking_context_roots_flagged_for_resort.clear();
         let mut slots_in_paint_order: Vec<NodeSlotId> = Vec::new();
         paint_order::for_each_in_paint_subtree(&self.paintable_rows(), viewport, |slot| {
@@ -343,22 +433,30 @@ impl LayoutNodeArena {
         self.drop_stacking_context_entries_of_root(slot);
     }
 
-    /// Notes that `subtree_root` was attached with rows no layout pass has populated, as
-    /// [`Self::note_layout_subtree_attached`] notes any subtree: the new parent lists the subtree from now on, and no row
-    /// in it has paint to damage.
-    pub(crate) fn note_new_layout_subtree_attached(&mut self, subtree_root: NodeSlotId) {
+    /// Notes the subtrees attached with rows no layout pass has populated. The new parent lists each
+    /// subtree from now on, and no row in any of them has paint to damage.
+    pub(crate) fn note_new_layout_subtrees_attached(&mut self, roots: impl IntoIterator<Item = NodeSlotId>) {
         if self.paintable_row_count() == 0 {
             return;
         }
-        #[cfg(debug_assertions)]
-        {
-            let mut cursor = Some(subtree_root);
-            while let Some(node) = cursor {
-                debug_assert!(!self.paintable_row_is_populated(node));
-                cursor = self.next_node_in_layout_subtree_in_pre_order(subtree_root, node);
+        let mut previous_parent = None;
+        for root in roots {
+            #[cfg(debug_assertions)]
+            {
+                let mut cursor = Some(root);
+                while let Some(node) = cursor {
+                    debug_assert!(!self.paintable_row_is_populated(node));
+                    cursor = self.next_node_in_layout_subtree_in_pre_order(root, node);
+                }
+            }
+            // Both the paint order owner and the owner of any line are found from the
+            // parent for an unpainted row. Siblings change the same owners together.
+            let parent = self.node_parent_if_live(root);
+            if parent != previous_parent {
+                self.note_enclosing_paint_order_change(root);
+                previous_parent = parent;
             }
         }
-        self.note_enclosing_paint_order_change(subtree_root);
     }
 
     pub(crate) fn note_layout_subtree_attached(&mut self, subtree_root: NodeSlotId) {

@@ -11,11 +11,12 @@ use std::sync::OnceLock;
 use foldhash::fast::RandomState;
 use hashbrown::HashMap;
 
-use crate::geometry::{FloatPoint, FloatSize};
+use crate::geometry::{FloatPoint, FloatRect, FloatSize};
 use crate::matrix::AffineTransform;
 use crate::paint_enums::WindingRule;
-use geometry::PathGeometry;
+pub use arcs::elliptical_arc_tangent_angles;
 pub use geometry::PathVerb;
+use geometry::{PathElement, PathGeometry, Segment};
 pub use measure::PathVertex;
 
 mod arcs;
@@ -200,6 +201,11 @@ impl Path {
         &mut self.geometry
     }
 
+    /// Empties the path, which stays ready to be built again.
+    pub fn clear(&mut self) {
+        self.geometry_mut().clear();
+    }
+
     #[inline]
     pub fn identity(&self) -> u64 {
         // The counter is LibGfx's: this crate is compiled into more than one library, and a counter
@@ -241,6 +247,26 @@ impl Path {
 
     pub fn arc_to(&mut self, point: FloatPoint, radius: f32, large_arc: bool, sweep: bool) {
         self.geometry_mut().arc_to(point, radius, large_arc, sweep);
+    }
+
+    /// An arc of an ellipse, from the current point on it to the given point, with the center of the ellipse and the
+    /// angle that the arc turns by on the unit circle that the ellipse is a mapping of, as a caller that knows them
+    /// gives them. A positive angle turns from the x axis to the y axis. The rotation is in radians.
+    pub fn elliptical_arc_around_center_to(
+        &mut self,
+        point: FloatPoint,
+        center: FloatPoint,
+        radii: FloatSize,
+        x_axis_rotation: f32,
+        sweep_angle: f64,
+    ) {
+        self.geometry_mut().elliptical_arc_around_center_to(
+            point,
+            center,
+            (radii.width, radii.height),
+            x_axis_rotation,
+            sweep_angle,
+        );
     }
 
     pub fn close(&mut self) {
@@ -288,6 +314,11 @@ impl Path {
         hit_test::contains(&self.geometry, x, y, winding_rule)
     }
 
+    /// Whether the fill of the path surely covers all of the rect (see [`hit_test::surely_covers_rect`]).
+    pub fn surely_covers_rect(&self, rect: FloatRect, winding_rule: WindingRule) -> bool {
+        hit_test::surely_covers_rect(&self.geometry, rect, winding_rule)
+    }
+
     /// The outline of the area that stroking this path with the given style covers, as a path to fill with the
     /// nonzero winding rule.
     pub fn stroke_to_fill(&self, style: &StrokeStyle) -> Path {
@@ -304,6 +335,44 @@ impl Path {
         ))
     }
 
+    // https://html.spec.whatwg.org/multipage/canvas.html#trace-a-path
+    // 2. Prune all zero-length line segments from path.
+    // 3. Remove from path any subpaths containing no lines (i.e. subpaths with just one point).
+    pub fn without_zero_length_segments(&self) -> Path {
+        let mut pruned = PathGeometry::new();
+        pruned.set_fill_rule(self.geometry.fill_rule());
+        let mut subpath_has_lines = false;
+        for element in self.geometry.elements() {
+            let segment = match element {
+                PathElement::MoveTo(_) => {
+                    subpath_has_lines = false;
+                    continue;
+                }
+                PathElement::Close(_) => {
+                    if subpath_has_lines {
+                        pruned.contour_close();
+                    }
+                    subpath_has_lines = false;
+                    continue;
+                }
+                PathElement::Segment(segment) if segment.is_degenerate() => continue,
+                PathElement::Segment(segment) => segment,
+            };
+            if !subpath_has_lines {
+                pruned.contour_move_to(segment.start());
+                subpath_has_lines = true;
+            }
+            match segment {
+                Segment::Line([_, end]) => pruned.contour_line_to(end),
+                Segment::Quad([_, control, end]) => pruned.contour_quad_to(control, end),
+                Segment::Conic([_, control, end], weight) => pruned.contour_conic_to(control, end, weight),
+                Segment::Cubic([_, control1, control2, end]) => pruned.contour_cubic_to(control1, control2, end),
+            }
+        }
+        pruned.update_state_from_contours();
+        Self::from_geometry(pruned)
+    }
+
     pub fn copy_transformed(&self, affine_values: [f32; 6]) -> Path {
         Self::from_geometry(
             self.geometry
@@ -317,6 +386,11 @@ impl Path {
 
     pub fn serialize_to_bytes(&self) -> Vec<u8> {
         encoding::encode(&self.geometry)
+    }
+
+    /// Appends the bytes that `serialize_to_bytes()` gives to `bytes`.
+    pub fn serialize_into(&self, bytes: &mut Vec<u8>) {
+        encoding::encode_into(&self.geometry, bytes);
     }
 
     /// The path that the bytes describe. Bytes that describe no path give an empty path.
@@ -362,8 +436,9 @@ impl Path {
     /// text on a path: Each glyph is centered on the point at the distance of the middle of its advance (its x position
     /// plus the offset, plus half its advance), turned to the direction of the path there, and moved off the path, at
     /// a right angle to it, by as much as its baseline is shifted. A glyph whose middle is off either end isn't drawn.
+    /// The x positions and the glyphs are scaled along the path by `x_scale` first.
     /// https://svgwg.org/svg2-draft/text.html#TextLayoutPath
-    pub fn place_glyph_runs_along(&self, runs: &[GlyphRun], offset: f32) -> Path {
+    pub fn place_glyph_runs_along(&self, runs: &[GlyphRun], offset: f32, x_scale: f32) -> Path {
         let mut geometry = PathGeometry::new();
         let Some(contour) = measure::ContourMeasure::contours_of(&self.geometry).next() else {
             return Self::from_geometry(geometry);
@@ -377,8 +452,8 @@ impl Path {
             let mut glyphs = Vec::with_capacity(run.glyphs.len());
             let mut transforms = Vec::with_capacity(run.glyphs.len());
             for placed in run.glyphs.placed() {
-                let half_advance = placed.glyph.advance / 2.0;
-                let midpoint_distance = offset + placed.x + half_advance;
+                let half_advance = placed.glyph.advance * x_scale / 2.0;
+                let midpoint_distance = offset + placed.x * x_scale + half_advance;
                 // "Glyphs whose midpoint-on-the-path are off the path are not rendered."
                 if !(0.0..=path_length).contains(&midpoint_distance) {
                     continue;
@@ -391,8 +466,8 @@ impl Path {
                 let normal = (-tangent.y, tangent.x);
                 transforms.push(AffineTransform {
                     values: [
-                        tangent.x,
-                        tangent.y,
+                        tangent.x * x_scale,
+                        tangent.y * x_scale,
                         normal.0,
                         normal.1,
                         midpoint.x - tangent.x * half_advance + normal.0 * baseline_shift,
@@ -617,6 +692,38 @@ mod tests {
         assert_approximately(vertices.first().unwrap().point.x, 10.0, 0.000_000_5);
         assert_approximately(vertices.last().unwrap().point.x, 10.0, 0.000_000_5);
         assert_approximately(vertices.last().unwrap().distance, 20.0 * std::f32::consts::PI, 0.05);
+    }
+
+    #[test]
+    fn half_turns_around_the_center_of_a_circle_are_the_arcs_between_their_end_points() {
+        let mut by_end_points = Path::new();
+        by_end_points.move_to(point(8.0, 7.0));
+        by_end_points.arc_to(point(2.0, 7.0), 3.0, false, true);
+        by_end_points.arc_to(point(8.0, 7.0), 3.0, false, true);
+
+        let mut around_center = Path::new();
+        around_center.move_to(point(8.0, 7.0));
+        let radii = FloatSize {
+            width: 3.0,
+            height: 3.0,
+        };
+        around_center.elliptical_arc_around_center_to(
+            point(2.0, 7.0),
+            point(5.0, 7.0),
+            radii,
+            0.0,
+            std::f64::consts::PI,
+        );
+        around_center.elliptical_arc_around_center_to(
+            point(8.0, 7.0),
+            point(5.0, 7.0),
+            radii,
+            0.0,
+            std::f64::consts::PI,
+        );
+
+        assert_eq!(around_center.verbs().len(), 5);
+        assert!(around_center == by_end_points);
     }
 
     #[test]

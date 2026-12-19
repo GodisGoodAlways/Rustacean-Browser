@@ -22,12 +22,15 @@ use crate::layout::realm::Realm;
 use crate::layout::value::Value;
 use crate::runtime::abstract_operations::{call, length_of_array_like};
 use crate::runtime::array::Array;
+use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::{Throw, ThrowCompletionOr};
-use crate::runtime::error_data::ErrorData;
+use crate::runtime::error_data::{ErrorData, ErrorDataCell};
 use crate::runtime::object::ShouldThrowExceptions;
 use crate::runtime::primitive_string::PrimitiveString;
 use crate::runtime::print::{PrintContext, print};
 use crate::runtime::property_key::{PropertyKey, StringMayBeNumber};
+use crate::source_code::SourceCode;
+use crate::source_range::{Position, SourceRange};
 use crate::utf16::{Utf16View, concatenate, to_utf16_fly_string, utf16_from_wtf8};
 
 pub type LogLevel = ConsoleLogLevel;
@@ -109,6 +112,11 @@ impl Console {
 
     pub fn realm(&self) -> Gc<Realm> {
         self.realm
+    }
+
+    /// How many groups the group stack holds, which is how deep a printer indents what it prints.
+    pub fn group_stack_depth(&self) -> usize {
+        self.group_stack.borrow().len()
     }
 
     pub fn counters(&self) -> &RefCell<HashMap<Utf16FlyString, u32>> {
@@ -227,6 +235,12 @@ impl Console {
 
         if vm.argument_count() > 0 {
             let tabular_data = vm.argument(0);
+            if tabular_data.is_object() && !client.wants_table() {
+                let args = MarkedVec::new(vm);
+                args.push(tabular_data);
+                return client.printer(vm, LogLevel::Table, PrinterArguments::Values(args));
+            }
+
             let properties_arg = vm.argument(1);
 
             let properties = PropertyKeySet::new(vm);
@@ -313,8 +327,8 @@ impl Console {
 
             // 5. If `finalRows` is not empty, then:
             if !final_rows.is_empty() {
-                let table_rows = Array::create_from(vm, self.realm, &final_rows.to_vec());
-                let table_cols = Array::create_from(vm, self.realm, &final_columns.to_vec());
+                let table_rows = Array::create_from_list(vm, self.realm, &final_rows);
+                let table_cols = Array::create_from_list(vm, self.realm, &final_columns);
 
                 // 5.1. Let `finalData` to be a new map:
                 let final_data = Object::create(vm, self.realm, None);
@@ -322,7 +336,7 @@ impl Console {
                 // 5.2. Set `finalData["rows"]` to `finalRows`
                 final_data.set(
                     vm,
-                    &vm.names.rows,
+                    &NAMES.rows,
                     Value::from_object(table_rows),
                     ShouldThrowExceptions::No,
                 )?;
@@ -330,7 +344,7 @@ impl Console {
                 // 5.3. Set finalData["columns"] to finalColumns
                 final_data.set(
                     vm,
-                    &vm.names.columns,
+                    &NAMES.columns,
                     Value::from_object(table_cols),
                     ShouldThrowExceptions::No,
                 )?;
@@ -728,6 +742,33 @@ impl Console {
         }
     }
 
+    /// Reports an exception whose source location came from elsewhere, such as another agent. The location becomes its
+    /// console stack frame.
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "each part of the location is passed on its own"
+    )]
+    pub fn report_exception_with_location(
+        &self,
+        vm: &Vm,
+        name: Utf16View<'_>,
+        message: Utf16View<'_>,
+        filename: Utf16View<'_>,
+        line: u32,
+        column: u32,
+        in_promise: bool,
+    ) {
+        // Error data has to be in a cell, since error_data_into_abi finds its class through its block.
+        let error_data = ErrorDataCell::from_source_range(
+            vm,
+            SourceRange {
+                code: SourceCode::create(filename.to_utf16_string(), Utf16String::default()),
+                start: Position { line, column },
+            },
+        );
+        self.report_exception(name, message, error_data.error_data(), in_promise);
+    }
+
     fn value_vector_to_string(&self, vm: &Vm, values: &MarkedVec<'_, Value>) -> ThrowCompletionOr<Utf16String> {
         let mut builder: Vec<u16> = Vec::new();
 
@@ -868,10 +909,10 @@ fn create_table_row(
     // 5. Otherwise,
     else {
         // 5.1. Set `row["Value"]` to `tabularDataItem`
-        row.set(vm, &vm.names.Value, tabular_data_item, ShouldThrowExceptions::No)?;
+        row.set(vm, &NAMES.Value, tabular_data_item, ShouldThrowExceptions::No)?;
 
         // 5.2. If `finalColumns` does not contain "Value", append "Value" to `finalColumns`
-        add_column(&vm.names.Value);
+        add_column(&NAMES.Value);
     }
 
     // 6. Return row
@@ -996,6 +1037,7 @@ fn format_with_at_most_three_fraction_digits(mut value: f64) -> String {
 pub struct ConsoleClientMethods {
     // 2.3. Printer(logLevel, args[, options]), https://console.spec.whatwg.org/#printer
     pub printer: for<'vm> fn(&ConsoleClient, &'vm Vm, LogLevel, PrinterArguments<'vm>) -> ThrowCompletionOr<Value>,
+    pub wants_table: fn(&ConsoleClient) -> bool,
     pub add_css_style_to_current_message: fn(&ConsoleClient, Utf16View<'_>),
     pub report_exception: fn(&ConsoleClient, Utf16View<'_>, Utf16View<'_>, &ErrorData, bool),
     pub clear: fn(&ConsoleClient),
@@ -1027,6 +1069,13 @@ impl ConsoleClient {
         }
     }
 
+    /// Creates a client of `console` whose virtual methods are `methods` and which keeps no state of its own. Install
+    /// it with Console::set_client(), which keeps it alive.
+    pub fn create(vm: &Vm, console: Gc<Console>, methods: &'static ConsoleClientMethods) -> Gc<ConsoleClient> {
+        vm.heap()
+            .allocate(|_| ConsoleClient::new(ConsoleClient::CLASS, methods, console))
+    }
+
     pub fn console(&self) -> Gc<Console> {
         self.console
     }
@@ -1037,7 +1086,13 @@ impl ConsoleClient {
         log_level: LogLevel,
         arguments: PrinterArguments<'vm>,
     ) -> ThrowCompletionOr<Value> {
+        // NB: The host sees what every client of its consoles is about to print, whichever client that is.
+        (vm.host_console_will_print())(vm, self.console, log_level, &arguments);
         (self.methods.printer)(self, vm, log_level, arguments)
+    }
+
+    fn wants_table(&self) -> bool {
+        (self.methods.wants_table)(self)
     }
 
     pub fn add_css_style_to_current_message(&self, style: Utf16View<'_>) {
@@ -1184,12 +1239,11 @@ impl ConsoleClient {
         // 4. If specifier is %o, optionally let converted be current with optimally useful formatting applied.
         else if specifier == b'o' {
             // FIXME: "Optimally-useful formatting"
-            converted = Some(current);
+            converted = Some(self.generically_format_value(vm, current)?);
         }
         // 5. If specifier is %O, optionally let converted be current with generic JavaScript object formatting applied.
         else if specifier == b'O' {
-            // TODO: "generic JavaScript object formatting"
-            converted = Some(current);
+            converted = Some(self.generically_format_value(vm, current)?);
         }
         // 6. TODO: process %c
         else {
@@ -1226,6 +1280,13 @@ impl ConsoleClient {
 
         // 8. Return Formatter(result).
         self.formatter(vm, &result)
+    }
+
+    fn generically_format_value(&self, vm: &Vm, value: Value) -> ThrowCompletionOr<Value> {
+        let values = MarkedVec::new(vm);
+        values.push(value);
+        let formatted = self.generically_format_values(vm, &values)?;
+        Ok(Value::from_string(PrimitiveString::create(vm, formatted)))
     }
 
     pub fn generically_format_values(&self, vm: &Vm, values: &MarkedVec<'_, Value>) -> ThrowCompletionOr<Utf16String> {

@@ -57,7 +57,6 @@ public:
 
     double raw_value() const { return m_value; }
     LengthUnit unit() const { return m_unit; }
-    Utf16FlyString unit_name() const { return CSS::to_string(m_unit); }
 
     struct ResolutionContext {
         [[nodiscard]] static ResolutionContext for_document(DOM::Document const&);
@@ -130,8 +129,6 @@ public:
                 && subject_inline_axis_is_horizontal == other.subject_inline_axis_is_horizontal
                 && subject_element == other.subject_element;
         }
-
-        void visit_edges(GC::Cell::Visitor&) const;
 
         mutable bool* m_did_resolve_viewport_relative_length { nullptr };
     };

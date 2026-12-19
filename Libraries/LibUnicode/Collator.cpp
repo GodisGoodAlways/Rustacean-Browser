@@ -26,26 +26,6 @@
 
 namespace Unicode {
 
-Usage usage_from_string(Utf16View usage)
-{
-    if (usage == "sort"sv)
-        return Usage::Sort;
-    if (usage == "search"sv)
-        return Usage::Search;
-    VERIFY_NOT_REACHED();
-}
-
-Utf16String usage_to_string(Usage usage)
-{
-    switch (usage) {
-    case Usage::Sort:
-        return "sort"_utf16;
-    case Usage::Search:
-        return "search"_utf16;
-    }
-    VERIFY_NOT_REACHED();
-}
-
 static NonnullOwnPtr<icu::Locale> apply_usage_to_locale(icu::Locale const& locale, Usage usage, Utf16View collation)
 {
     auto result = adopt_own(*locale.clone());
@@ -62,34 +42,6 @@ static NonnullOwnPtr<icu::Locale> apply_usage_to_locale(icu::Locale const& local
 
     verify_icu_success(status);
     return result;
-}
-
-Sensitivity sensitivity_from_string(Utf16View sensitivity)
-{
-    if (sensitivity == "base"sv)
-        return Sensitivity::Base;
-    if (sensitivity == "accent"sv)
-        return Sensitivity::Accent;
-    if (sensitivity == "case"sv)
-        return Sensitivity::Case;
-    if (sensitivity == "variant"sv)
-        return Sensitivity::Variant;
-    VERIFY_NOT_REACHED();
-}
-
-Utf16String sensitivity_to_string(Sensitivity sensitivity)
-{
-    switch (sensitivity) {
-    case Sensitivity::Base:
-        return "base"_utf16;
-    case Sensitivity::Accent:
-        return "accent"_utf16;
-    case Sensitivity::Case:
-        return "case"_utf16;
-    case Sensitivity::Variant:
-        return "variant"_utf16;
-    }
-    VERIFY_NOT_REACHED();
 }
 
 static constexpr UColAttributeValue icu_sensitivity(Sensitivity sensitivity)
@@ -129,30 +81,6 @@ static Sensitivity sensitivity_for_collator(icu::Collator const& collator)
     }
 }
 
-CaseFirst case_first_from_string(Utf16View case_first)
-{
-    if (case_first == "upper"sv)
-        return CaseFirst::Upper;
-    if (case_first == "lower"sv)
-        return CaseFirst::Lower;
-    if (case_first == "false"sv)
-        return CaseFirst::False;
-    VERIFY_NOT_REACHED();
-}
-
-Utf16String case_first_to_string(CaseFirst case_first)
-{
-    switch (case_first) {
-    case CaseFirst::Upper:
-        return "upper"_utf16;
-    case CaseFirst::Lower:
-        return "lower"_utf16;
-    case CaseFirst::False:
-        return "false"_utf16;
-    }
-    VERIFY_NOT_REACHED();
-}
-
 static constexpr UColAttributeValue icu_case_first(CaseFirst case_first)
 {
     switch (case_first) {
@@ -182,19 +110,11 @@ public:
 
     SubstringSearcherImpl(icu::RuleBasedCollator const& collator, Utf16View const& haystack, Utf16View const& needle)
     {
-        auto to_unicode_string = [](Utf16View const& string) {
-            if (string.has_latin1_storage()) {
-                auto utf8 = MUST(string.to_utf8());
-                return icu::UnicodeString::fromUTF8(icu_string_piece(utf8.bytes_as_string_view()));
-            }
-            return icu::UnicodeString { string.utf16_span().data(), static_cast<i32>(string.length_in_code_units()) };
-        };
-
         auto* cloned_collator = dynamic_cast<icu::RuleBasedCollator*>(collator.clone());
         VERIFY(cloned_collator);
         m_collator = adopt_own(*cloned_collator);
-        m_pattern = to_unicode_string(needle);
-        m_text = to_unicode_string(haystack);
+        m_pattern = icu_string_copy(needle);
+        m_text = icu_string_copy(haystack);
 
         UErrorCode status = U_ZERO_ERROR;
         m_search = make<icu::StringSearch>(m_pattern, m_text, m_collator.ptr(), nullptr, status);
@@ -207,7 +127,7 @@ public:
             return {};
 
         // ICU snaps offsets inside a surrogate pair or contraction backwards, so step forward until a match doesn't.
-        auto search_offset = static_cast<i32>(start_offset);
+        auto search_offset = icu_length(start_offset);
         while (search_offset < m_text.length()) {
             UErrorCode status = U_ZERO_ERROR;
             m_search->setOffset(search_offset, status);
@@ -284,10 +204,10 @@ public:
         }
 
         UErrorCode status = U_ZERO_ERROR;
-        usearch_setText(m_search, text, static_cast<i32>(haystack.length_in_code_units()), &status);
+        usearch_setText(m_search, text, icu_length(haystack.length_in_code_units()), &status);
         verify_icu_success(status);
         m_haystack = text;
-        m_haystack_length = static_cast<i32>(haystack.length_in_code_units());
+        m_haystack_length = icu_length(haystack.length_in_code_units());
     }
 
     virtual Optional<Collator::Match> find_from(size_t start_offset) override
@@ -296,7 +216,7 @@ public:
             return {};
 
         // ICU moves an offset inside a surrogate pair or a contraction back to its start.
-        auto search_offset = static_cast<i32>(min(start_offset, static_cast<size_t>(m_haystack_length)));
+        auto search_offset = icu_length(min(start_offset, static_cast<size_t>(m_haystack_length)));
         if (search_offset == m_haystack_length) {
             UErrorCode status = U_ZERO_ERROR;
             usearch_setOffset(m_search, search_offset, &status);
@@ -346,12 +266,17 @@ private:
     i32 m_haystack_length { 0 };
 };
 
+// What ICU allocates for a collator. TestICUMemory checks this against ICU's allocations.
+static constexpr size_t collator_icu_memory_size = 1 * KiB;
+
 class CollatorImpl : public Collator {
 public:
     explicit CollatorImpl(NonnullOwnPtr<icu::Collator> collator)
         : m_collator(move(collator))
     {
     }
+
+    virtual size_t memory_size() const override { return collator_icu_memory_size; }
 
     virtual Collator::Order compare(Utf16View const& lhs, Utf16View const& rhs) const override
     {
@@ -783,8 +708,8 @@ static size_t end_of_grapheme_cluster(UnicodeLayoutTextSearcher& searcher, size_
 
     // Every rule that keeps two code points in one cluster needs one of them to have a break property of its own.
     auto const* code_units = text.utf16_span().data();
-    auto length = static_cast<i32>(text.length_in_code_units());
-    auto offset = static_cast<i32>(end);
+    auto length = Unicode::icu_length(text.length_in_code_units());
+    auto offset = Unicode::icu_length(end);
     UChar32 before = 0;
     UChar32 after = 0;
     U16_GET(code_units, 0, offset, length, after);

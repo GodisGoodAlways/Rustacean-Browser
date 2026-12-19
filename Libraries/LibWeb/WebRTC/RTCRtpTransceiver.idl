@@ -1,23 +1,21 @@
 
 // https://w3c.github.io/webrtc-pc/#rtcrtptransceiver-interface
 
-[Exposed=Window]
+[Exposed=Window, ImplementedIn=Rust]
 interface RTCRtpTransceiver {
     readonly attribute DOMString? mid;
     [SameObject] readonly attribute RTCRtpSender sender;
     [SameObject] readonly attribute RTCRtpReceiver receiver;
     attribute RTCRtpTransceiverDirection direction;
     readonly attribute RTCRtpTransceiverDirection? currentDirection;
-    [ImplementedAs=stop_method] undefined stop();
+    undefined stop();
     undefined setCodecPreferences(sequence<RTCRtpCodec> codecs);
 };
 
 dictionary RTCRtpTransceiverInit {
     RTCRtpTransceiverDirection direction = "sendrecv";
     sequence<MediaStream> streams = [];
-    // FIXME: spec is `sequence<RTCRtpEncodingParameters>`. Held as `sequence<object>`
-    //        until full encoding-parameters wiring lands.
-    sequence<object> sendEncodings = [];
+    sequence<RTCRtpEncodingParameters> sendEncodings = [];
 };
 
 enum RTCRtpTransceiverDirection {

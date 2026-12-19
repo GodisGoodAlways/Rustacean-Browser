@@ -13,37 +13,37 @@
 
 use core::cell::RefCell;
 use core::ffi::c_void;
-use core::ptr::NonNull;
 
 use ak::Utf16String;
 use libjs_rust::api::{GcRefCell, Trace};
 
 use crate::bindings::cpp_cell::CppCell;
-use crate::bindings::interface::InterfaceCell;
+use crate::bindings::interface::{InterfaceCell, Ref};
 use crate::html::audio_track::AudioTrack;
 use crate::html::video_track::VideoTrack;
+use crate::media_source_extensions::media_source::attached_media_source;
+use crate::media_source_extensions::source_buffer::SourceBuffer;
 
 unsafe extern "C" {
-    fn web_media_track_destroy(track: NonNull<c_void>);
     fn web_html_media_element_queue_track_list_change_event(element: *mut c_void, list: *mut c_void);
     pub(crate) fn web_html_media_element_update_representation(element: *mut c_void);
 }
 
-/// A Media::Track of the playback manager, which the object owns.
-pub(crate) struct PlaybackTrack(NonNull<c_void>);
-
-impl Drop for PlaybackTrack {
-    fn drop(&mut self) {
-        // SAFETY: The object owns the track, which nothing else frees.
-        unsafe { web_media_track_destroy(self.0) };
-    }
+/// The track of the playback manager that an AudioTrack or a VideoTrack stands for, and the size of its pictures if it
+/// is a video track. HTML/MediaTrackBase.h defines the same structure.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct TrackInPlaybackManager {
+    pub identifier: u64,
+    pub video_pixel_width: u64,
+    pub video_pixel_height: u64,
 }
 
 #[derive(Trace)]
 pub(crate) struct MediaTrackBase {
     media_element: CppCell,
-    #[gc(untraced = "a C++ value holds no cells")]
-    track_in_playback_manager: PlaybackTrack,
+    #[gc(untraced = "a track of the playback manager holds no cells")]
+    track_in_playback_manager: TrackInPlaybackManager,
 
     // https://html.spec.whatwg.org/multipage/media.html#dom-audiotrack-id
     // https://html.spec.whatwg.org/multipage/media.html#dom-videotrack-id
@@ -63,7 +63,7 @@ pub(crate) struct MediaTrackBase {
     language: Utf16String,
 
     // https://w3c.github.io/media-source/#active-source-buffer-changes
-    source_buffer: GcRefCell<Option<CppCell>>,
+    source_buffer: GcRefCell<Option<Ref<SourceBuffer>>>,
 }
 
 /// The strings of Media::Track::Kind, as Media::track_kind_to_string() gives them.
@@ -84,7 +84,7 @@ const KIND_STRINGS: [&[u8]; 11] = [
 impl MediaTrackBase {
     pub(crate) fn new(
         media_element: CppCell,
-        track_in_playback_manager: NonNull<c_void>,
+        track_in_playback_manager: TrackInPlaybackManager,
         id: Utf16String,
         kind: u8,
         label: Utf16String,
@@ -92,7 +92,7 @@ impl MediaTrackBase {
     ) -> Self {
         Self {
             media_element,
-            track_in_playback_manager: PlaybackTrack(track_in_playback_manager),
+            track_in_playback_manager,
             id: RefCell::new(id),
             kind: core::cell::Cell::new(kind),
             label,
@@ -111,6 +111,30 @@ impl MediaTrackBase {
 
     pub(crate) fn id(&self) -> Utf16String {
         self.id.borrow().clone()
+    }
+
+    pub(crate) fn set_id(&self, id: Utf16String) {
+        *self.id.borrow_mut() = id;
+    }
+
+    /// Sets the kind of the track to the Media::Track::Kind.
+    pub(crate) fn set_kind(&self, kind: u8) {
+        self.kind.set(kind);
+    }
+
+    /// Sets the SourceBuffer of the track, or clears it.
+    pub(crate) fn set_source_buffer(&self, source_buffer: Option<Ref<SourceBuffer>>) {
+        self.source_buffer.replace(source_buffer);
+    }
+
+    /// The SourceBuffer of the track, if it is one of the MediaSource that is attached to the media element.
+    pub(crate) fn source_buffer_in_attached_media_source(&self) -> Option<Ref<SourceBuffer>> {
+        let source_buffer = (*self.source_buffer.borrow())?;
+        let attached_media_source = attached_media_source(self.media_element_ptr())?;
+        source_buffer
+            .media_source()
+            .is_same_object(&attached_media_source)
+            .then_some(source_buffer)
     }
 
     pub(crate) fn id_equals(&self, id: &Utf16String) -> bool {
@@ -151,10 +175,10 @@ pub extern "C" fn web_rust_media_track_media_element(track: &InterfaceCell) -> *
     base_of(track).media_element_ptr()
 }
 
-/// The Media::Track of the track, an AudioTrack or a VideoTrack.
+/// The track of the playback manager of the track, an AudioTrack or a VideoTrack.
 #[unsafe(no_mangle)]
-pub extern "C" fn web_rust_media_track_track_in_playback_manager(track: &InterfaceCell) -> *mut c_void {
-    base_of(track).track_in_playback_manager.0.as_ptr()
+pub extern "C" fn web_rust_media_track_track_in_playback_manager(track: &InterfaceCell) -> TrackInPlaybackManager {
+    base_of(track).track_in_playback_manager
 }
 
 #[unsafe(no_mangle)]
@@ -163,31 +187,4 @@ pub extern "C" fn web_rust_media_track_set_id(
     id: crate::bindings::lent_string::LentUtf16String<'_>,
 ) {
     *base_of(track).id.borrow_mut() = id.to_utf16_string();
-}
-
-/// Sets the kind of the track to the Media::Track::Kind.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_media_track_set_kind(track: &InterfaceCell, kind: u8) {
-    base_of(track).kind.set(kind);
-}
-
-/// The SourceBuffer of the track, or null.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_media_track_source_buffer(track: &InterfaceCell) -> *mut c_void {
-    base_of(track)
-        .source_buffer
-        .borrow()
-        .as_ref()
-        .map_or(core::ptr::null_mut(), CppCell::as_ptr)
-}
-
-/// Sets the SourceBuffer of the track to the cell, or to null.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_media_track_set_source_buffer(
-    track: &InterfaceCell,
-    source_buffer: Option<&crate::bindings::cpp_cell::LentCppCell<crate::bindings::cpp_cell::cpp_class::Cell>>,
-) {
-    base_of(track)
-        .source_buffer
-        .replace(source_buffer.map(CppCell::from_lent));
 }

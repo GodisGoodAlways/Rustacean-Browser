@@ -22,15 +22,6 @@ u16 FontDataReader::u16_at(size_t offset) const
     return static_cast<u16>((m_bytes[offset] << 8) | m_bytes[offset + 1]);
 }
 
-u32 FontDataReader::u32_at(size_t offset) const
-{
-    VERIFY(contains(offset, 4));
-    return (static_cast<u32>(m_bytes[offset]) << 24)
-        | (static_cast<u32>(m_bytes[offset + 1]) << 16)
-        | (static_cast<u32>(m_bytes[offset + 2]) << 8)
-        | static_cast<u32>(m_bytes[offset + 3]);
-}
-
 struct TableLocation {
     size_t offset { 0 };
     size_t length { 0 };
@@ -109,10 +100,8 @@ FontTable::FontTable(hb_face_t* face, FourCC tag)
     m_blob = hb_face_reference_blob(face);
     if (auto data = face_data(m_blob); !data.is_empty()) {
         // The upper 16 bits of the index select a named instance, not a face.
-        if (auto location = find_table(data, hb_face_get_index(face) & 0xFFFF, tag); location.has_value()) {
+        if (auto location = find_table(data, hb_face_get_index(face) & 0xFFFF, tag); location.has_value())
             static_cast<FontDataReader&>(*this) = FontDataReader { data.bytes().slice(location->offset, location->length) };
-            m_with_following_data = FontDataReader { data.bytes().slice(location->offset) };
-        }
         return;
     }
 
@@ -121,11 +110,8 @@ FontTable::FontTable(hb_face_t* face, FourCC tag)
     m_blob = hb_face_reference_table(face, tag.to_u32());
     unsigned length = 0;
     auto const* table_pointer = hb_blob_get_data(m_blob, &length);
-    if (table_pointer && length > 0) {
-        FontDataReader table { { reinterpret_cast<u8 const*>(table_pointer), length } };
-        static_cast<FontDataReader&>(*this) = table;
-        m_with_following_data = table;
-    }
+    if (table_pointer && length > 0)
+        static_cast<FontDataReader&>(*this) = FontDataReader { { reinterpret_cast<u8 const*>(table_pointer), length } };
 }
 
 FontTable::~FontTable()

@@ -1,9 +1,9 @@
 // https://w3c.github.io/uievents/#inputevent
-[Exposed=Window]
+[Exposed=Window, ImplementedIn=Rust]
 interface InputEvent : UIEvent {
-    constructor([FlyString] DOMString type, optional InputEventInit eventInitDict = {});
-    readonly attribute USVString? data;
-    readonly attribute boolean isComposing;
+    constructor(DOMString type, optional InputEventInit eventInitDict = {});
+    readonly attribute DOMString? data;
+    [DirectGetter] readonly attribute boolean isComposing;
     readonly attribute DOMString inputType;
 
     // https://w3c.github.io/input-events/#interface-InputEvent

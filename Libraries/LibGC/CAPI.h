@@ -101,7 +101,6 @@ typedef struct GCLayout {
     uint32_t block_size;
     uint32_t block_foreign_type_offset;
     uint64_t heap_region_offset_mask;
-    uint64_t primitive_storage_cage_offset_mask;
     // Where a GCVisitor keeps a pointer to the marker it marks for, which is null in visitors that do not mark. Code that
     // visits can hand cells to the marker directly, with gc_marker_visit_cell() and gc_marker_visit_values().
     uint32_t visitor_marker_offset;
@@ -119,11 +118,13 @@ GC_API void gc_get_layout(GCLayout*, size_t layout_size);
 // region on first use.
 GC_API uintptr_t gc_heap_region_base(void);
 GC_API uintptr_t gc_primitive_storage_cage_base(void);
+// The size of the cage less one. The size is a power of two, and depends on the address space the cage is reserved in.
+GC_API uintptr_t gc_primitive_storage_cage_offset_mask(void);
 
 GC_API GCHeap* gc_heap_create(GCGatherRootsCallback, void* context, bool become_thread_default);
 // Finalizes and destroys every remaining cell. Roots created with gc_root_create() must be destroyed first. The final
-// collection also runs every sweep callback and pending post-GC task, with gc_heap_is_collecting_everything() true,
-// so their contexts must stay valid until this returns; nothing they allocate then is destroyed.
+// collection also runs every sweep callback and pending post-GC task, so their contexts must stay valid until this
+// returns; nothing they allocate then is destroyed.
 GC_API void gc_heap_destroy(GCHeap*);
 GC_API void gc_heap_collect_garbage(GCHeap*, int collection_type, bool print_report);
 // Collects garbage without scanning the stack, so only the roots the heap knows of keep cells alive, and cells may move.
@@ -133,7 +134,6 @@ GC_API void gc_heap_collect_garbage_without_scanning_the_stack(GCHeap*);
 GC_API bool gc_heap_moves_everything(void);
 // See Heap::set_moves_everything_for_testing().
 GC_API void gc_heap_set_moves_everything_for_testing(GCHeap*, bool);
-GC_API bool gc_heap_is_collecting_everything(GCHeap const*);
 // Whether the heap gathers its roots and marks the live cells for a collection now, rather than for a graph dump.
 GC_API bool gc_heap_is_marking_for_collection(GCHeap const*);
 // Whether the collection that runs is there to give memory back to the system, for a process that is short of it.
@@ -264,11 +264,13 @@ GC_API void gc_weak_impl_ref(GCWeakImpl*);
 GC_API void gc_weak_impl_unref(GCWeakImpl*);
 
 GC_API void gc_visitor_visit_cell(GCVisitor*, GCCell*);
-GC_API void gc_visitor_visit_cells(GCVisitor*, GCCell* const*, size_t count);
 GC_API void gc_visitor_visit_values(GCVisitor*, uint64_t const*, size_t count);
 // Visits a NaN-boxed value that is reachable only while key is, such as a WeakMap entry's. A collection that moves cells
 // keeps both where they are.
 GC_API void gc_visitor_visit_ephemeron(GCVisitor*, GCCell* key, uint64_t const* value);
+// See Cell::Visitor::visit_conservatively(). A cell's visit function may call this only if the cell is traced on the
+// thread that owns its heap alone (see gc_allocator_set_traced_on_owner_thread_only()).
+GC_API void gc_visitor_visit_conservatively(GCVisitor*, GCHeap const*, uintptr_t const* words, size_t count);
 
 // The marker a marking GCVisitor points to (see GCLayout::visitor_marker_offset), which these hand cells to directly.
 typedef struct GCMarker GCMarker;
@@ -302,8 +304,8 @@ GC_API void gc_marker_pin_cell(GCMarker*, GCCell const*);
 GC_API void gc_marker_visit_ephemeron_without_pinning(GCMarker*, GCCell* key, GCCell* value);
 
 // Primitive storage holds byte buffers inside the cage that starts at gc_primitive_storage_cage_base(), so that the
-// interpreter can reach any of their bytes as a cage offset masked with primitive_storage_cage_offset_mask. Like the
-// heap, primitive storage is not thread-safe, and every call must come from the thread that uses the heap.
+// interpreter can reach any of their bytes as a cage offset masked with gc_primitive_storage_cage_offset_mask(). Like
+// the heap, primitive storage is not thread-safe, and every call must come from the thread that uses the heap.
 //
 // A handle crosses this interface as one 64-bit word: the generation of its table entry in the high 32 bits and the
 // index of that entry in the low 32 bits. Generations start at 1, so GC_PRIMITIVE_STORAGE_NULL_HANDLE never names
@@ -343,9 +345,6 @@ GC_API bool gc_primitive_storage_reserve(size_t size, size_t capacity, bool zero
 GC_API bool gc_primitive_storage_resize(GCPrimitiveStorageHandle, size_t new_size, bool zero_fill, GCPrimitiveStorageLayout* out_layout);
 // Grows the capacity to at least new_capacity, moving the storage into a reservation of its own if it has to grow.
 GC_API bool gc_primitive_storage_reserve_capacity(GCPrimitiveStorageHandle, size_t new_capacity, GCPrimitiveStorageLayout* out_layout);
-// Sets the size and grows the capacity to at least new_capacity, moving the storage at most once. Fails if new_size
-// is greater than new_capacity.
-GC_API bool gc_primitive_storage_resize_and_reserve(GCPrimitiveStorageHandle, size_t new_size, size_t new_capacity, bool zero_fill, GCPrimitiveStorageLayout* out_layout);
 // Does nothing if the handle names no storage.
 GC_API void gc_primitive_storage_free(GCPrimitiveStorageHandle);
 
@@ -356,8 +355,6 @@ GC_API bool gc_primitive_storage_is_valid(GCPrimitiveStorageHandle);
 GC_API size_t gc_primitive_storage_offset(GCPrimitiveStorageHandle);
 GC_API size_t gc_primitive_storage_size(GCPrimitiveStorageHandle);
 GC_API size_t gc_primitive_storage_capacity(GCPrimitiveStorageHandle);
-// The bytes from the offset on that are backed by memory.
-GC_API size_t gc_primitive_storage_committed_size(GCPrimitiveStorageHandle);
 GC_API uint8_t* gc_primitive_storage_data(GCPrimitiveStorageHandle);
 
 #ifdef __cplusplus

@@ -8,8 +8,8 @@
 
 #include <AK/Badge.h>
 #include <AK/OwnPtr.h>
+#include <LibGC/Cell.h>
 #include <LibGC/CellAllocator.h>
-#include <LibJS/Heap/Cell.h>
 #include <LibWeb/CSS/InstalledStyle.h>
 #include <LibWeb/CSS/PseudoElement.h>
 #include <LibWeb/Export.h>
@@ -25,8 +25,8 @@ struct AnimationUpdateContext;
 
 namespace Web::DOM {
 
-class WEB_API PseudoElement : public JS::Cell {
-    GC_CELL(PseudoElement, JS::Cell);
+class WEB_API PseudoElement : public GC::Cell {
+    GC_CELL(PseudoElement, GC::Cell);
     GC_DECLARE_ALLOCATOR(PseudoElement);
 
 public:
@@ -45,7 +45,6 @@ class WEB_API SyntheticPseudoElement : public PseudoElement {
     GC_DECLARE_ALLOCATOR(SyntheticPseudoElement);
 
 public:
-    explicit SyntheticPseudoElement(CSS::PseudoElement type);
     SyntheticPseudoElement(CSS::PseudoElement type, GC::Ref<Element> originating_element);
     virtual ~SyntheticPseudoElement() override;
 
@@ -70,7 +69,7 @@ public:
     void set_scroll_offset(CSSPixelPoint);
     void publish_scroll_offset() const;
 
-    virtual void visit_edges(JS::Cell::Visitor&) override;
+    virtual void visit_edges(GC::Cell::Visitor&) override;
 
 private:
     CSS::PseudoElement m_type;
@@ -89,12 +88,11 @@ class SyntheticPseudoElementTreeNode
     GC_DECLARE_ALLOCATOR(SyntheticPseudoElementTreeNode);
 
 public:
-    explicit SyntheticPseudoElementTreeNode(CSS::PseudoElement type);
     SyntheticPseudoElementTreeNode(CSS::PseudoElement type, GC::Ref<Element> originating_element);
     virtual ~SyntheticPseudoElementTreeNode() override;
 
 protected:
-    virtual void visit_edges(JS::Cell::Visitor& visitor) override;
+    virtual void visit_edges(GC::Cell::Visitor& visitor) override;
 
 private:
     friend class TreeNode<SyntheticPseudoElementTreeNode>;
@@ -124,7 +122,7 @@ class WEB_API ElementReferencePseudoElement : public PseudoElement {
     GC::Ref<Element> const& referenced_element() const { return m_referenced_element; }
 
 protected:
-    virtual void visit_edges(JS::Cell::Visitor& visitor) override;
+    virtual void visit_edges(GC::Cell::Visitor& visitor) override;
 
 private:
     GC::Ref<Element> m_referenced_element;

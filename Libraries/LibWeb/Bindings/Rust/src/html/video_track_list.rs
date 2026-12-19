@@ -14,10 +14,11 @@ use core::ptr::NonNull;
 use ak::Utf16String;
 use libjs_rust::api::{GcRefCell, Trace, Vm};
 
+use crate::bindings::WebIdlResult;
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
 use crate::bindings::event_target::{CppEventTarget, GetTheParent};
 use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate, cell_into_abi};
-use crate::bindings::{CallContext, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
 use crate::html::media_track::web_html_media_element_update_representation;
 use crate::html::video_track::VideoTrack;
 
@@ -45,6 +46,23 @@ impl GetTheParent for VideoTrackList {
 }
 
 impl VideoTrackList {
+    /// A new list, of the media element if any.
+    pub(crate) fn create(vm: &Vm, media_element: Option<CppCell>) -> Ref<Self> {
+        let list = allocate(vm, |_| Self {
+            event_target: CppEventTarget::new(),
+            this: Cell::new(None),
+            video_tracks: GcRefCell::new(Vec::new()),
+            media_element,
+        });
+        list.event_target.set_owner(list);
+        list.this.set(Some(list));
+        list
+    }
+
+    pub(crate) fn event_target(&self) -> &CppEventTarget {
+        &self.event_target
+    }
+
     pub(crate) fn event_target_ptr(&self) -> *mut c_void {
         self.event_target.as_ptr()
     }
@@ -64,13 +82,13 @@ impl VideoTrackList {
         self.this.get().expect("a list knows itself once created")
     }
 
-    fn add_track(&self, vm: &Vm, track: Ref<VideoTrack>) {
+    pub(crate) fn add_track(&self, vm: &Vm, track: Ref<VideoTrack>) {
         self.video_tracks.borrow_mut(vm).push(track);
         track.add_video_track_list(vm, self.this());
         self.update_representation();
     }
 
-    fn remove_track(&self, vm: &Vm, track: Ref<VideoTrack>) -> bool {
+    pub(crate) fn remove_track(&self, vm: &Vm, track: Ref<VideoTrack>) -> bool {
         {
             let mut tracks = self.video_tracks.borrow_mut(vm);
             let Some(index) = tracks.iter().position(|entry| entry.as_ptr() == track.as_ptr()) else {
@@ -85,7 +103,7 @@ impl VideoTrackList {
 
     fn remove_all_tracks(&self, vm: &Vm) {
         for track in self.video_tracks.borrow().iter() {
-            track.set_selected_value(false);
+            track.set_selected_value(vm, false);
             track.remove_video_track_list(vm, self.this());
         }
         self.video_tracks.borrow_mut(vm).clear();
@@ -93,11 +111,11 @@ impl VideoTrackList {
     }
 
     // https://html.spec.whatwg.org/multipage/media.html#dom-videotracklist-length
-    pub(crate) fn length(&self, _: &mut CallContext) -> WebIdlResult<u32> {
+    pub(crate) fn length(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<u32> {
         Ok(u32::try_from(self.video_tracks.borrow().len()).expect("a list has fewer tracks than an index can name"))
     }
 
-    pub(crate) fn item(&self, _: &mut CallContext, index: u32) -> WebIdlResult<Ref<VideoTrack>> {
+    pub(crate) fn item(&self, _: &BrandedCallContext<'_>, index: u32) -> WebIdlResult<Ref<VideoTrack>> {
         // To determine the value of an indexed property for a given index index in an AudioTrackList or VideoTrackList
         // object list, the user agent must return the AudioTrack or VideoTrack object that represents the indexth
         // track in list.
@@ -107,7 +125,7 @@ impl VideoTrackList {
     // https://html.spec.whatwg.org/multipage/media.html#dom-videotracklist-gettrackbyid
     pub(crate) fn get_track_by_id(
         &self,
-        _: &mut CallContext,
+        _: &BrandedCallContext<'_>,
         id: Utf16String,
     ) -> WebIdlResult<Option<Ref<VideoTrack>>> {
         // The AudioTrackList getTrackById(id) and VideoTrackList getTrackById(id) methods must return the first
@@ -131,11 +149,11 @@ impl VideoTrackList {
     }
 
     // https://html.spec.whatwg.org/multipage/media.html#dom-videotracklist-selectedindex
-    pub(crate) fn selected_index(&self, _: &mut CallContext) -> WebIdlResult<i32> {
+    pub(crate) fn selected_index(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<i32> {
         Ok(self.selected_index_value())
     }
 
-    fn selected_index_value(&self) -> i32 {
+    pub(crate) fn selected_index_value(&self) -> i32 {
         // The VideoTrackList selectedIndex attribute must return the index of the currently selected track, if any.
         // If the VideoTrackList object does not currently represent any tracks, or if none of the tracks are
         // selected, it must instead return −1.
@@ -152,18 +170,10 @@ impl VideoTrackList {
 /// A new VideoTrackList, of the media element if any.
 #[unsafe(no_mangle)]
 pub extern "C" fn web_rust_video_track_list_create(
-    vm: &Vm,
     media_element: Option<&LentCppCell<cpp_class::Cell>>,
 ) -> *mut c_void {
-    let list = allocate(vm, |_| VideoTrackList {
-        event_target: CppEventTarget::new(),
-        this: Cell::new(None),
-        video_tracks: GcRefCell::new(Vec::new()),
-        media_element: media_element.map(CppCell::from_lent),
-    });
-    list.event_target.set_owner(list);
-    list.this.set(Some(list));
-    cell_into_abi(list)
+    let vm = Vm::of_this_thread();
+    cell_into_abi(VideoTrackList::create(vm, media_element.map(CppCell::from_lent)))
 }
 
 #[unsafe(no_mangle)]
@@ -172,20 +182,23 @@ pub extern "C" fn web_rust_video_track_list_event_target(list: &InterfaceCell) -
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn web_rust_video_track_list_add_track(vm: &Vm, list: &InterfaceCell, track: &InterfaceCell) {
+pub extern "C" fn web_rust_video_track_list_add_track(list: &InterfaceCell, track: &InterfaceCell) {
+    let vm = list.vm();
     list.implementation::<VideoTrackList>()
         .add_track(vm, track.object::<VideoTrack>());
 }
 
 /// Removes the track from the list, and answers whether the list had it.
 #[unsafe(no_mangle)]
-pub extern "C" fn web_rust_video_track_list_remove_track(vm: &Vm, list: &InterfaceCell, track: &InterfaceCell) -> bool {
+pub extern "C" fn web_rust_video_track_list_remove_track(list: &InterfaceCell, track: &InterfaceCell) -> bool {
+    let vm = list.vm();
     list.implementation::<VideoTrackList>()
         .remove_track(vm, track.object::<VideoTrack>())
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn web_rust_video_track_list_remove_all_tracks(vm: &Vm, list: &InterfaceCell) {
+pub extern "C" fn web_rust_video_track_list_remove_all_tracks(list: &InterfaceCell) {
+    let vm = list.vm();
     list.implementation::<VideoTrackList>().remove_all_tracks(vm);
 }
 

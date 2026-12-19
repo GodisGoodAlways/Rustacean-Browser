@@ -377,6 +377,12 @@ Optional<Vector<i64>> AccessibilityTreeManager::apply_delta(AccessibilityTreeDel
         }
     }
 
+    if (before_applying_delta) {
+        NodeAfterChange node_after = [&](i64 id) { return final_node(id); };
+        ParentAfterChange parent_after = [&](i64 id) { return final_parent_of(id); };
+        before_applying_delta(delta, node_after, parent_after);
+    }
+
     Vector<i64> removed_ids;
     removed_ids.ensure_capacity(removed.size());
     for (auto id : delta.removed_ids) {
@@ -460,7 +466,7 @@ Vector<i64> AccessibilityTreeManager::text_leaves_in_order() const
         auto const* n = node(id);
         if (!n)
             continue;
-        if (n->role.bytes_as_string_view() == "text leaf"sv && !n->name.is_empty())
+        if (n->role == "text leaf"sv && !n->name.is_empty())
             result.append(id);
         // Push children in reverse for correct DFS order
         for (int i = static_cast<int>(n->child_ids.size()) - 1; i >= 0; --i)

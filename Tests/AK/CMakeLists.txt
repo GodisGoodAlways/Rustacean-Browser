@@ -1,6 +1,7 @@
 ladybird_test_suite(AK)
 
 set(AK_TEST_SOURCES
+    TestAddOnlyAtomicSet.cpp
     TestAllOf.cpp
     TestAnyOf.cpp
     TestArray.cpp
@@ -16,7 +17,6 @@ set(AK_TEST_SOURCES
     TestCharacterTypes.cpp
     TestChecked.cpp
     TestCircularBuffer.cpp
-    TestCircularQueue.cpp
     TestDemangle.cpp
     TestDistinctNumeric.cpp
     TestDoublyLinkedList.cpp
@@ -26,7 +26,6 @@ set(AK_TEST_SOURCES
     TestFFIHelpers.cpp
     TestFind.cpp
     TestFixedArray.cpp
-    TestFlyString.cpp
     TestFormat.cpp
     TestFunction.cpp
     TestGenericLexer.cpp
@@ -57,16 +56,14 @@ set(AK_TEST_SOURCES
     TestQueue.cpp
     TestQuickSort.cpp
     TestRandom.cpp
-    TestRedBlackTree.cpp
     TestRefPtr.cpp
     TestSaturatingMath.cpp
     TestSeqLock.cpp
-    TestSetUnion.cpp
     TestSharedMemoryValue.cpp
-    TestSinglyLinkedList.cpp
     TestSourceGenerator.cpp
     TestSourceLocation.cpp
     TestSpan.cpp
+    TestStackUnwinder.cpp
     TestStdLibExtras.cpp
     TestString.cpp
     TestStringConversions.cpp
@@ -75,11 +72,9 @@ set(AK_TEST_SOURCES
     TestTearableAtomic.cpp
     TestThreadSafeWeakable.cpp
     TestTime.cpp
-    TestTrie.cpp
     TestTuple.cpp
     TestTypedTransfer.cpp
     TestTypeTraits.cpp
-    TestUFixedBigInt.cpp
     TestUtf16FlyString.cpp
     TestUtf16String.cpp
     TestUtf16StringBuilder.cpp

@@ -6,20 +6,19 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! The error types of the namespace, https://webassembly.github.io/spec/js-api/#error-objects: objects implementing
-//! the NativeError Object Structure, https://tc39.es/ecma262/#sec-nativeerror-object-structure, whose prototypes and
-//! constructors every realm has its own of.
-
-use core::ffi::c_void;
+//! The error types of the namespace, https://webassembly.github.io/spec/js-api/#error-objects, with the SuspendError
+//! of https://webassembly.github.io/js-promise-integration/js-api/#error-objects: objects implementing the NativeError
+//! Object Structure, https://tc39.es/ecma262/#sec-nativeerror-object-structure, whose prototypes and constructors
+//! every realm has its own of.
 
 use ak::{Utf16FlyString, Utf16String};
+use libjs_rust::api::NAMES;
 use libjs_rust::api::{
     Attribute, Error, Gc, HostFunction, JS_HOST_CLASS_FUNCTION, JS_HOST_CLASS_HAS_CONSTRUCTOR, JSCompletion,
     JSHostClass, JSHostFunctionHooks, JSObject, JSVM, Object, PrimitiveString, PropertyAttributes, Realm, Throw,
     ThrowCompletionOr, Value, Vm, completion_into_abi, get_function_realm, object_from_abi, vm_from_abi,
 };
 
-use crate::bindings::lent_string::LentUtf16String;
 use crate::bindings::realm_data::realm_data;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -27,16 +26,18 @@ pub(crate) enum WebAssemblyError {
     Compile,
     Link,
     Runtime,
+    Suspend,
 }
 
 impl WebAssemblyError {
-    pub(crate) const ALL: [Self; 3] = [Self::Compile, Self::Link, Self::Runtime];
+    pub(crate) const ALL: [Self; 4] = [Self::Compile, Self::Link, Self::Runtime, Self::Suspend];
 
     pub(crate) fn name(self) -> &'static str {
         match self {
             Self::Compile => "CompileError",
             Self::Link => "LinkError",
             Self::Runtime => "RuntimeError",
+            Self::Suspend => "SuspendError",
         }
     }
 
@@ -48,7 +49,8 @@ impl WebAssemblyError {
         match index {
             0 => Self::Compile,
             1 => Self::Link,
-            _ => Self::Runtime,
+            2 => Self::Runtime,
+            _ => Self::Suspend,
         }
     }
 }
@@ -61,13 +63,14 @@ const fn constructor_hooks<const ERROR: usize>() -> JSHostFunctionHooks {
     }
 }
 
-static CONSTRUCTOR_HOOKS: [JSHostFunctionHooks; 3] = [
+static CONSTRUCTOR_HOOKS: [JSHostFunctionHooks; 4] = [
     constructor_hooks::<{ WebAssemblyError::Compile as usize }>(),
     constructor_hooks::<{ WebAssemblyError::Link as usize }>(),
     constructor_hooks::<{ WebAssemblyError::Runtime as usize }>(),
+    constructor_hooks::<{ WebAssemblyError::Suspend as usize }>(),
 ];
 
-static CONSTRUCTOR_CLASSES: [JSHostClass; 3] = [
+static CONSTRUCTOR_CLASSES: [JSHostClass; 4] = [
     JSHostClass::new(
         JS_HOST_CLASS_FUNCTION,
         "CompileErrorConstructor",
@@ -89,6 +92,13 @@ static CONSTRUCTOR_CLASSES: [JSHostClass; 3] = [
         (&raw const CONSTRUCTOR_HOOKS[2]).cast(),
         JS_HOST_CLASS_HAS_CONSTRUCTOR,
     ),
+    JSHostClass::new(
+        JS_HOST_CLASS_FUNCTION,
+        "SuspendErrorConstructor",
+        None,
+        (&raw const CONSTRUCTOR_HOOKS[3]).cast(),
+        JS_HOST_CLASS_HAS_CONSTRUCTOR,
+    ),
 ];
 
 /// The NativeError prototype and constructor of the error type in the realm, which the first use in the realm
@@ -108,9 +118,9 @@ fn prototype_and_constructor(vm: &Vm, realm: Gc<Realm>, error: WebAssemblyError)
 
     // 20.5.6.3 Properties of the NativeError Prototype Objects, https://tc39.es/ecma262/#sec-properties-of-the-nativeerror-prototype-objects
     let prototype = Object::create(vm, realm, Some(realm.intrinsics().error_prototype(vm)));
-    prototype.define_direct_property(vm, &vm.names.name, name, attributes);
+    prototype.define_direct_property(vm, &NAMES.name, name, attributes);
     let empty = Value::from_string(PrimitiveString::create(vm, Utf16String::default()));
-    prototype.define_direct_property(vm, &vm.names.message, empty, attributes);
+    prototype.define_direct_property(vm, &NAMES.message, empty, attributes);
 
     // 20.5.6.2 Properties of the NativeError Constructors, https://tc39.es/ecma262/#sec-properties-of-the-nativeerror-constructors
     // SAFETY: The class is of kind JS_HOST_CLASS_FUNCTION, and the constructor has no host data.
@@ -127,15 +137,15 @@ fn prototype_and_constructor(vm: &Vm, realm: Gc<Realm>, error: WebAssemblyError)
     .upcast::<Object>();
     constructor.define_direct_property(
         vm,
-        &vm.names.prototype,
+        &NAMES.prototype,
         Value::from_object(prototype),
         PropertyAttributes::new(0),
     );
     let configurable = PropertyAttributes::new(Attribute::CONFIGURABLE);
-    constructor.define_direct_property(vm, &vm.names.name, name, configurable);
-    constructor.define_direct_property(vm, &vm.names.length, Value::from_i32(1), configurable);
+    constructor.define_direct_property(vm, &NAMES.name, name, configurable);
+    constructor.define_direct_property(vm, &NAMES.length, Value::from_i32(1), configurable);
 
-    prototype.define_direct_property(vm, &vm.names.constructor, Value::from_object(constructor), attributes);
+    prototype.define_direct_property(vm, &NAMES.constructor, Value::from_object(constructor), attributes);
 
     data.webassembly_error_prototypes[index].set(Some(prototype));
     data.webassembly_error_constructors[index].set(Some(constructor));
@@ -192,7 +202,7 @@ fn native_error(vm: &Vm, new_target: Gc<Object>, error: WebAssemblyError) -> Thr
     //     keeps, not its intrinsics.
     // https://tc39.es/ecma262/#sec-getprototypefromconstructor
     // 2. Let proto be ? Get(constructor, "prototype").
-    let mut prototype = new_target.get(vm, &vm.names.prototype)?;
+    let mut prototype = new_target.get(vm, &NAMES.prototype)?;
 
     // 3. If Type(proto) is not Object, then
     if !prototype.is_object() {
@@ -218,7 +228,7 @@ fn native_error(vm: &Vm, new_target: Gc<Object>, error: WebAssemblyError) -> Thr
         // b. Perform CreateNonEnumerableDataPropertyOrThrow(O, "message", msg).
         object.create_non_enumerable_data_property_or_throw(
             vm,
-            &vm.names.message,
+            &NAMES.message,
             Value::from_string(PrimitiveString::create(vm, message)),
         );
     }
@@ -228,19 +238,4 @@ fn native_error(vm: &Vm, new_target: Gc<Object>, error: WebAssemblyError) -> Thr
 
     // 5. Return O.
     Ok(object.upcast())
-}
-
-/// A CompileError with the message in the realm, for C++ code that throws one: the CSP check of
-/// HostEnsureCanCompileWasmBytes.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_web_assembly_create_compile_error(
-    vm: &Vm,
-    realm: Gc<Realm>,
-    message: LentUtf16String<'_>,
-) -> *mut c_void {
-    let message = message.to_utf16_string();
-    let (prototype, _) = prototype_and_constructor(vm, realm, WebAssemblyError::Compile);
-    let error = Error::create_with_prototype(vm, realm, prototype);
-    error.set_message(vm, message);
-    error.as_ptr().cast()
 }

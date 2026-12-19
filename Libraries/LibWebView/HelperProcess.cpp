@@ -8,6 +8,7 @@
 #include <AK/HashMap.h>
 #include <AK/JsonObject.h>
 #include <AK/JsonValue.h>
+#include <AK/LexicalPath.h>
 #include <AK/NeverDestroyed.h>
 #include <AK/ScopeGuard.h>
 #include <AK/StringBuilder.h>
@@ -19,7 +20,6 @@
 #include <LibCore/File.h>
 #include <LibCore/Process.h>
 #include <LibCore/System.h>
-#include <LibHTTP/Cache/DiskCache.h>
 #include <LibSandbox/ConnectBroker.h>
 #include <LibSandbox/Sandbox.h>
 #include <LibURL/Parser.h>
@@ -28,6 +28,7 @@
 #include <LibWebView/CameraDaemonSocket.h>
 #include <LibWebView/CameraServerControlClient.h>
 #include <LibWebView/CompositorClient.h>
+#include <LibWebView/ExtensionWebRequests.h>
 #include <LibWebView/FontService.h>
 #include <LibWebView/FontServiceHost.h>
 #include <LibWebView/HelperProcess.h>
@@ -117,16 +118,8 @@ static ErrorOr<CPUProfiler> launch_cpu_profiler(StringView server_name, pid_t pi
 #elif defined(AK_OS_LINUX)
     auto output = configured_output.value_or(ByteString::formatted("perf.data.{}", pid));
 
-    Array<int, 2> control_socket;
-    Array<int, 2> acknowledgement_socket;
-    TRY(Core::System::socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, control_socket.data()));
-    TRY(Core::System::socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, acknowledgement_socket.data()));
-    ScopeGuard close_sockets = [&] {
-        for (auto fd : control_socket)
-            (void)Core::System::close(fd);
-        for (auto fd : acknowledgement_socket)
-            (void)Core::System::close(fd);
-    };
+    auto control_socket = TRY(Core::System::socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0));
+    auto acknowledgement_socket = TRY(Core::System::socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0));
 
     Vector<ByteString> arguments {
         "record"sv,
@@ -135,21 +128,19 @@ static ErrorOr<CPUProfiler> launch_cpu_profiler(StringView server_name, pid_t pi
         "--output"sv,
         output,
         "--delay=-1"sv,
-        ByteString::formatted("--control=fd:{},{}", control_socket[1], acknowledgement_socket[1]),
+        ByteString::formatted("--control=fd:{},{}", control_socket[1].fd(), acknowledgement_socket[1].fd()),
     };
     auto profiler = TRY(Core::Process::spawn({
         .executable = "perf"sv,
         .search_for_executable_in_path = true,
         .arguments = arguments,
         .file_actions = {
-            Core::FileAction::DupFd { .write_fd = control_socket[1], .fd = control_socket[1] },
-            Core::FileAction::DupFd { .write_fd = acknowledgement_socket[1], .fd = acknowledgement_socket[1] },
+            Core::FileAction::DupFd { .write_fd = control_socket[1].fd(), .fd = control_socket[1].fd() },
+            Core::FileAction::DupFd { .write_fd = acknowledgement_socket[1].fd(), .fd = acknowledgement_socket[1].fd() },
         },
     }));
-    TRY(Core::System::close(control_socket[1]));
-    control_socket[1] = -1;
-    TRY(Core::System::close(acknowledgement_socket[1]));
-    acknowledgement_socket[1] = -1;
+    control_socket[1].close();
+    acknowledgement_socket[1].close();
     ArmedScopeGuard stop_profiler = [&] {
         (void)Core::System::kill(profiler.pid(), SIGINT);
         (void)profiler.wait_for_termination();
@@ -157,14 +148,14 @@ static ErrorOr<CPUProfiler> launch_cpu_profiler(StringView server_name, pid_t pi
 
     // perf acknowledges this command only after it has attached and configured its events.
     static constexpr Array<u8, 7> enable_command { 'e', 'n', 'a', 'b', 'l', 'e', '\n' };
-    auto sent = TRY(Core::System::send(control_socket[0], enable_command.span(), MSG_NOSIGNAL));
+    auto sent = TRY(Core::System::send(control_socket[0].fd(), enable_command.span(), MSG_NOSIGNAL));
     if (sent != enable_command.size())
         return Error::from_string_literal("Unable to enable perf profiling");
 
     Array<u8, 4> acknowledgement;
     size_t received = 0;
     while (received < acknowledgement.size()) {
-        auto bytes_read = TRY(Core::System::read(acknowledgement_socket[0], acknowledgement.span().slice(received)));
+        auto bytes_read = TRY(Core::System::read(acknowledgement_socket[0].fd(), acknowledgement.span().slice(received)));
         if (bytes_read == 0)
             return Error::from_string_literal("perf exited before profiling started");
         received += bytes_read;
@@ -173,8 +164,7 @@ static ErrorOr<CPUProfiler> launch_cpu_profiler(StringView server_name, pid_t pi
         return Error::from_string_literal("perf returned an invalid startup acknowledgement");
 
     // Keep the control socket open until perf exits. Some perf versions incorrectly abort the recording on POLLHUP.
-    auto controller = TRY(Core::File::adopt_fd(control_socket[0], Core::File::OpenMode::Write));
-    control_socket[0] = -1;
+    auto controller = TRY(Core::File::adopt_fd(control_socket[0].release(), Core::File::OpenMode::Write));
 
     dbgln("Launched {} process under perf; writing {}", server_name, output);
     stop_profiler.disarm();
@@ -187,7 +177,7 @@ static ErrorOr<CPUProfiler> launch_cpu_profiler(StringView server_name, pid_t pi
 #endif
 }
 
-#if defined(AK_OS_MACOS) || defined(AK_OS_LINUX)
+#if defined(AK_OS_MACOS) || defined(AK_OS_LINUX) || defined(AK_OS_WINDOWS)
 static Optional<PlatformFeatures::FeatureProcess> feature_process_for(ProcessType process_type)
 {
     switch (process_type) {
@@ -195,6 +185,8 @@ static Optional<PlatformFeatures::FeatureProcess> feature_process_for(ProcessTyp
         return PlatformFeatures::FeatureProcess::Compositor;
     case ProcessType::VideoDecoderServer:
         return PlatformFeatures::FeatureProcess::VideoDecoderServer;
+    case ProcessType::MediaServer:
+        return PlatformFeatures::FeatureProcess::MediaServer;
     default:
         return {};
     }
@@ -213,7 +205,7 @@ static ErrorOr<ChildIdentity> launch_helper_process(StringView server_name, Vect
     // A policy handed to the wrong helper would confine it as the other one.
     VERIFY(server_name == ByteString::formatted("ladybird-{}", sandbox_policy.name));
 
-    auto candidate_server_paths = TRY(get_paths_for_helper_process(server_name));
+    auto candidates = TRY(Application::the().helper_process_paths(server_name));
 
     if (browser_options.profile_helper_process == process_type && browser_options.profile_tool == ProfileTool::Callgrind) {
         arguments.prepend({
@@ -239,7 +231,7 @@ static ErrorOr<ChildIdentity> launch_helper_process(StringView server_name, Vect
         arguments.append(server.value());
     }
 
-    for (auto [i, path] : enumerate(candidate_server_paths)) {
+    for (auto [i, path] : enumerate(candidates.paths)) {
         auto process_arguments = arguments;
         Core::ProcessSpawnOptions options { .name = server_name };
         options.sandbox = launch_sandbox;
@@ -250,11 +242,17 @@ static ErrorOr<ChildIdentity> launch_helper_process(StringView server_name, Vect
             process_arguments[2] = path;
         } else {
             options.executable = path;
+#if defined(AK_OS_LINUX)
+            options.executable_fd = candidates.executable_fd_for(i);
+#endif
         }
 
         OwnPtr<CrashReport> crash_report;
         OwnPtr<Core::File> crash_report_child_file;
-#if defined(AK_OS_MACOS) || defined(AK_OS_LINUX)
+#if defined(AK_OS_LINUX)
+        Core::Handle crash_report_child_handle;
+#endif
+#if defined(AK_OS_MACOS) || defined(AK_OS_LINUX) || defined(AK_OS_WINDOWS)
         if (WebView::Application::web_content_options().is_test_mode == IsTestMode::No) {
             auto report = CrashReport::create(process_type);
             if (report.is_error()) {
@@ -263,13 +261,27 @@ static ErrorOr<ChildIdentity> launch_helper_process(StringView server_name, Vect
                 crash_report = report.release_value();
                 if (auto feature_process = feature_process_for(process_type); feature_process.has_value())
                     crash_report->set_platform_features_description(WebView::Application::the().describe_platform_features_for_report(*feature_process));
-                // Reserve a distinct destination so dup2 clears close-on-exec
-                // in the child, including on the Linux fork/exec path.
-                auto child_fd = TRY(Core::System::fcntl(crash_report->fd(), F_DUPFD_CLOEXEC, 0));
-                crash_report_child_file = TRY(Core::File::adopt_fd(child_fd, Core::File::OpenMode::Write));
-                options.file_actions.append(Core::FileAction::DupFd { .write_fd = crash_report->fd(), .fd = child_fd });
-                process_arguments.append("--crash-report-fd"sv);
-                process_arguments.append(ByteString::number(crash_report_child_file->fd()));
+#    if defined(AK_OS_WINDOWS)
+                options.inherited_handles.append({ "crash-report"sv, crash_report->handle() });
+#    else
+#        if defined(AK_OS_LINUX)
+                // A renderer may be made as a copy of the zygote, whose arguments are those of every renderer, so what
+                // belongs to one renderer goes to it as a handle.
+                if (process_type == ProcessType::WebContent) {
+                    crash_report_child_handle = Core::Handle::adopt(TRY(Core::System::fcntl(crash_report->fd(), F_DUPFD_CLOEXEC, 0)));
+                    options.inherited_handles.append({ "crash-report"sv, crash_report_child_handle });
+                } else
+#        endif
+                {
+                    // Reserve a distinct destination so dup2 clears close-on-exec
+                    // in the child, including on the Linux fork/exec path.
+                    auto child_fd = TRY(Core::System::fcntl(crash_report->fd(), F_DUPFD_CLOEXEC, 0));
+                    crash_report_child_file = TRY(Core::File::adopt_fd(child_fd, Core::File::OpenMode::Write));
+                    options.file_actions.append(Core::FileAction::DupFd { .write_fd = crash_report->fd(), .fd = child_fd });
+                    process_arguments.append("--crash-report-fd"sv);
+                    process_arguments.append(ByteString::number(crash_report_child_file->fd()));
+                }
+#    endif
             }
         }
 #endif
@@ -332,8 +344,8 @@ static ErrorOr<ChildIdentity> launch_helper_process(StringView server_name, Vect
             return identity;
         }
 
-        if (i == candidate_server_paths.size() - 1) {
-            warnln("Could not launch any of {}: {}", candidate_server_paths, result.error());
+        if (i == candidates.paths.size() - 1) {
+            warnln("Could not launch any of {}: {}", candidates.paths, result.error());
             return result.release_error();
         }
     }
@@ -511,9 +523,11 @@ static ErrorOr<NonnullRefPtr<CameraServerControlClient>> launch_camera_server_pr
     return launch_server_process_for<CameraServerControlClient>(owner_child_id, is_private, "ladybird-camera"sv, arguments, CameraServer::sandbox_policy());
 }
 
-ErrorOr<NonnullRefPtr<MediaClient::Client>> launch_media_server_process(u64 owner_child_id, IsPrivate is_private)
+ErrorOr<NonnullRefPtr<MediaClient::MediaServerControllerClient>> launch_media_server_process(u64 owner_child_id, IsPrivate is_private)
 {
-    return launch_server_process_for<MediaClient::Client>(owner_child_id, is_private, "ladybird-media"sv, {}, MediaServer::sandbox_policy());
+    Vector<ByteString> arguments;
+    arguments.append(ByteString::formatted("--platform-features={}", WebView::Application::the().platform_features_for(PlatformFeatures::FeatureProcess::MediaServer).to_byte_string()));
+    return launch_server_process_for<MediaClient::MediaServerControllerClient>(owner_child_id, is_private, "ladybird-media"sv, arguments, MediaServer::sandbox_policy());
 }
 
 static NeverDestroyed<Vector<WeakPtr<VideoDecoderServerControlClient>>> s_video_decoder_servers;
@@ -596,6 +610,10 @@ ErrorOr<NonnullRefPtr<WebView::CompositorClient>> launch_compositor_process(Byte
         arguments.append("--gpu-device"sv);
         arguments.append(gpu_device->to_byte_string());
     }
+    if (auto render_node = WebView::Application::the().platform_presentation_render_node(); render_node.has_value()) {
+        arguments.append("--presentation-render-node"sv);
+        arguments.append(render_node->to_byte_string());
+    }
     if (auto modifiers = WebView::Application::the().platform_presentation_drm_format_modifiers(); !modifiers.is_empty()) {
         StringBuilder builder;
         for (auto modifier : modifiers) {
@@ -614,6 +632,11 @@ ErrorOr<NonnullRefPtr<WebView::CompositorClient>> launch_compositor_process(Byte
 
 void apply_dns_settings(Requests::RequestControlClient& client)
 {
+    Vector<ByteString> exceptions;
+    for (auto const& domain : Application::settings().dns_exceptions())
+        exceptions.append(domain.to_byte_string());
+    client.async_set_dns_exceptions(move(exceptions));
+
     Application::settings().dns_settings().visit(
         [&](SystemDNS) {
             client.async_set_use_system_dns();
@@ -625,6 +648,10 @@ void apply_dns_settings(Requests::RequestControlClient& client)
         [&](DNSOverUDP const& dns_over_udp) {
             dbgln("Setting DNS server to {}:{} ({} local dnssec)", dns_over_udp.server_address, dns_over_udp.port, dns_over_udp.validate_dnssec_locally ? "with" : "without");
             client.async_set_dns_server(dns_over_udp.server_address, dns_over_udp.port, false, dns_over_udp.validate_dnssec_locally);
+        },
+        [&](DNSOverHTTPS const& dns_over_https) {
+            dbgln("Setting DNS server to https://{}:{}{} ({} local dnssec)", dns_over_https.server_address, dns_over_https.port, dns_over_https.path, dns_over_https.validate_dnssec_locally ? "with" : "without");
+            client.async_set_dns_over_https_server(dns_over_https.server_address, dns_over_https.port, dns_over_https.path, dns_over_https.validate_dnssec_locally);
         });
 }
 
@@ -671,6 +698,7 @@ ErrorOr<NonnullRefPtr<Requests::RequestControlClient>> launch_request_server_pro
     arguments.append("--http-disk-cache-mode"sv);
 
     // The directory that the RequestServer keeps its disk cache in, which is the one place it writes to.
+    // NB: The names have to match the ones the disk cache gives its directories in LibHTTP's Rust crate.
     Optional<ByteString> disk_cache_directory;
     switch (http_disk_cache_mode) {
     case HTTPDiskCacheMode::Disabled:
@@ -678,11 +706,11 @@ ErrorOr<NonnullRefPtr<Requests::RequestControlClient>> launch_request_server_pro
         break;
     case HTTPDiskCacheMode::Enabled:
         arguments.append("enabled"sv);
-        disk_cache_directory = HTTP::DiskCache::directory_for(HTTP::DiskCache::Mode::Normal, LexicalPath { cache_path }).string();
+        disk_cache_directory = LexicalPath { cache_path }.append("Cache"sv).string();
         break;
     case HTTPDiskCacheMode::Testing:
         arguments.append("testing"sv);
-        disk_cache_directory = HTTP::DiskCache::directory_for(HTTP::DiskCache::Mode::Testing, LexicalPath { cache_path }).string();
+        disk_cache_directory = LexicalPath { cache_path }.append("TestCache"sv).string();
         break;
     }
 
@@ -709,6 +737,8 @@ ErrorOr<NonnullRefPtr<Requests::RequestControlClient>> launch_request_server_pro
     if (site.has_value())
         client->async_set_top_level_site(*site);
     client->async_set_disk_cache_settings(Application::settings().disk_cache_settings());
+    auto observed_events = ExtensionWebRequests::observed_events(is_private);
+    client->async_set_web_request_interception(observed_events.before_request, observed_events.before_send_headers, observed_events.headers_received, observed_events.finished, observed_events.request_body_url_patterns);
     client->async_set_proxy_configuration(request_server_options.proxy_configuration);
     if (!Application::settings().dns_settings().has<SystemDNS>())
         apply_dns_settings(*client);
@@ -840,7 +870,7 @@ struct AudioServerConnectorHolder : public RefCounted<AudioServerConnectorHolder
 
 }
 
-ErrorOr<MediaServerClientConnection> connect_new_media_server_client(RefPtr<MediaClient::Client>& controller, u64 owner_child_id, IsPrivate is_private, Function<ErrorOr<IPC::TransportHandle>()> connect_audio_server)
+ErrorOr<MediaServerClientConnection> connect_new_media_server_client(RefPtr<MediaClient::MediaServerControllerClient>& controller, u64 owner_child_id, IsPrivate is_private, Function<ErrorOr<IPC::TransportHandle>()> connect_audio_server)
 {
     auto audio_server_connector = make_ref_counted<AudioServerConnectorHolder>(move(connect_audio_server));
     auto launch = [&]() -> ErrorOr<void> {
@@ -866,12 +896,12 @@ ErrorOr<MediaServerClientConnection> connect_new_media_server_client(RefPtr<Medi
     if (!controller || !controller->is_open())
         TRY(launch());
 
-    auto response = send_sync_to_helper<Messages::MediaServer::ConnectNewClient>(*controller);
+    auto response = send_sync_to_helper<Messages::MediaServerControl::ConnectNewClient>(*controller);
     // A server exits once its last renderer has gone, which this process only notices later, so a server that is
     // already exiting can get the request. One that does not answer is replaced by a new one, which is asked instead.
     if (!response) {
         TRY(launch());
-        response = send_sync_to_helper<Messages::MediaServer::ConnectNewClient>(*controller);
+        response = send_sync_to_helper<Messages::MediaServerControl::ConnectNewClient>(*controller);
     }
     if (!response || !response->handle().has_value())
         return Error::from_string_literal("Failed to connect to MediaServer");

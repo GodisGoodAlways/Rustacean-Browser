@@ -6,6 +6,7 @@
 
 #include <LibCore/MappedFile.h>
 #include <LibFileSystem/FileSystem.h>
+#include <LibGfx/Font/Font.h>
 #include <LibGfx/Font/FontCatalog.h>
 #include <LibTest/TestCase.h>
 #include <LibWebView/FontService.h>
@@ -81,7 +82,7 @@ TEST_CASE(dynamic_matches_of_one_face_share_its_id)
     auto opened = service->open_font(generation, first.face_id);
     auto* font_file = opened.source.get_pointer<Gfx::BrokeredFontFile>();
     EXPECT(font_file);
-    auto mapped_file = MUST(Core::MappedFile::map_from_fd_and_close(font_file->file.take_fd(), "brokered font"sv));
+    auto mapped_file = MUST(Core::MappedFile::map_from_handle(font_file->file.take_handle(), "brokered font"sv));
     auto original_file = MUST(Core::MappedFile::map("../LibGfx/test-inputs/fonts/text.ttf"sv));
     EXPECT_EQ(mapped_file->bytes(), original_file->bytes());
 }
@@ -106,7 +107,7 @@ TEST_CASE(catalog_matches_a_symbol_face_last)
     auto font_directory = MUST(FileSystem::real_path("../LibGfx/test-inputs/fonts"sv));
     auto service = WebView::FontService::create({ MUST(String::from_byte_string(font_directory)) });
     auto catalog = MUST(service->clone_catalog());
-    auto mapping = MUST(Core::MappedFile::map_from_fd_range_and_close(catalog.file.take_fd(), "font catalog"sv, 0, catalog.size));
+    auto mapping = MUST(Core::MappedFile::map_from_handle_range(catalog.file.take_handle(), "font catalog"sv, 0, catalog.size));
     auto parsed_catalog = MUST(Gfx::FontCatalog::parse(mapping->bytes(), catalog.generation));
 
     auto match = parsed_catalog->match_style("Symbol Face Test"sv, 400, 5, 0);
@@ -118,3 +119,17 @@ TEST_CASE(catalog_matches_a_symbol_face_last)
     EXPECT(first_face.has_value());
     EXPECT_EQ(first_face->ttc_index, 1u);
 }
+
+#ifdef AK_OS_MACOS
+TEST_CASE(core_text_fonts_are_available_by_family_and_local_name)
+{
+    auto match = Gfx::SystemFontMatcher::match_family_style("PingFang SC"sv, 400, Gfx::FontWidth::Normal, 0);
+    if (!match.has_value() || !match->has<Gfx::SystemFontFile>())
+        return;
+    auto service = WebView::FontService::create({});
+    auto face_id = WebView::FontServiceTestAccess::catalog_face_id(*service, match->get<Gfx::SystemFontFile>());
+    EXPECT(face_id.has_value());
+    EXPECT_NE(service->match_local_font("PingFangSC-Regular"_string).face_id, 0u);
+    EXPECT_EQ(service->match_local_font("PingFangSC-Nonexistent"_string).face_id, 0u);
+}
+#endif

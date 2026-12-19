@@ -44,15 +44,10 @@ pub(super) fn update_child_list(
         if !is_element {
             return;
         }
-        let mut ancestor = Some(element);
-        while let Some(current) = ancestor {
-            if engine.has_published_first_letter_style(current)
-                && !state.first_letter_owners_to_split_again.contains(&current)
-            {
-                first_letter_owners.push(current);
-            }
-            ancestor = engine.parent_element_or_host(current);
-        }
+        first_letter_owners.extend(
+            first_letter_owners_at_or_above(engine, element)
+                .filter(|owner| !state.first_letter_owners_to_split_again.contains(owner)),
+        );
     });
     // NB: The list is planned from the box's style, which a style change of the element left to the build.
     if is_element {
@@ -86,17 +81,24 @@ pub(super) fn update_child_list(
     // NB: Counters and quotes are resolved for the new boxes alone, so a new box that changes them before a kept one,
     //     or one the list no longer has, has every entry after it built again, which resolves them again. A window
     //     that ends before kept boxes changes them for those too, and the whole list, planned again, tells from where.
+    //     A list item that comes, goes or changes moves the `list-item` value of the kept boxes after it, which are
+    //     only built again where one of them shows a counter value: the others keep the values they had, which the
+    //     document is told, so that a box that shows one later is not built from them.
+    let mut keeps_stale_list_item_counters;
     loop {
+        let mut stale_from_entry = None;
         let fresh_from_entry = [
-            first_entry_after_changed_generated_content(host, element, &plan),
-            first_entry_after_dropped_generated_content(host, root, element, &plan, unit.window),
+            first_entry_after_changed_generated_content(host, element, &plan, &mut stale_from_entry),
+            first_entry_after_dropped_generated_content(host, root, element, &plan, unit.window, &mut stale_from_entry),
         ]
         .into_iter()
         .flatten()
         .min();
         let Some(fresh_from_entry) = fresh_from_entry else {
+            keeps_stale_list_item_counters = stale_from_entry.is_some();
             break;
         };
+        keeps_stale_list_item_counters = stale_from_entry.is_some_and(|stale| stale < fresh_from_entry);
         let free_slots = plan.discard();
         host.arena_mut().give_back_free_slots(free_slots);
         let window_ends_before_kept_boxes = unit.window.is_some_and(|window| window.end.is_some());
@@ -108,6 +110,14 @@ pub(super) fn update_child_list(
         if !window_ends_before_kept_boxes {
             break;
         }
+    }
+    // NB: The report goes ahead of those of the boxes the list builds, which tell the document where a counter value
+    //     shows.
+    if keeps_stale_list_item_counters && is_element {
+        state.reports.push(crate::layout::commit::FfiCommitMessage::new(
+            element.raw(),
+            crate::layout::commit::FfiCommitMessageKind::ListItemCountersLeftStale,
+        ));
     }
     // NB: The quotes of the new boxes read the depth before the list from the boxes the builds before made.
     let entry = match unit.window.and_then(|window| window.start) {
@@ -139,6 +149,16 @@ pub(super) fn update_child_list(
             state.first_letter_owners_to_split_again.push(owner);
         }
     }
+}
+
+/// The elements at or above `element` that style a first letter, innermost first. The first letter of each may move
+/// with the child list of the box of `element`.
+pub(super) fn first_letter_owners_at_or_above(
+    engine: &RetainedState,
+    element: StyleNodeID,
+) -> impl Iterator<Item = StyleNodeID> + '_ {
+    std::iter::successors(Some(element), |&current| engine.parent_element_or_host(current))
+        .filter(|&current| engine.has_published_first_letter_style(current))
 }
 
 /// Whether `LIBWEB_VERIFY_KEPT_LAYOUT_BOXES=1` asks the walk to check every box it keeps against a fresh build, read once.
@@ -209,6 +229,8 @@ fn list_may_change_in_part(host: &TreeBuilderHost<'_>, root: LayoutNode, element
             && engine.element_adjustment_facts(element)
                 & (element_adjustment_fact::IS_SVG_ELEMENT | element_adjustment_fact::IS_SVG_SWITCH_ELEMENT)
                 == 0
+            && arena.style_node_svg_attribute_facts(element).mask_reference_atom == 0
+            && arena.style_node_css_box_mask_layer_references(element).is_empty()
             && arena.style_node_svg_attribute_facts(element).clip_path_reference_atom == 0
             && engine
                 .element_published_box_facts(element)
@@ -277,6 +299,34 @@ fn bounded_window(
                 child = parent;
             }
         };
+        // NB: Whether a row of the list, neither an anonymous box the list made nor a pseudo-element box, is the box of
+        //     a node that is still in the list.
+        let row_stays = |row: NodeSlotId| {
+            !node_facts::has_flag(arena.data(row), NodeFlag::Anonymous)
+                && arena.dom_node_style_node(row).is_some_and(|node| {
+                    arena.bound_row(node) == row
+                        && (parent_of(node) == Some(element) || arena.layout_parent_with_box(node) == Some(element))
+                })
+        };
+        // OPTIMIZATION: Where the first and the last box of the list, past its own pseudo-element boxes, are boxes of
+        //               nodes that left it, the window runs from the start of the list to its end, see below, so the
+        //               list is planned whole without each marked child and each box that left being looked at first.
+        //               So it is where all children of the element were replaced.
+        if reasons & CHILD_LIST_REMOVAL != 0 {
+            let edge_box_left = |mut row: NodeSlotId, toward_end: bool| {
+                while !row.is_invalid() && arena.data(row).generated_for.get() != 0 {
+                    row = if toward_end {
+                        arena.data(row).next_sibling.get()
+                    } else {
+                        arena.data(row).previous_sibling.get()
+                    };
+                }
+                !row.is_invalid() && !arena.is_list_closure_wrapper(row) && !row_stays(row)
+            };
+            if edge_box_left(root_data.first_child.get(), true) && edge_box_left(root_data.last_child.get(), false) {
+                return None;
+            }
+        }
         // NB: What the new boxes do to counters and quotes, and what the boxes that go did, is read once the walk
         //     planned them, see `first_entry_after_changed_generated_content`.
         let marked: HashSet<StyleNodeID> = marked_children.iter().copied().collect();
@@ -322,18 +372,13 @@ fn bounded_window(
         }
         // NB: The boxes of the nodes that left the list are still in it, and no mark names them.
         if reasons & CHILD_LIST_REMOVAL != 0 {
-            for row in read_old_rows_from(arena, root_data.first_child.get()) {
+            for row in old_rows_between(arena, root_data.first_child.get(), NodeSlotId::INVALID) {
                 // NB: The list's own pseudo-element boxes go first and last in it, outside every window.
                 let data = arena.data(row.slot);
                 if row.is_wrapper || data.generated_for.get() != 0 {
                     continue;
                 }
-                let stays = !node_facts::has_flag(data, NodeFlag::Anonymous)
-                    && arena.dom_node_style_node(row.slot).is_some_and(|node| {
-                        arena.bound_row(node) == row.slot
-                            && (parent_of(node) == Some(element) || arena.layout_parent_with_box(node) == Some(element))
-                    });
-                if stays {
+                if row_stays(row.slot) {
                     continue;
                 }
                 changes.push(ListChangeAt::Box(child_of_root(row.slot)?));
@@ -466,13 +511,20 @@ fn plan_child_list(
 /// resets or increments a counter or opens or closes a quote: the entry after the first such element, or every entry
 /// where a counter that counts down from its last item is reset in the list, whose start value counts the items before
 /// the element too. An element whose box is built again only changes that where its style changed it, and a list item
-/// box only changes what a kept box after it shows the `list-item` counter value of.
+/// box only changes what a kept box after it shows the `list-item` counter value of. Where it changes the `list-item`
+/// value of kept boxes after it that show none, `stale_from_entry` is lowered to the entry after it.
 fn first_entry_after_changed_generated_content(
     host: &TreeBuilderHost<'_>,
     element: StyleNodeID,
     plan: &SubtreePlan,
+    stale_from_entry: &mut Option<u32>,
 ) -> Option<u32> {
     let last_kept_entry = plan.last_kept_entry?;
+    let mut note_stale_after = |entry: u32| {
+        if entry < last_kept_entry {
+            *stale_from_entry = Some(stale_from_entry.map_or(entry + 1, |stale| stale.min(entry + 1)));
+        }
+    };
     let arena = host.arena();
     let marks = arena.layout_tree_update_marks();
     arena.with_style_store(|engine| {
@@ -511,6 +563,8 @@ fn first_entry_after_changed_generated_content(
                 {
                     first.get_or_insert(entry);
                     increments_or_sets_counters = true;
+                } else if marks.list_item_changed(child) {
+                    note_stale_after(entry);
                 }
                 continue;
             }
@@ -530,6 +584,9 @@ fn first_entry_after_changed_generated_content(
             let increments = effects.increments_or_sets_counters
                 || (facts.display.is_list_item()
                     && (resets_reversed_counter() || kept_entries_show_counter_values(entry)));
+            if facts.display.is_list_item() && !increments {
+                note_stale_after(entry);
+            }
             if effects.has_element_with_unbalanced_quotes || effects.resets_counters || increments {
                 first.get_or_insert(entry);
                 increments_or_sets_counters |= increments;
@@ -546,13 +603,15 @@ fn first_entry_after_changed_generated_content(
 /// The first entry the list keeps after a box it no longer has that moved a counter or a quote depth, or was a list
 /// item a kept box after it shows the `list-item` counter value of: the box of a node that left, or that has none now,
 /// or of one whose style changed that. Another box built again for its node is the new entry's to answer for. A list
-/// planned from `window` loses boxes inside it alone.
+/// planned from `window` loses boxes inside it alone. Where a list item goes before kept boxes that show no counter
+/// value, `stale_from_entry` is lowered to the first of them.
 fn first_entry_after_dropped_generated_content(
     host: &TreeBuilderHost<'_>,
     root: LayoutNode,
     element: StyleNodeID,
     plan: &SubtreePlan,
     window: Option<ListWindow>,
+    stale_from_entry: &mut Option<u32>,
 ) -> Option<u32> {
     let arena = host.arena();
     // NB: A window that runs to the end of a list that lost no children only gains boxes.
@@ -571,17 +630,17 @@ fn first_entry_after_dropped_generated_content(
             .is_some_and(|last| last >= from)
     };
     let old_rows = match window {
-        Some(window) => read_old_rows_between(
+        Some(window) => old_rows_between(
             arena,
             window
                 .start
                 .map_or_else(|| arena.data(root).first_child.get(), |start| arena.bound_row(start)),
             window.end.map_or(NodeSlotId::INVALID, |end| arena.bound_row(end)),
         ),
-        None => read_old_rows_from(arena, arena.data(root).first_child.get()),
+        None => old_rows_between(arena, arena.data(root).first_child.get(), NodeSlotId::INVALID),
     };
+    let mut first_stale_label = None;
     let first_dropped_label = old_rows
-        .into_iter()
         .filter(|row| {
             if row.is_wrapper
                 || plan.tree.stands_in_for(row.slot)
@@ -620,15 +679,27 @@ fn first_entry_after_dropped_generated_content(
             match box_subtree_numbering(arena, row.slot) {
                 BoxSubtreeNumbering::None => false,
                 BoxSubtreeNumbering::CountersOrQuotes => true,
-                BoxSubtreeNumbering::ListItems => kept_after_show_counter_values(),
+                BoxSubtreeNumbering::ListItems => {
+                    let shows = kept_after_show_counter_values();
+                    if !shows {
+                        first_stale_label.get_or_insert(label);
+                    }
+                    shows
+                }
             }
         })
         .map(|row| arena.node_pre_order_label(row.slot))
-        .next()?;
-    plan.kept_entries
-        .iter()
-        .find(|&&(_, row)| arena.node_pre_order_label(row) > first_dropped_label)
-        .map(|&(entry, _)| entry)
+        .next();
+    let first_kept_entry_after = |label| {
+        plan.kept_entries
+            .iter()
+            .find(|&&(_, row)| arena.node_pre_order_label(row) > label)
+            .map(|&(entry, _)| entry)
+    };
+    if let Some(stale) = first_stale_label.and_then(first_kept_entry_after) {
+        *stale_from_entry = Some(stale_from_entry.map_or(stale, |entry| entry.min(stale)));
+    }
+    first_kept_entry_after(first_dropped_label?)
 }
 
 /// What a box subtree does to the numbering of what follows it.
@@ -665,6 +736,9 @@ fn last_kept_entry_showing_counter_value(
 ) -> Option<u32> {
     use crate::layout::counters::CounterOwner;
     let generated_content = arena.generated_content();
+    if !generated_content.any_content_shows_counter_value() {
+        return None;
+    }
     if generated_content.shows_counter_value(CounterOwner {
         element,
         generated_for: crate::layout::node_data::GENERATED_FOR_AFTER,
@@ -724,16 +798,11 @@ fn read_planned_list(
     let tree = &plan.tree;
     let root_box = tree.node(root);
     let mut rows = Vec::new();
-    // NB: The children of a box are pushed last to first, so that the walk visits them first to last.
-    let mut stack: Vec<(NodeSlotId, u32)> = Vec::new();
-    let mut child = root_box.last_child();
-    while !child.is_invalid() {
-        stack.push((child, 0));
-        child = tree.node(child).previous_sibling();
-    }
-    while let Some((slot, depth)) = stack.pop() {
-        let planned = tree.node(slot);
-        let role = if tree.is_stand_in(slot) {
+    let mut slot = root_box.first_child();
+    let mut depth = 0;
+    while !slot.is_invalid() {
+        let (planned, is_kept) = tree.node_and_is_stand_in(slot);
+        let role = if is_kept {
             PlannedRole::Kept
         } else if planned.has_flag(NodeFlag::Anonymous)
             && planned.generated_for() == 0
@@ -771,13 +840,18 @@ fn read_planned_list(
                 NodeSlotId::INVALID
             },
         });
-        if role == PlannedRole::Wrapper {
-            let mut grandchild = planned.last_child();
-            while !grandchild.is_invalid() {
-                stack.push((grandchild, depth + 1));
-                grandchild = tree.node(grandchild).previous_sibling();
-            }
+        if role == PlannedRole::Wrapper && !planned.first_child().is_invalid() {
+            slot = planned.first_child();
+            depth += 1;
+            continue;
         }
+        // Only a wrapper can have more rows of the list below it.
+        let mut current = planned;
+        while current.next_sibling().is_invalid() && depth != 0 {
+            current = tree.node(current.parent());
+            depth -= 1;
+        }
+        slot = current.next_sibling();
     }
     (rows, (root_box.first_child(), root_box.last_child()))
 }
@@ -790,48 +864,41 @@ struct OldRow {
     is_wrapper: bool,
 }
 
-/// The rows of the list as it was from its row `start` on, in pre-order: `start` and the rows after it, and the children
-/// of the anonymous boxes the list made among them, see [`LayoutNodeArena::is_list_closure_wrapper`].
-fn read_old_rows_from(arena: &LayoutNodeArena, start: NodeSlotId) -> Vec<OldRow> {
-    read_old_rows_between(arena, start, NodeSlotId::INVALID)
-}
-
-/// The rows of the list as it was from its row `start` up to its row `last`, or to its end where `last` is invalid, as
-/// [`read_old_rows_from`] reads them.
-fn read_old_rows_between(arena: &LayoutNodeArena, start: NodeSlotId, last: NodeSlotId) -> Vec<OldRow> {
-    let mut rows = Vec::new();
-    let mut stack = Vec::new();
-    let push_children_down_to = |stack: &mut Vec<NodeSlotId>, last: NodeSlotId, first: NodeSlotId| {
-        let mut child = last;
-        while !child.is_invalid() {
-            stack.push(child);
-            if child == first {
-                break;
-            }
-            child = arena.data(child).previous_sibling.get();
+/// The old rows from `start` through its sibling `last` (or to the end of the list if invalid), in pre-order.
+/// Only descend into the anonymous boxes the list made, see [`LayoutNodeArena::is_list_closure_wrapper`].
+fn old_rows_between(arena: &LayoutNodeArena, start: NodeSlotId, last: NodeSlotId) -> impl Iterator<Item = OldRow> + '_ {
+    let mut next = start;
+    let mut depth = 0;
+    std::iter::from_fn(move || {
+        let slot = next;
+        if slot.is_invalid() {
+            return None;
         }
-    };
-    if !start.is_invalid() {
-        let parent = arena.data(start).parent.get();
-        let last = if last.is_invalid() {
-            arena.data(parent).last_child.get()
-        } else {
-            last
-        };
-        push_children_down_to(&mut stack, last, start);
-    }
-    while let Some(slot) = stack.pop() {
+        let data = arena.data(slot);
         let is_wrapper = arena.is_list_closure_wrapper(slot);
-        rows.push(OldRow {
-            slot,
-            parent: arena.data(slot).parent.get(),
-            is_wrapper,
-        });
-        if is_wrapper {
-            push_children_down_to(&mut stack, arena.data(slot).last_child.get(), NodeSlotId::INVALID);
+        if is_wrapper && !data.first_child.get().is_invalid() {
+            next = data.first_child.get();
+            depth += 1;
+        } else {
+            let mut current = slot;
+            let mut row = data;
+            while row.next_sibling.get().is_invalid() && depth != 0 {
+                current = row.parent.get();
+                row = arena.data(current);
+                depth -= 1;
+            }
+            next = if current == last {
+                NodeSlotId::INVALID
+            } else {
+                row.next_sibling.get()
+            };
         }
-    }
-    rows
+        Some(OldRow {
+            slot,
+            parent: data.parent.get(),
+            is_wrapper,
+        })
+    })
 }
 
 /// The facts of a box's display that tell an anonymous box of a list from another.
@@ -899,13 +966,14 @@ fn reconcile(
                 .is_some_and(|row| row.slot == end && row.role == PlannedRole::Kept && row.depth == 0),
         "a window ends at a box the list keeps"
     );
-    let old_rows = read_old_rows_between(host.arena(), start, end);
+    let old_rows: Vec<_> = old_rows_between(host.arena(), start, end).collect();
 
     // The anonymous boxes the list makes again take over those it had: the one that held the first box below them the
     // list keeps, under the same parent, or else the next one under that parent, in the order of the list, that is
     // like it.
     let mut taken_over: HashMap<NodeSlotId, NodeSlotId> = HashMap::default();
     let mut taken: HashSet<NodeSlotId> = HashSet::default();
+    let mut new_wrappers_with_kept_rows = HashSet::default();
     {
         let arena = host.arena();
         let old_wrappers: HashSet<NodeSlotId> = old_rows
@@ -960,6 +1028,10 @@ fn reconcile(
             if let Some(old) = candidate {
                 taken_over.insert(wrapper.slot, old);
                 taken.insert(old);
+            } else if first_kept.is_some() {
+                // This new wrapper sits directly under the root or a reused wrapper. It is
+                // one of the new top rows below, but its subtree is not entirely new.
+                new_wrappers_with_kept_rows.insert(wrapper.slot);
             }
         }
     }
@@ -1029,6 +1101,18 @@ fn reconcile(
             })
             .collect()
     };
+    let fieldset_overflow = if host.data(root).kind.get() == NodeKind::FieldSetBox {
+        dropped
+            .iter()
+            .filter(|row| row.parent == root && row.is_wrapper)
+            .find_map(|row| {
+                let style = host.style(row.slot)?;
+                node_facts::node_is_fieldset_content_wrapper(host.data(row.slot), Some(style))
+                    .then_some((style.overflow_x(), style.overflow_y()))
+            })
+    } else {
+        None
+    };
     let replaced_fragments = drop_list_rows(host, &dropped);
 
     // The list links its rows as the plan does, with the anonymous boxes it had in place of the ones that took them
@@ -1052,17 +1136,21 @@ fn reconcile(
             shape.set_last_child(NodeSlotId::INVALID);
         }
     }
+    if let Some((x, y)) = fieldset_overflow {
+        let host_calls = host.host_calls();
+        let arena = host.arena_mut();
+        arena.update_layout_style(host_calls, root, |style, _| style.set_overflow(x, y));
+        arena.refresh_has_scroll_offset_flag(root);
+    }
     for (&planned_wrapper, &wrapper) in &taken_over {
         host.free_subtree(planned_wrapper);
         // NB: Whether an anonymous box is a flex or grid item depends on what it holds now.
         host.arena_mut().derive_flex_or_grid_item_flags(wrapper);
     }
 
-    let mut old_parents_of_list: HashSet<NodeSlotId> = taken.clone();
-    old_parents_of_list.insert(root);
     let unit = UnitCommit {
         taken_over: &taken_over,
-        old_parents: &old_parents_of_list,
+        reused_wrappers: &taken,
         kept: &|slot| plan.tree.stands_in_for(slot),
     };
     commit_plan(host, state, root, &plan, descendant_count, false, Some(&unit));
@@ -1106,7 +1194,7 @@ fn reconcile(
         .filter(|row| {
             row.role != PlannedRole::Kept
                 && !taken_over.contains_key(&row.slot)
-                && old_parents_of_list.contains(&map(row.parent))
+                && (row.parent == root || taken_over.contains_key(&row.parent))
         })
         .map(|row| row.slot)
         .collect();
@@ -1138,19 +1226,15 @@ fn reconcile(
     }
     // NB: A new anonymous box that holds a kept box, at any depth, is not new as a whole: the kept box noted its move
     //     above.
-    let parents_in_plan: HashMap<NodeSlotId, NodeSlotId> = planned.iter().map(|row| (row.slot, row.parent)).collect();
-    let mut ancestors_of_kept_rows: HashSet<NodeSlotId> = HashSet::default();
-    for row in planned.iter().filter(|row| row.role == PlannedRole::Kept) {
-        let mut ancestor = row.parent;
-        while ancestor != root && ancestors_of_kept_rows.insert(ancestor) {
-            ancestor = parents_in_plan[&ancestor];
-        }
-    }
-    for &row in &new_top_rows {
-        if !ancestors_of_kept_rows.contains(&row) {
-            host.arena_mut().note_new_layout_subtree_attached(row);
-        }
-    }
+    let first_fresh = state.fresh_subtree_roots.len();
+    state.fresh_subtree_roots.extend(
+        new_top_rows
+            .iter()
+            .copied()
+            .filter(|row| !new_wrappers_with_kept_rows.contains(row)),
+    );
+    host.arena_mut()
+        .note_new_layout_subtrees_attached(state.fresh_subtree_roots[first_fresh..].iter().copied());
     // An anonymous box that took another over and whose children changed lays out again, as its list's box does.
     let mut changed_wrappers: HashSet<NodeSlotId> = HashSet::default();
     for row in &planned {
@@ -1280,12 +1364,11 @@ fn finish_planned_list(
     if moves_quote_depth {
         state.asks_for_every_box_again = true;
     }
-    let table_roots: Vec<LayoutNode> = (is_tabular_container(host, root)
-        || display_for_table_fixup(host, root).is_table_column_group())
-    .then(|| nearest_table_root(host, root))
-    .flatten()
-    .into_iter()
-    .collect();
+    let table_roots: Vec<LayoutNode> = child_list_change_fixes_table_up_again(display_for_table_fixup(host, root))
+        .then(|| nearest_table_root(host, root))
+        .flatten()
+        .into_iter()
+        .collect();
     super::planned_build::finish_table_fixup(host, plan, table_roots);
     state.reports.extend(plan.reports_in_walk_order());
     state.reached_unstyled_element |= plan.reached_unstyled_element;
@@ -1333,7 +1416,9 @@ fn drop_list_rows(host: &mut TreeBuilderHost<'_>, dropped: &[OldRow]) -> Vec<Rep
     if !dropped.is_empty() {
         let arena = host.arena_mut();
         if arena.paintable_row_count() > 0 {
-            arena.note_enclosing_paint_order_change(dropped[0].slot);
+            for row in dropped {
+                arena.note_enclosing_paint_order_change(row.slot);
+            }
         }
         for row in dropped {
             let data = arena.data(row.slot);
@@ -1369,8 +1454,7 @@ fn drop_list_rows(host: &mut TreeBuilderHost<'_>, dropped: &[OldRow]) -> Vec<Rep
         }
         for row in dropped {
             let host_calls = host.host_calls();
-            crate::layout::layout_node_arena::prepare_subtree_for_detach(host_calls, host.arena_mut(), row.slot);
-            host.free_subtree(row.slot);
+            host_calls.retire_subtree(host.arena_mut(), row.slot);
         }
     }
     replaced_fragments

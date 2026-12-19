@@ -9,7 +9,6 @@
 
 #include <LibWeb/HTML/LazyLoadingElement.h>
 #include <LibWeb/HTML/NavigableContainer.h>
-#include <LibWeb/TrustedTypes/TrustedHTML.h>
 #include <LibWeb/WebIDL/ExceptionOr.h>
 
 namespace Web::HTML {
@@ -44,12 +43,7 @@ public:
     Optional<Utf16String> const& pending_resource_timing_navigation_id() const { return m_pending_resource_timing_navigation_id; }
     void set_pending_resource_timing_navigation_id(Optional<Utf16String> navigation_id) { m_pending_resource_timing_navigation_id = move(navigation_id); }
 
-    GC::Ref<DOM::DOMTokenList> sandbox();
-
     SandboxingFlagSet iframe_sandboxing_flag_set() const { return m_iframe_sandboxing_flag_set; }
-
-    TrustedTypes::TrustedHTMLOrString srcdoc();
-    WebIDL::ExceptionOr<void> set_srcdoc(TrustedTypes::TrustedHTMLOrString const& value);
 
     virtual void visit_edges(Cell::Visitor&) override;
 
@@ -65,7 +59,6 @@ private:
     virtual void post_connection() override;
     virtual void removed_from(IsSubtreeRoot, Node* old_ancestor, Node& old_root) override;
     virtual void attribute_changed(Utf16FlyString const& name, Optional<Utf16String> const& old_value, Optional<Utf16String> const& value, Optional<Utf16FlyString> const& namespace_) override;
-    virtual i32 default_tab_index_value() const override;
 
     // https://html.spec.whatwg.org/multipage/iframe-embed-object.html#the-iframe-element:dimension-attributes
     virtual bool supports_dimension_attributes() const override { return true; }
@@ -85,8 +78,6 @@ private:
     // https://html.spec.whatwg.org/multipage/iframe-embed-object.html#iframe-pending-resource-timing-url
     Optional<URL::URL> m_pending_resource_timing_url {};
     Optional<Utf16String> m_pending_resource_timing_navigation_id {};
-
-    GC::Ptr<DOM::DOMTokenList> m_sandbox;
 
     // https://html.spec.whatwg.org/multipage/browsers.html#iframe-sandboxing-flag-set
     SandboxingFlagSet m_iframe_sandboxing_flag_set {};

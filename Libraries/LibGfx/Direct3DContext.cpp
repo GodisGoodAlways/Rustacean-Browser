@@ -13,7 +13,6 @@
 #ifdef USE_DIRECTX
 
 #    include <AK/Windows.h>
-#    include <LibCore/Environment.h>
 #    include <d3d12.h>
 #    include <dxgi1_4.h>
 
@@ -27,6 +26,14 @@ using namespace Microsoft::WRL;
 static u64 pack_adapter_luid(LUID luid)
 {
     return (static_cast<u64>(static_cast<u32>(luid.HighPart)) << 32) | static_cast<u32>(luid.LowPart);
+}
+
+static LUID unpack_adapter_luid(u64 adapter_luid)
+{
+    LUID luid {};
+    luid.LowPart = static_cast<DWORD>(adapter_luid & 0xffffffff);
+    luid.HighPart = static_cast<LONG>(adapter_luid >> 32);
+    return luid;
 }
 
 struct Direct3DContext::Impl {
@@ -88,14 +95,21 @@ static ErrorOr<ComPtr<IDXGIAdapter1>> get_hardware_adapter(IDXGIFactory4& factor
     return Error::from_string_literal("No Direct3D 12 adapter found");
 }
 
-ErrorOr<NonnullRefPtr<Direct3DContext>> create_direct3d_context()
+ErrorOr<NonnullRefPtr<Direct3DContext>> create_direct3d_context(Optional<u64> adapter_luid)
 {
     ComPtr<IDXGIFactory4> factory;
     auto hr = CreateDXGIFactory1(IID_PPV_ARGS(&factory));
     if (FAILED(hr))
         return Error::from_windows_error(hr);
 
-    auto adapter = TRY(get_hardware_adapter(*factory.Get()));
+    ComPtr<IDXGIAdapter1> adapter;
+    if (adapter_luid.has_value()) {
+        hr = factory->EnumAdapterByLuid(unpack_adapter_luid(adapter_luid.value()), IID_PPV_ARGS(&adapter));
+        if (FAILED(hr))
+            return Error::from_windows_error(hr);
+    } else {
+        adapter = TRY(get_hardware_adapter(*factory.Get()));
+    }
 
     ComPtr<ID3D12Device> device;
     hr = D3D12CreateDevice(adapter.Get(), D3D_FEATURE_LEVEL_11_0, IID_PPV_ARGS(&device));
@@ -112,33 +126,6 @@ ErrorOr<NonnullRefPtr<Direct3DContext>> create_direct3d_context()
         return Error::from_windows_error(hr);
 
     return adopt_ref(*new Direct3DContext(make<Direct3DContext::Impl>(move(adapter), move(device), move(queue))));
-}
-
-Optional<u64> default_dxgi_adapter_luid()
-{
-    // The result cannot change within a process lifetime, so compute it once.
-    static Optional<u64> const cached_adapter_luid = []() -> Optional<u64> {
-        ComPtr<IDXGIFactory4> factory;
-        if (FAILED(CreateDXGIFactory1(IID_PPV_ARGS(&factory))))
-            return {};
-
-        UINT adapter_index = 0;
-        if (auto adapter_index_override = Core::Environment::get("QT_D3D_ADAPTER_INDEX"sv); adapter_index_override.has_value()) {
-            if (auto value = adapter_index_override->to_number<UINT>(); value.has_value())
-                adapter_index = *value;
-        }
-
-        ComPtr<IDXGIAdapter1> adapter;
-        if (FAILED(factory->EnumAdapters1(adapter_index, &adapter)))
-            return {};
-
-        DXGI_ADAPTER_DESC1 description {};
-        if (FAILED(adapter->GetDesc1(&description)))
-            return {};
-
-        return pack_adapter_luid(description.AdapterLuid);
-    }();
-    return cached_adapter_luid;
 }
 
 }

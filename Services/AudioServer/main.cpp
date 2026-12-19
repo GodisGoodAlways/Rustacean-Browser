@@ -14,6 +14,7 @@
 #include <LibCore/CrashHandler.h>
 #include <LibCore/Environment.h>
 #include <LibCore/EventLoop.h>
+#include <LibCore/InheritedHandles.h>
 #include <LibCore/Platform/TaskRole.h>
 #include <LibCore/Platform/ThreadQoS.h>
 #include <LibCore/Process.h>
@@ -51,10 +52,18 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
 
     auto stats_log = TRY(Core::StatsLog::create(stats_log_directory, "ladybird-audio"sv));
 
+#if defined(AK_OS_WINDOWS)
+    if (auto crash_report = Core::take_inherited_handle("crash-report"sv); !crash_report.is_error()) {
+        if (auto result = Core::CrashHandler::initialize(crash_report.value()); result.is_error())
+            warnln("Could not install crash report handler: {}", result.error());
+        (void)crash_report.release_value().release();
+    }
+#else
     if (crash_report_fd >= 0) {
         if (auto result = Core::CrashHandler::initialize(crash_report_fd); result.is_error())
             warnln("Could not install crash report handler: {}", result.error());
     }
+#endif
 
     if (wait_for_debugger)
         Core::Process::wait_for_debugger_and_break();
@@ -73,6 +82,11 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
         // The broker connects this name to the audio daemon, so libpulse neither looks for one nor starts one.
         TRY(Core::Environment::set("PULSE_SERVER"sv, AudioServer::brokered_audio_daemon_path, Core::Environment::Overwrite::Yes));
     }
+#endif
+
+#if defined(AK_OS_WINDOWS)
+    if (!is_headless)
+        (void)Audio::subscribe_to_platform_audio_device_changes();
 #endif
 
     if (!disable_sandbox)

@@ -26,7 +26,6 @@ use crate::dom::queries::descendant_text_content;
 use crate::dom::rooted_nodes::with_rooted_node_list;
 use crate::dom::strings::BorrowedString;
 use crate::dom::trace::WrappableMember;
-use crate::html::presentational_hints::attribute;
 use crate::stage::MainThread;
 
 /// The state of an output element.
@@ -86,8 +85,7 @@ fn set_default_value_override(output: NodeRef, value: Option<ak::Utf16String>) {
 
 /// String replace all with `value` within `output`.
 fn string_replace_all_within(main_thread: &mut MainThread<'_>, output: NodeRef, value: &ak::Utf16String) {
-    // SAFETY: The string lives for the call.
-    let value = unsafe { BorrowedString::from_raw(value.raw_identity()) };
+    let value = BorrowedString::of(value);
     // SAFETY: The list lives for the call.
     unsafe { with_rooted_node_list(|list| string_replace_all(main_thread, output, value, list)) };
 }
@@ -177,10 +175,5 @@ pub(crate) fn attribute_change_steps(
     let Some(list) = output_core(&output).html_for.get() else {
         return;
     };
-    let value = output
-        .read(main_thread)
-        .as_element()
-        .and_then(|element| attribute(element, "for"))
-        .map(|value| value.to_utf16_string());
-    hooks::dom_token_list_attribute_changed(main_thread, list, value.as_ref());
+    hooks::dom_token_list_attribute_changed(main_thread, list);
 }

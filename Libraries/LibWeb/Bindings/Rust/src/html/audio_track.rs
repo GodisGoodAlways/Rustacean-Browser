@@ -10,17 +10,17 @@
 
 use core::cell::Cell;
 use core::ffi::c_void;
-use core::ptr::NonNull;
 
 use ak::Utf16String;
 use libjs_rust::api::{GcRefCell, Trace, Vm};
 
+use crate::bindings::WebIdlResult;
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
 use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate, cell_into_abi};
 use crate::bindings::lent_string::LentUtf16String;
-use crate::bindings::{CallContext, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
 use crate::html::audio_track_list::AudioTrackList;
-use crate::html::media_track::MediaTrackBase;
+use crate::html::media_track::{MediaTrackBase, TrackInPlaybackManager};
 
 unsafe extern "C" {
     fn web_html_media_element_audio_track_enabled_changed(element: *mut c_void, track: *mut c_void, enabled: bool);
@@ -63,7 +63,7 @@ impl AudioTrack {
     }
 
     // https://html.spec.whatwg.org/multipage/media.html#dom-audiotrack-enabled
-    pub(crate) fn set_enabled_value(&self, enabled: bool) {
+    pub(crate) fn set_enabled_value(&self, vm: &Vm, enabled: bool) {
         // On setting, it must enable the track if the new value is true, and disable it otherwise. (If the track is no
         // longer in an AudioTrackList object, then the track being enabled or disabled has no effect beyond changing the
         // value of the attribute on the AudioTrack object.)
@@ -94,52 +94,59 @@ impl AudioTrack {
                 enabled,
             );
         }
+
+        // https://w3c.github.io/media-source/#active-source-buffer-changes
+        if let Some(source_buffer) = self.base.source_buffer_in_attached_media_source() {
+            source_buffer
+                .media_source()
+                .audio_track_enabled_changed(vm, source_buffer, enabled);
+        }
     }
 
     // https://html.spec.whatwg.org/multipage/media.html#dom-audiotrack-id
-    pub(crate) fn id(&self, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn id(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
         Ok(self.base.id())
     }
 
     // https://html.spec.whatwg.org/multipage/media.html#dom-audiotrack-kind
-    pub(crate) fn kind(&self, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn kind(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
         Ok(self.base.kind())
     }
 
     // https://html.spec.whatwg.org/multipage/media.html#dom-audiotrack-label
-    pub(crate) fn label(&self, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn label(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
         Ok(self.base.label())
     }
 
     // https://html.spec.whatwg.org/multipage/media.html#dom-audiotrack-language
-    pub(crate) fn language(&self, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn language(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
         Ok(self.base.language())
     }
 
     // https://html.spec.whatwg.org/multipage/media.html#dom-audiotrack-enabled
-    pub(crate) fn enabled(&self, _: &mut CallContext) -> WebIdlResult<bool> {
+    pub(crate) fn enabled(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
         Ok(self.enabled.get())
     }
 
     // https://html.spec.whatwg.org/multipage/media.html#dom-audiotrack-enabled
-    pub(crate) fn set_enabled(&self, _: &mut CallContext, value: bool) -> WebIdlResult<()> {
-        self.set_enabled_value(value);
+    pub(crate) fn set_enabled(&self, cx: &BrandedCallContext<'_>, value: bool) -> WebIdlResult<()> {
+        self.set_enabled_value(cx.vm(), value);
         Ok(())
     }
 }
 
-/// A new AudioTrack of the media element, which owns the Media::Track, with the id, the Media::Track::Kind, the label
-/// and the language.
+/// A new AudioTrack of the media element, which stands for the track of the playback manager, with the id, the
+/// Media::Track::Kind, the label and the language.
 #[unsafe(no_mangle)]
 pub extern "C" fn web_rust_audio_track_create(
-    vm: &Vm,
     media_element: &LentCppCell<cpp_class::Cell>,
-    track_in_playback_manager: NonNull<c_void>,
+    track_in_playback_manager: TrackInPlaybackManager,
     id: LentUtf16String<'_>,
     kind: u8,
     label: LentUtf16String<'_>,
     language: LentUtf16String<'_>,
 ) -> *mut c_void {
+    let vm = media_element.vm();
     let base = MediaTrackBase::new(
         CppCell::from_lent(media_element),
         track_in_playback_manager,
@@ -165,5 +172,6 @@ pub extern "C" fn web_rust_audio_track_enabled(track: &InterfaceCell) -> bool {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn web_rust_audio_track_set_enabled(track: &InterfaceCell, enabled: bool) {
-    track.implementation::<AudioTrack>().set_enabled_value(enabled);
+    let vm = track.vm();
+    track.implementation::<AudioTrack>().set_enabled_value(vm, enabled);
 }

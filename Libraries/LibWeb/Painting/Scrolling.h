@@ -38,16 +38,18 @@ enum class ScrollBlockDirection {
 
 enum class CompositorScrollRequest : u8 {
     None,
+    // The compositor reports where it keeps the box, without moving it.
+    OffsetReport,
     ProgrammaticJump,
     UserInputJump,
+    // A programmatic jump that the compositor is asked for even if the box was already where it is stored to.
+    ProgrammaticJumpEvenIfUnmoved,
 };
 
 CSSPixelPoint scroll_offset(Layout::Node const&);
 CSSPixelPoint minimum_scroll_offset(Layout::Node const&);
 CSSPixelPoint maximum_scroll_offset(Layout::Node const&);
 CSSPixelPoint clamp_scroll_offset(Layout::Node const&, CSSPixelPoint);
-CSSPixelRect scroll_snapport_rect(Layout::Node const&);
-CSSPixelRect scroll_snapport_rect(Layout::Node const&, CSSPixelRect scrollport);
 struct WheelScrollableAxes {
     bool horizontal { false };
     bool vertical { false };
@@ -57,7 +59,6 @@ WheelScrollableAxes wheel_scrollable_axes(Layout::Node const&);
 bool could_be_scrolled_by_wheel_event(Layout::Node const&);
 WEB_API Optional<Web::AsyncScrollNodeStableID> async_scroll_node_stable_id(Layout::Node const&);
 ScrollHandled set_scroll_offset(Layout::Node&, CSSPixelPoint, CompositorScrollRequest);
-ScrollHandled scroll_by(Layout::Node&, double delta_x, double delta_y);
 WEB_API Layout::Node* first_wheel_scrollable_box_in_containing_block_chain(Layout::Node const&);
 // The nearest box in the containing block chain, the given one included, that keeps a scroll step by the delta to
 // itself instead of passing it on to a scroller around it. The step scrolls that box or a box inside it, or nothing.

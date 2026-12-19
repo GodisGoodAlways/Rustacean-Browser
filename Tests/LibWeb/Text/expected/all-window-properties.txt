@@ -51,6 +51,7 @@ CSSFontFaceDescriptors
 CSSFontFaceRule
 CSSFontFeatureValuesMap
 CSSFontFeatureValuesRule
+CSSFontPaletteValuesRule
 CSSFunctionDeclarations
 CSSFunctionDescriptors
 CSSFunctionRule
@@ -91,6 +92,7 @@ CSSScopeRule
 CSSSkew
 CSSSkewX
 CSSSkewY
+CSSStartingStyleRule
 CSSStyleDeclaration
 CSSStyleProperties
 CSSStyleRule
@@ -180,6 +182,7 @@ FileList
 FileReader
 FileSystemDirectoryHandle
 FileSystemEntry
+FileSystemFileEntry
 FileSystemFileHandle
 FileSystemHandle
 FileSystemWritableFileStream
@@ -357,6 +360,7 @@ NavigationCurrentEntryChangeEvent
 NavigationDestination
 NavigationHistoryEntry
 NavigationPrecommitController
+NavigationPreloadManager
 NavigationTransition
 Navigator
 Node
@@ -453,6 +457,7 @@ SVGAElement
 SVGAngle
 SVGAnimateElement
 SVGAnimateMotionElement
+SVGAnimateTransformElement
 SVGAnimatedAngle
 SVGAnimatedBoolean
 SVGAnimatedEnumeration
@@ -563,6 +568,7 @@ SpeechGrammar
 SpeechGrammarList
 SpeechRecognition
 SpeechRecognitionAlternative
+SpeechRecognitionErrorEvent
 SpeechRecognitionEvent
 SpeechRecognitionPhrase
 SpeechRecognitionResult
@@ -694,6 +700,9 @@ uniqueID
 uniqueLocalhostHostname
 uniqueTestHostname
 webkitRTCPeerConnection
+webkitSpeechGrammarList
+webkitSpeechRecognition
+webkitSpeechRecognitionEvent
 webkitURL
 wheelTargetToString
 withCollectedWrapper

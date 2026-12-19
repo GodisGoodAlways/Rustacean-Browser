@@ -23,7 +23,7 @@ use libcompositing_rust::ipc_types::{
 use libgfx_rust::font::FontHandle;
 use libgfx_rust::image_frame::ImageFrameHandle;
 use libipc_rust::cpp_connection::{FfiThreadSafeMessagePoster, ThreadSafeMessagePoster};
-use libipc_rust::wire::{EndpointMessage, File};
+use libipc_rust::wire::EndpointMessage;
 use std::cell::RefCell;
 use std::ffi::c_void;
 use std::marker::PhantomData;
@@ -60,9 +60,18 @@ pub struct FfiSharedBuffer {
     data: *mut u8,
     size: usize,
     /// A descriptor of the memory of its own, which the caller takes over.
-    descriptor: i32,
+    descriptor: RawDescriptor,
     owner: *mut c_void,
 }
+
+#[cfg(unix)]
+type RawDescriptor = std::os::fd::RawFd;
+#[cfg(unix)]
+const NO_DESCRIPTOR: RawDescriptor = -1;
+#[cfg(windows)]
+type RawDescriptor = std::os::windows::io::RawHandle;
+#[cfg(windows)]
+const NO_DESCRIPTOR: RawDescriptor = std::ptr::null_mut();
 
 /// Posts messages to the compositor from the thread that holds it: Rust encodes what it can, and C++ the fonts, image
 /// frames and screenshot targets, which are C++ objects.
@@ -143,7 +152,7 @@ impl CompositorPoster {
         let mut buffer = FfiSharedBuffer {
             data: std::ptr::null_mut(),
             size: 0,
-            descriptor: -1,
+            descriptor: NO_DESCRIPTOR,
             owner: std::ptr::null_mut(),
         };
         // SAFETY: C++ fills `buffer` where it answers true.
@@ -160,18 +169,22 @@ impl CompositorPoster {
         let descriptor = unsafe { <std::os::fd::OwnedFd as std::os::fd::FromRawFd>::from_raw_fd(buffer.descriptor) };
         #[cfg(windows)]
         // SAFETY: C++ hands over a descriptor of its own.
-        let descriptor = unsafe { libipc_rust::transport_windows::OwnedDescriptor::from_raw(buffer.descriptor) };
+        let descriptor = unsafe {
+            <std::os::windows::io::OwnedHandle as std::os::windows::io::FromRawHandle>::from_raw_handle(
+                buffer.descriptor,
+            )
+        };
         Some(Core_AnonymousBuffer {
-            shared_memory: Some((size as u64, File(descriptor))),
+            shared_memory: Some((size as u64, descriptor)),
         })
     }
 
-    /// Stages `fonts` and `image_frames` for the rasterization `token` names into `target_bitmap`, a shareable
-    /// `Gfx::Bitmap`, and answers whether the compositor could still be reached.
+    /// Stages `fonts` and `image_frames` for the rasterization `token` names, into `target_bitmap`, a shareable
+    /// `Gfx::Bitmap`, unless it is null for a snapshot, and answers whether the compositor could still be reached.
     ///
     /// # Safety
     ///
-    /// `target_bitmap` must be live for the call.
+    /// `target_bitmap` must be null or live for the call.
     pub(crate) unsafe fn stage_rasterization(
         &self,
         token: u64,
@@ -182,7 +195,7 @@ impl CompositorPoster {
         let fonts: Vec<*const c_void> = fonts.iter().map(FontHandle::as_raw).collect();
         let image_frames: Vec<*const c_void> = image_frames.iter().map(ImageFrameHandle::as_raw).collect();
         // SAFETY: This holds a reference to the poster, the handles keep the fonts and frames live for the call, in
-        // which C++ takes references of its own, and the caller keeps the bitmap live for it.
+        // which C++ takes references of its own, and the caller keeps any bitmap live for it.
         unsafe {
             web_compositor_stage_rasterization(
                 self.0.as_cpp_poster(),
@@ -371,8 +384,8 @@ pub extern "C" fn paint_stage_forget_destroyed_compositor_context(context_id: u6
     });
 }
 
-/// A screenshot of what the compositor composes for a context (a `Web::Compositor::ScreenshotRequestForPaintThread`), on
-/// its way to the Paint thread, which asks the compositor for it after the frames handed to it before.
+/// The frame of a screenshot the Browser asked for (a `Web::Compositor::ScreenshotRequestForPaintThread`), on its way to
+/// the Paint thread, which names it to the compositor after the frames handed to it before.
 struct ScreenshotRequest(NonNull<c_void>);
 
 // SAFETY: A request owns everything it carries, and nothing else reaches it on the way.
@@ -385,8 +398,8 @@ impl Drop for ScreenshotRequest {
     }
 }
 
-/// Asks the compositor for the screenshot `request` names after the frames handed to the Paint thread before it. Only
-/// the connection calls this, which declares it.
+/// Names the frame of the screenshot `request` describes to the compositor after the frames handed to the Paint thread
+/// before it. Only the connection calls this, which declares it.
 ///
 /// # Safety
 ///

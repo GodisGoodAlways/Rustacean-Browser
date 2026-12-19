@@ -28,17 +28,12 @@ enum class TimeUnit {
     Quarter,
     Year,
 };
-Optional<TimeUnit> time_unit_from_string(StringView);
-Optional<TimeUnit> time_unit_from_string(Utf16View);
 Utf16String time_unit_to_string(TimeUnit);
 
 enum class NumericDisplay {
     Always,
     Auto,
 };
-NumericDisplay numeric_display_from_string(StringView);
-NumericDisplay numeric_display_from_string(Utf16View);
-Utf16String numeric_display_to_string(NumericDisplay);
 
 class RelativeTimeFormat {
 public:
@@ -46,6 +41,8 @@ public:
 
     static NonnullOwnPtr<RelativeTimeFormat> create(Utf16View locale, Style style);
     virtual ~RelativeTimeFormat() = default;
+
+    virtual size_t memory_size() const = 0;
 
     struct Partition {
         Utf16String type;

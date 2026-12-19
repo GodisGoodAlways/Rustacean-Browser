@@ -4,8 +4,8 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! The records an SVG image's document was rendered as, which the document keeps for the sizes, scales, color
-//! schemes and force-dark settings the pages that draw it asked for, until what it shows changes.
+//! The records an SVG image's document was rendered as, which the document keeps for the sizes, scales and color
+//! schemes the pages that draw it asked for, until what it shows changes.
 
 use crate::css::css_pixels::CssPixels;
 use crate::painting::host::FfiVectorImageRenderRequest;
@@ -22,9 +22,6 @@ pub struct FfiVectorImageKey {
     pub css_height: CssPixels,
     pub raster_scale: f32,
     pub color_scheme: u8,
-    pub force_dark_enabled: bool,
-    pub force_dark_foreground_threshold: i32,
-    pub force_dark_background_threshold: i32,
 }
 
 /// What an SVG image is rendered for: two renderings for one key show the same.
@@ -34,9 +31,6 @@ pub(crate) struct VectorImageKey {
     css_height_raw: i32,
     raster_scale_bits: u32,
     color_scheme: u8,
-    force_dark_enabled: bool,
-    force_dark_foreground_threshold: i32,
-    force_dark_background_threshold: i32,
 }
 
 impl VectorImageKey {
@@ -46,9 +40,6 @@ impl VectorImageKey {
             css_height: request.css_height,
             raster_scale: request.raster_scale,
             color_scheme: request.color_scheme,
-            force_dark_enabled: request.force_dark_enabled,
-            force_dark_foreground_threshold: request.force_dark_foreground_threshold,
-            force_dark_background_threshold: request.force_dark_background_threshold,
         })
     }
 
@@ -58,15 +49,28 @@ impl VectorImageKey {
             css_height_raw: key.css_height.raw_value(),
             raster_scale_bits: key.raster_scale.to_bits(),
             color_scheme: key.color_scheme,
-            force_dark_enabled: key.force_dark_enabled,
-            force_dark_foreground_threshold: key.force_dark_foreground_threshold,
-            force_dark_background_threshold: key.force_dark_background_threshold,
         }
     }
 }
 
 /// How many renderings an SVG image's document keeps: the oldest goes first.
 const KEPT_RENDERINGS: usize = 10;
+
+// Keep the newest rendering even if it exceeds the budget on its own.
+const RENDERING_BYTE_BUDGET: usize = 8 * 1024 * 1024;
+
+fn renderings_to_keep(newest_first: impl Iterator<Item = usize>) -> usize {
+    let mut remaining = RENDERING_BYTE_BUDGET;
+    let mut kept = 0;
+    for bytes in newest_first.take(KEPT_RENDERINGS) {
+        kept += 1;
+        if bytes >= remaining {
+            break;
+        }
+        remaining -= bytes;
+    }
+    kept
+}
 
 /// The renderings of an SVG image's document, oldest first.
 #[derive(Default)]
@@ -83,10 +87,14 @@ impl VectorImageCache {
 
     fn keep(&mut self, key: VectorImageKey, vector_image: Arc<VectorImageRecords>) {
         self.renderings.retain(|(rendered_key, _)| *rendered_key != key);
-        if self.renderings.len() >= KEPT_RENDERINGS {
-            self.renderings.remove(0);
-        }
         self.renderings.push((key, vector_image));
+        let kept = renderings_to_keep(
+            self.renderings
+                .iter()
+                .rev()
+                .map(|(_, rendering)| rendering.records.len()),
+        );
+        self.renderings.drain(..self.renderings.len() - kept);
     }
 
     pub(crate) fn clear(&mut self) {
@@ -126,7 +134,7 @@ pub unsafe extern "C" fn render_state_keep_last_recording_as_vector_image(
     let vector_image = crate::painting::ffi::read_arena(host, read, viewport_size, |arena, viewport_size| {
         let recording = arena.paint_state().last_recording.clone()?;
         Some(VectorImageRecords::recorded(
-            &recording.display_list,
+            &recording.display_list(),
             &recording.resources,
             viewport_size,
         ))
@@ -159,8 +167,36 @@ pub unsafe extern "C" fn render_state_keep_image_frame_as_vector_image(
     );
 }
 
+/// Sets whether force dark inverts, as a whole, the rendering the SVG image document of `host` keeps for `key`.
+#[unsafe(no_mangle)]
+pub extern "C" fn render_state_set_vector_image_force_dark(
+    host: &DocumentHost,
+    key: &FfiVectorImageKey,
+    force_dark: bool,
+) {
+    if let Some(vector_image) = host.vector_image(&VectorImageKey::of(key)) {
+        vector_image
+            .force_dark
+            .store(force_dark, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
 /// Has the SVG image document of `host` forget its renderings: what it shows changed.
 #[unsafe(no_mangle)]
 pub extern "C" fn render_state_forget_vector_images(host: &DocumentHost) {
     host.vector_images().clear();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn svg_cache_keeps_newest_renderings_up_to_either_limit() {
+        let budget = RENDERING_BYTE_BUDGET;
+        assert_eq!(renderings_to_keep(std::iter::repeat(1)), KEPT_RENDERINGS);
+        assert_eq!(renderings_to_keep([budget / 2, budget / 2, 1].into_iter()), 2);
+        assert_eq!(renderings_to_keep([1, budget, 1].into_iter()), 2);
+        assert_eq!(renderings_to_keep([budget + 1, 1].into_iter()), 1);
+    }
 }

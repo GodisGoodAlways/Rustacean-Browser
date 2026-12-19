@@ -4,20 +4,19 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <LibWeb/DOM/Element.h>
 #include <LibWeb/HTML/CustomElements/CustomElementDefinition.h>
 
 namespace Web::HTML {
 
-void CustomElementDefinition::visit_edges(Visitor& visitor)
+extern "C" {
+// Defined in Bindings/Rust/src/html/custom_element_registry.rs.
+bool web_rust_custom_element_definition_observes_attribute(CustomElementDefinition const*, FlatPtr attribute_name);
+}
+
+bool CustomElementDefinition::observes_attribute(Utf16FlyString const& attribute_name) const
 {
-    Base::visit_edges(visitor);
-    visitor.visit(m_constructor);
-    visitor.visit(m_lifecycle_callbacks);
-    for (auto& entry : m_construction_stack) {
-        entry.visit(
-            [&](GC::Ref<DOM::Element>& element) { visitor.visit(element); },
-            [&](AlreadyConstructedCustomElementMarker&) { });
-    }
+    return web_rust_custom_element_definition_observes_attribute(this, attribute_name.raw_identity());
 }
 
 }

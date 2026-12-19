@@ -7,6 +7,7 @@
 #pragma once
 
 #include <AK/Format.h>
+#include <AK/NumericLimits.h>
 #include <AK/StringView.h>
 #include <LibIPC/Forward.h>
 #include <LibMediaCodecs/Export.h>
@@ -22,7 +23,7 @@ enum class ColorPrimaries : u8 {
     // Reserved
     BT709 = 1,
     Unspecified = 2, // Used by codecs to indicate that an alternative value may be used.
-    // Reserved
+    Reserved = 3,
     BT470M = 4,
     BT470BG = 5,
     BT601 = 6,
@@ -39,7 +40,7 @@ enum class TransferCharacteristics : u8 {
     // Reserved
     BT709 = 1,
     Unspecified = 2, // Used by codecs to indicate that an alternative value may be used
-    // Reserved
+    Reserved = 3,
     BT470M = 4,
     BT470BG = 5,
     BT601 = 6, // BT.601 or Rec. 601
@@ -61,7 +62,7 @@ enum class MatrixCoefficients : u8 {
     Identity = 0,
     BT709 = 1,
     Unspecified = 2, // Used by codecs to indicate that an alternative value may be used.
-    // Reserved
+    Reserved = 3,
     FCC = 4,
     BT470BG = 5,
     BT601 = 6,
@@ -79,12 +80,14 @@ enum class VideoFullRangeFlag : u8 {
     Studio = 0,      // Y range 16..235, UV range 16..240
     Full = 1,        // 0..255
     Unspecified = 2, // Used by codecs to indicate that an alternative value may be used.
+    Unknown = 3,
 };
 
 static constexpr bool color_primaries_valid(ColorPrimaries color_primaries)
 {
     switch (color_primaries) {
     case ColorPrimaries::Unspecified:
+    case ColorPrimaries::Reserved:
         return false;
     case ColorPrimaries::BT709:
     case ColorPrimaries::BT470M:
@@ -106,6 +109,7 @@ static constexpr bool transfer_characteristics_valid(TransferCharacteristics tra
 {
     switch (transfer_characteristics) {
     case TransferCharacteristics::Unspecified:
+    case TransferCharacteristics::Reserved:
         return false;
     case TransferCharacteristics::BT709:
     case TransferCharacteristics::BT470M:
@@ -132,6 +136,7 @@ static constexpr bool matrix_coefficients_valid(MatrixCoefficients matrix_coeffi
 {
     switch (matrix_coefficients) {
     case MatrixCoefficients::Unspecified:
+    case MatrixCoefficients::Reserved:
         return false;
     case MatrixCoefficients::Identity:
     case MatrixCoefficients::BT709:
@@ -155,12 +160,53 @@ static constexpr bool video_full_range_flag_valid(VideoFullRangeFlag video_full_
 {
     switch (video_full_range_flag) {
     case VideoFullRangeFlag::Unspecified:
+    case VideoFullRangeFlag::Unknown:
         return false;
     case VideoFullRangeFlag::Studio:
     case VideoFullRangeFlag::Full:
         return true;
     }
     return false;
+}
+
+constexpr ColorPrimaries color_primaries_from_code_point(u64 code_point)
+{
+    if (code_point > NumericLimits<u8>::max())
+        return ColorPrimaries::Reserved;
+    auto color_primaries = static_cast<ColorPrimaries>(code_point);
+    if (color_primaries_valid(color_primaries) || color_primaries == ColorPrimaries::Unspecified)
+        return color_primaries;
+    return ColorPrimaries::Reserved;
+}
+
+constexpr TransferCharacteristics transfer_characteristics_from_code_point(u64 code_point)
+{
+    if (code_point > NumericLimits<u8>::max())
+        return TransferCharacteristics::Reserved;
+    auto transfer_characteristics = static_cast<TransferCharacteristics>(code_point);
+    if (transfer_characteristics_valid(transfer_characteristics) || transfer_characteristics == TransferCharacteristics::Unspecified)
+        return transfer_characteristics;
+    return TransferCharacteristics::Reserved;
+}
+
+constexpr MatrixCoefficients matrix_coefficients_from_code_point(u64 code_point)
+{
+    if (code_point > NumericLimits<u8>::max())
+        return MatrixCoefficients::Reserved;
+    auto matrix_coefficients = static_cast<MatrixCoefficients>(code_point);
+    if (matrix_coefficients_valid(matrix_coefficients) || matrix_coefficients == MatrixCoefficients::Unspecified)
+        return matrix_coefficients;
+    return MatrixCoefficients::Reserved;
+}
+
+constexpr VideoFullRangeFlag video_full_range_flag_from_code_point(u64 code_point)
+{
+    if (code_point > NumericLimits<u8>::max())
+        return VideoFullRangeFlag::Unknown;
+    auto video_full_range_flag = static_cast<VideoFullRangeFlag>(code_point);
+    if (video_full_range_flag_valid(video_full_range_flag) || video_full_range_flag == VideoFullRangeFlag::Unspecified)
+        return video_full_range_flag;
+    return VideoFullRangeFlag::Unknown;
 }
 
 // https://en.wikipedia.org/wiki/Coding-independent_code_points
@@ -186,14 +232,6 @@ public:
     constexpr void set_video_full_range_flag(VideoFullRangeFlag value) { m_video_full_range_flag = value; }
 
     constexpr bool operator==(CodingIndependentCodePoints const&) const = default;
-
-    constexpr bool is_valid_or_unspecified() const
-    {
-        return (color_primaries_valid(m_color_primaries) || m_color_primaries == ColorPrimaries::Unspecified)
-            && (transfer_characteristics_valid(m_transfer_characteristics) || m_transfer_characteristics == TransferCharacteristics::Unspecified)
-            && (matrix_coefficients_valid(m_matrix_coefficients) || m_matrix_coefficients == MatrixCoefficients::Unspecified)
-            && (video_full_range_flag_valid(m_video_full_range_flag) || m_video_full_range_flag == VideoFullRangeFlag::Unspecified);
-    }
 
     constexpr void adopt_specified_values(CodingIndependentCodePoints cicp)
     {
@@ -222,25 +260,27 @@ constexpr StringView color_primaries_to_string(ColorPrimaries color_primaries)
     case ColorPrimaries::Unspecified:
         return "Unspecified"sv;
     case ColorPrimaries::BT470M:
-        return "BT.470 System M"sv;
+        return "BT.470 M"sv;
     case ColorPrimaries::BT470BG:
-        return "BT.470 System B, G"sv;
+        return "BT.470 B/G"sv;
     case ColorPrimaries::BT601:
         return "BT.601"sv;
     case ColorPrimaries::SMPTE240:
-        return "SMPTE ST 240"sv;
+        return "SMPTE 240M"sv;
     case ColorPrimaries::GenericFilm:
-        return "Generic film"sv;
+        return "Film"sv;
     case ColorPrimaries::BT2020:
         return "BT.2020"sv;
     case ColorPrimaries::XYZ:
-        return "CIE 1931 XYZ"sv;
+        return "XYZ"sv;
     case ColorPrimaries::SMPTE431:
-        return "SMPTE RP 431"sv;
+        return "DCI-P3"sv;
     case ColorPrimaries::SMPTE432:
-        return "SMPTE EG 432"sv;
+        return "Display P3"sv;
     case ColorPrimaries::EBU3213:
-        return "EBU Tech 3213"sv;
+        return "EBU 3213"sv;
+    case ColorPrimaries::Reserved:
+        return "Reserved"sv;
     }
     return "Reserved"sv;
 }
@@ -253,21 +293,21 @@ constexpr StringView transfer_characteristics_to_string(TransferCharacteristics 
     case TransferCharacteristics::Unspecified:
         return "Unspecified"sv;
     case TransferCharacteristics::BT470M:
-        return "BT.470 System M"sv;
+        return "Gamma 2.2"sv;
     case TransferCharacteristics::BT470BG:
-        return "BT.470 System B, G"sv;
+        return "Gamma 2.8"sv;
     case TransferCharacteristics::BT601:
         return "BT.601"sv;
     case TransferCharacteristics::SMPTE240:
-        return "SMPTE ST 240"sv;
+        return "SMPTE 240M"sv;
     case TransferCharacteristics::Linear:
         return "Linear"sv;
     case TransferCharacteristics::Log100:
-        return "Logarithmic (100:1 range)"sv;
+        return "Log 100:1"sv;
     case TransferCharacteristics::Log100Sqrt10:
-        return "Logarithmic (100xSqrt(10):1 range)"sv;
+        return "Log 316:1"sv;
     case TransferCharacteristics::IEC61966:
-        return "IEC 61966"sv;
+        return "xvYCC"sv;
     case TransferCharacteristics::BT1361:
         return "BT.1361"sv;
     case TransferCharacteristics::SRGB:
@@ -277,11 +317,13 @@ constexpr StringView transfer_characteristics_to_string(TransferCharacteristics 
     case TransferCharacteristics::BT2020BitDepth12:
         return "BT.2020 (12-bit)"sv;
     case TransferCharacteristics::SMPTE2084:
-        return "SMPTE ST 2084 (PQ)"sv;
+        return "PQ"sv;
     case TransferCharacteristics::SMPTE428:
-        return "SMPTE ST 428"sv;
+        return "SMPTE 428"sv;
     case TransferCharacteristics::HLG:
-        return "ARIB STD-B67 (HLG, BT.2100)"sv;
+        return "HLG"sv;
+    case TransferCharacteristics::Reserved:
+        return "Reserved"sv;
     }
     return "Reserved"sv;
 }
@@ -296,27 +338,29 @@ constexpr StringView matrix_coefficients_to_string(MatrixCoefficients matrix_coe
     case MatrixCoefficients::Unspecified:
         return "Unspecified"sv;
     case MatrixCoefficients::FCC:
-        return "FCC (CFR 73.682)"sv;
+        return "FCC"sv;
     case MatrixCoefficients::BT470BG:
-        return "BT.470 System B, G"sv;
+        return "BT.470 B/G"sv;
     case MatrixCoefficients::BT601:
         return "BT.601"sv;
     case MatrixCoefficients::SMPTE240:
-        return "SMPTE ST 240"sv;
+        return "SMPTE 240M"sv;
     case MatrixCoefficients::YCgCo:
         return "YCgCo"sv;
     case MatrixCoefficients::BT2020NonConstantLuminance:
-        return "BT.2020, non-constant luminance"sv;
+        return "BT.2020 (NCL)"sv;
     case MatrixCoefficients::BT2020ConstantLuminance:
-        return "BT.2020, constant luminance"sv;
+        return "BT.2020 (CL)"sv;
     case MatrixCoefficients::SMPTE2085:
-        return "SMPTE ST 2085"sv;
+        return "SMPTE 2085"sv;
     case MatrixCoefficients::ChromaticityDerivedNonConstantLuminance:
-        return "Chromaticity-derived, non-constant luminance"sv;
+        return "Chromaticity-derived (NCL)"sv;
     case MatrixCoefficients::ChromaticityDerivedConstantLuminance:
-        return "Chromaticity-derived, constant luminance"sv;
+        return "Chromaticity-derived (CL)"sv;
     case MatrixCoefficients::ICtCp:
-        return "BT.2100 ICtCp"sv;
+        return "ICtCp"sv;
+    case MatrixCoefficients::Reserved:
+        return "Reserved"sv;
     }
     return "Reserved"sv;
 }
@@ -330,6 +374,8 @@ constexpr StringView video_full_range_flag_to_string(VideoFullRangeFlag video_fu
         return "Full"sv;
     case VideoFullRangeFlag::Unspecified:
         return "Unspecified"sv;
+    case VideoFullRangeFlag::Unknown:
+        return "Unknown"sv;
     }
     return "Unknown"sv;
 }

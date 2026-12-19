@@ -8,7 +8,6 @@ if (APPLE)
     set(ladybird_executable_install_dir bundle/Ladybird.app/Contents/MacOS)
     set(ladybird_helper_install_dir ${ladybird_executable_install_dir})
 elseif (WIN32)
-    # The browser looks for the helper processes next to itself on Windows.
     set(ladybird_executable_install_dir ${CMAKE_INSTALL_BINDIR})
     set(ladybird_helper_install_dir ${ladybird_executable_install_dir})
 else()
@@ -103,9 +102,6 @@ if (APPLE)
     endif()
   "
             COMPONENT ladybird_Runtime)
-
-    install(FILES "${LADYBIRD_SOURCE_DIR}/Meta/Entitlements.plist" DESTINATION entitlements
-        RENAME ladybird.release.entitlements COMPONENT ladybird_Runtime)
 endif()
 
 install(TARGETS ${all_required_lagom_libraries}
@@ -116,13 +112,15 @@ install(TARGETS ${all_required_lagom_libraries}
     COMPONENT ladybird_Runtime
     NAMELINK_COMPONENT ladybird_Development
     DESTINATION ${CMAKE_INSTALL_LIBDIR}
+  ARCHIVE
+    COMPONENT ladybird_Development
   FILE_SET server
     DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}
   FILE_SET ladybird
     DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}
 )
 
-if (vcpkg_runtime_dependencies OR LADYBIRD_INSTALLS_VCPKG_RUNTIME_LIBRARIES)
+if (vcpkg_runtime_dependencies)
     set(vcpkg_library_install_dir ${CMAKE_INSTALL_LIBDIR})
     set(qt_plugins "")
     if (APPLE)
@@ -141,22 +139,20 @@ if (vcpkg_runtime_dependencies OR LADYBIRD_INSTALLS_VCPKG_RUNTIME_LIBRARIES)
                 styles/QMacStylePlugin
             )
         endif()
-    elseif (WIN32 AND LADYBIRD_INSTALLS_VCPKG_RUNTIME_LIBRARIES)
-        # The Windows libraries are installed next to the executables, and Qt looks for its plugins in a directory per
-        # plugin type there.
+    elseif (WIN32)
         set(vcpkg_library_install_dir ${ladybird_executable_install_dir})
         set(qt_plugins_dir ${ladybird_executable_install_dir})
-
         set(qt_plugins
-            generic/QTuioTouchPlugin
             imageformats/QGifPlugin
             imageformats/QICOPlugin
             imageformats/QJpegPlugin
+            platforms/QOffscreenIntegrationPlugin
             platforms/QWindowsIntegrationPlugin
-            position/QGeoPositionInfoSourceFactoryPollPlugin
-            position/QGeoPositionInfoSourceFactoryWinRTPlugin
             styles/QModernWindowsStylePlugin
         )
+        if (TARGET Qt6::Positioning)
+            list(APPEND qt_plugins position/QGeoPositionInfoSourceFactoryWinRTPlugin)
+        endif()
     elseif (LINUX AND "qt" IN_LIST VCPKG_MANIFEST_FEATURES)
         # Keep the vcpkg plugin layout, whose relative runtime paths point to lib/.
         set(qt_plugins_dir Qt6/plugins)
@@ -202,15 +198,11 @@ if (vcpkg_runtime_dependencies OR LADYBIRD_INSTALLS_VCPKG_RUNTIME_LIBRARIES)
             cmake_path(GET plugin PARENT_PATH plugin_type)
             cmake_path(GET plugin FILENAME plugin_target)
             if (NOT TARGET Qt6::${plugin_target})
-                # Finding Qt's modules does not import the targets of its plugins.
-                find_package(Qt6${plugin_target} QUIET)
-            endif()
-            if (NOT TARGET Qt6::${plugin_target})
                 message(FATAL_ERROR "Ladybird needs the Qt plugin ${plugin_target}, which Qt was built without.")
             endif()
             set(plugin_install_dir "${qt_plugins_dir}/${plugin_type}")
             install(IMPORTED_RUNTIME_ARTIFACTS Qt6::${plugin_target}
-                ${vcpkg_runtime_dependencies}
+                RUNTIME_DEPENDENCY_SET ladybird_vcpkg_libraries
                 LIBRARY DESTINATION ${plugin_install_dir} COMPONENT ladybird_Runtime
             )
             if (LINUX AND NOT vcpkg_library_install_dir STREQUAL "lib")
@@ -243,36 +235,78 @@ if (vcpkg_runtime_dependencies OR LADYBIRD_INSTALLS_VCPKG_RUNTIME_LIBRARIES)
         )
     endif()
 
-    if (LADYBIRD_INSTALLS_VCPKG_LIBRARIES)
-        ladybird_install_vcpkg_libraries(ladybird_vcpkg_libraries
-            DESTINATION ${vcpkg_library_install_dir} COMPONENT ladybird_Runtime)
-    else()
-        ladybird_install_vcpkg_runtime_libraries(${vcpkg_library_install_dir} ladybird_Runtime)
-    endif()
+    ladybird_install_vcpkg_libraries(ladybird_vcpkg_libraries
+        DESTINATION ${vcpkg_library_install_dir} COMPONENT ladybird_Runtime)
 endif()
 
-if (LADYBIRD_GENERATE_SYMBOL_FILES)
+if (MSVC)
+    set(CMAKE_INSTALL_SYSTEM_RUNTIME_DESTINATION ${ladybird_executable_install_dir})
+    set(CMAKE_INSTALL_SYSTEM_RUNTIME_COMPONENT ladybird_Runtime)
+    include(InstallRequiredSystemLibraries)
+endif()
+
+if (LADYBIRD_GENERATE_SYMBOL_FILES AND WIN32)
+    set(symbol_files_runtime_dir "${CMAKE_BINARY_DIR}/symbol-files-runtime")
+    set(pdb_directory_arguments "--pdb-directory \"${CMAKE_RUNTIME_OUTPUT_DIRECTORY}\"")
+    if (NOT "${VCPKG_INSTALLED_DIR}" STREQUAL "")
+        string(APPEND pdb_directory_arguments " --pdb-directory \"${VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}\"")
+    endif()
+
+    install(CODE "
+    file(REMOVE_RECURSE \"${symbol_files_runtime_dir}\")
+    execute_process(
+      COMMAND \"${CMAKE_COMMAND}\" -E env --unset=DESTDIR
+        \"${CMAKE_COMMAND}\" --install \"${CMAKE_BINARY_DIR}\" --config \"\${CMAKE_INSTALL_CONFIG_NAME}\"
+        --component ladybird_Runtime --prefix \"${symbol_files_runtime_dir}\"
+      OUTPUT_QUIET
+      COMMAND_ERROR_IS_FATAL ANY)
+    execute_process(
+      COMMAND \"${Python3_EXECUTABLE}\" \"${LADYBIRD_SOURCE_DIR}/Meta/write-windows-symbol-files.py\"
+        --output \"\${CMAKE_INSTALL_PREFIX}/symbols\" ${pdb_directory_arguments} \"${symbol_files_runtime_dir}\"
+      COMMAND_ERROR_IS_FATAL ANY)
+    file(REMOVE_RECURSE \"${symbol_files_runtime_dir}\")
+  "
+        COMPONENT ladybird_Symbols
+        EXCLUDE_FROM_ALL
+    )
+elseif (LADYBIRD_GENERATE_SYMBOL_FILES)
     set(symbol_files_dir "${CMAKE_BINARY_DIR}/symbols")
     set(symbol_files)
+    macro(ladybird_add_symbol_file name binary dependency)
+        if (APPLE)
+            set(symbol_file "${symbol_files_dir}/${name}.dSYM")
+            set(output "${symbol_file}/Contents/Info.plist")
+            set(command dsymutil "${binary}" -o "${symbol_file}")
+        else()
+            set(output "${CMAKE_BINARY_DIR}/symbol_file_stamps/${name}")
+            set(command "${CMAKE_COMMAND}" "-DREADELF=${CMAKE_READELF}" "-DOBJCOPY=${CMAKE_OBJCOPY}"
+                "-DBINARY=${binary}" "-DSYMBOL_FILES_DIR=${symbol_files_dir}" "-DSTAMP=${output}"
+                -P "${LADYBIRD_SOURCE_DIR}/Meta/CMake/write_symbol_file.cmake")
+        endif()
+        add_custom_command(OUTPUT "${output}" COMMAND ${command} DEPENDS ${dependency}
+            COMMENT "Writing the symbols of ${name}" VERBATIM)
+        list(APPEND symbol_files "${output}")
+    endmacro()
+
     foreach (target IN LISTS ladybird_applications)
         get_target_property(name ${target} OUTPUT_NAME)
         if (NOT name)
             set(name ${target})
         endif()
-        if (APPLE)
-            set(symbol_file "${symbol_files_dir}/${name}.dSYM")
-            set(output "${symbol_file}/Contents/Info.plist")
-            set(command dsymutil "$<TARGET_FILE:${target}>" -o "${symbol_file}")
-        else()
-            set(output "${CMAKE_BINARY_DIR}/symbol_file_stamps/${name}")
-            set(command "${CMAKE_COMMAND}" "-DREADELF=${CMAKE_READELF}" "-DOBJCOPY=${CMAKE_OBJCOPY}"
-                "-DBINARY=$<TARGET_FILE:${target}>" "-DSYMBOL_FILES_DIR=${symbol_files_dir}" "-DSTAMP=${output}"
-                -P "${LADYBIRD_SOURCE_DIR}/Meta/CMake/write_symbol_file.cmake")
-        endif()
-        add_custom_command(OUTPUT "${output}" COMMAND ${command} DEPENDS ${target}
-            COMMENT "Writing the symbols of ${name}" VERBATIM)
-        list(APPEND symbol_files "${output}")
+        ladybird_add_symbol_file(${name} "$<TARGET_FILE:${target}>" ${target})
     endforeach()
+
+    # Installing strips the shared libraries from vcpkg too, so their symbols are kept like those of our own binaries.
+    if (LINUX AND LADYBIRD_INSTALLS_VCPKG_LIBRARIES)
+        ladybird_vcpkg_library_directory(vcpkg_library_dir)
+        file(GLOB vcpkg_shared_libraries LIST_DIRECTORIES false "${vcpkg_library_dir}/*.so" "${vcpkg_library_dir}/*.so.*")
+        foreach (library IN LISTS vcpkg_shared_libraries)
+            if (NOT IS_SYMLINK "${library}")
+                get_filename_component(name "${library}" NAME)
+                ladybird_add_symbol_file(${name} "${library}" "${library}")
+            endif()
+        endforeach()
+    endif()
     add_custom_target(ladybird_symbol_files ALL DEPENDS ${symbol_files})
 
     install(DIRECTORY "${symbol_files_dir}/"

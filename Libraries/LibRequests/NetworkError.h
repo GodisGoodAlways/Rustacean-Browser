@@ -24,11 +24,13 @@ enum class NetworkError {
     SSLCertificateNotYetValid,
     SSLCertificateNameMismatch,
     SSLCertificateInvalid,
+    SSLRootCertificatesUnavailable,
     MalformedUrl,
     IncompleteContent,
     InvalidContentEncoding,
     RequestServerDied,
     CacheReadFailed,
+    CanceledByEmbedder,
     Unknown,
 };
 
@@ -61,6 +63,8 @@ constexpr StringView network_error_to_string(NetworkError network_error)
         return "The server's certificate was issued for another site"sv;
     case NetworkError::SSLCertificateInvalid:
         return "The server's certificate is invalid"sv;
+    case NetworkError::SSLRootCertificatesUnavailable:
+        return "Unable to load the trusted root certificates"sv;
     case NetworkError::MalformedUrl:
         return "The URL is not formatted properly"sv;
     case NetworkError::IncompleteContent:
@@ -71,6 +75,8 @@ constexpr StringView network_error_to_string(NetworkError network_error)
         return "RequestServer is currently unavailable"sv;
     case NetworkError::CacheReadFailed:
         return "RequestServer encountered an error reading a cached HTTP response"sv;
+    // NB: A canceled request looks to the page like any other failed one.
+    case NetworkError::CanceledByEmbedder:
     case NetworkError::Unknown:
         return "An unexpected network error occurred"sv;
     }

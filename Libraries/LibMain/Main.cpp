@@ -4,6 +4,8 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <AK/AssertionFailure.h>
+#include <AK/ByteString.h>
 #include <AK/Format.h>
 #include <AK/StringView.h>
 #include <AK/Vector.h>
@@ -26,7 +28,9 @@ int return_code_for_errors()
 
 }
 
-int main(int argc, char** argv)
+// NB: A process that is made as a copy of another gets a new value to guard its stack with, while this is running.
+//     See Core::Zygote::serve_if_started_as_zygote().
+NO_STACK_PROTECTOR int main(int argc, char** argv)
 {
     tzset();
 
@@ -57,6 +61,8 @@ int main(int argc, char** argv)
 
     if (result.is_error()) {
         auto error = result.release_error();
+        // Errors hold only literal text and codes, never anything the user typed or named.
+        AK::report_main_returned_error(ByteString::formatted("{}", error).characters());
         warnln("\033[31;1mRuntime error\033[0m: {}", error);
         return Main::return_code_for_errors();
     }

@@ -10,29 +10,20 @@
 
 use core::cell::Cell;
 use core::ffi::c_void;
-use core::ptr::NonNull;
 
 use ak::Utf16String;
 use libjs_rust::api::{GcRefCell, Trace, Vm};
 
+use crate::bindings::WebIdlResult;
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
 use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate, cell_into_abi};
 use crate::bindings::lent_string::LentUtf16String;
-use crate::bindings::{CallContext, WebIdlResult};
-use crate::html::media_track::MediaTrackBase;
+use crate::bindings::world::BrandedCallContext;
+use crate::html::media_track::{MediaTrackBase, TrackInPlaybackManager};
 use crate::html::video_track_list::VideoTrackList;
 
 unsafe extern "C" {
-    fn web_html_media_element_video_track_selected_changed(
-        element: *mut c_void,
-        track: *mut c_void,
-        selected: bool,
-        previously_selected_track: *mut c_void,
-    );
-    fn web_html_media_element_video_track_unselected_by_other_track(
-        element: *mut c_void,
-        previously_selected_track: *mut c_void,
-    );
+    fn web_html_media_element_video_track_selected_changed(element: *mut c_void, track: *mut c_void, selected: bool);
 }
 
 // https://html.spec.whatwg.org/multipage/media.html#videotrack
@@ -79,7 +70,7 @@ impl VideoTrack {
     }
 
     // https://html.spec.whatwg.org/multipage/media.html#dom-videotrack-selected
-    pub(crate) fn set_selected_value(&self, selected: bool) {
+    pub(crate) fn set_selected_value(&self, vm: &Vm, selected: bool) {
         // On setting, it must select the track if the new value is true, and unselect it otherwise.
         if self.selected.get() == selected {
             return;
@@ -121,19 +112,34 @@ impl VideoTrack {
             return;
         }
 
-        // SAFETY: The media element and the tracks are live.
+        // SAFETY: The media element and the track are live.
         unsafe {
             web_html_media_element_video_track_selected_changed(
                 self.base.media_element_ptr(),
                 cell_into_abi(self.this()),
                 selected,
-                previously_selected_track.map_or(core::ptr::null_mut(), cell_into_abi),
+            );
+        }
+
+        // https://w3c.github.io/media-source/#active-source-buffer-changes
+        if let Some(source_buffer) = self.base.source_buffer_in_attached_media_source() {
+            let previously_selected_track_source_buffer = previously_selected_track.map(|track| {
+                track
+                    .base
+                    .source_buffer_in_attached_media_source()
+                    .expect("the previously selected track is from a SourceBuffer of the same MediaSource")
+            });
+            let newly_selected_track_source_buffer = selected.then_some(source_buffer);
+            source_buffer.media_source().selected_video_track_changed(
+                vm,
+                previously_selected_track_source_buffer,
+                newly_selected_track_source_buffer,
             );
         }
     }
 
     /// Unselects the other tracks of the media element's list of video tracks, where this track is selected.
-    fn unselect_the_other_tracks_in_the_media_element(&self, media_element_tracks: &Ref<VideoTrackList>) {
+    fn unselect_the_other_tracks_in_the_media_element(&self, vm: &Vm, media_element_tracks: &Ref<VideoTrackList>) {
         assert!(self.selected.get());
 
         let mut previously_selected_track = None;
@@ -159,59 +165,59 @@ impl VideoTrack {
 
         // The other track's SourceBuffer may have been active only because of that track. Making this track's own
         // SourceBuffer active is left to the algorithm that selected it.
-        // SAFETY: The media element and the track are live.
-        unsafe {
-            web_html_media_element_video_track_unselected_by_other_track(
-                self.base.media_element_ptr(),
-                cell_into_abi(previously_selected_track),
-            );
+        if let Some(previously_selected_track_source_buffer) =
+            previously_selected_track.base.source_buffer_in_attached_media_source()
+        {
+            previously_selected_track_source_buffer
+                .media_source()
+                .selected_video_track_changed(vm, Some(previously_selected_track_source_buffer), None);
         }
     }
 
     // https://html.spec.whatwg.org/multipage/media.html#dom-videotrack-id
-    pub(crate) fn id(&self, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn id(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
         Ok(self.base.id())
     }
 
     // https://html.spec.whatwg.org/multipage/media.html#dom-videotrack-kind
-    pub(crate) fn kind(&self, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn kind(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
         Ok(self.base.kind())
     }
 
     // https://html.spec.whatwg.org/multipage/media.html#dom-videotrack-label
-    pub(crate) fn label(&self, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn label(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
         Ok(self.base.label())
     }
 
     // https://html.spec.whatwg.org/multipage/media.html#dom-videotrack-language
-    pub(crate) fn language(&self, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn language(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
         Ok(self.base.language())
     }
 
     // https://html.spec.whatwg.org/multipage/media.html#dom-videotrack-selected
-    pub(crate) fn selected(&self, _: &mut CallContext) -> WebIdlResult<bool> {
+    pub(crate) fn selected(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
         Ok(self.selected.get())
     }
 
     // https://html.spec.whatwg.org/multipage/media.html#dom-videotrack-selected
-    pub(crate) fn set_selected(&self, _: &mut CallContext, value: bool) -> WebIdlResult<()> {
-        self.set_selected_value(value);
+    pub(crate) fn set_selected(&self, cx: &BrandedCallContext<'_>, value: bool) -> WebIdlResult<()> {
+        self.set_selected_value(cx.vm(), value);
         Ok(())
     }
 }
 
-/// A new VideoTrack of the media element, which owns the Media::Track, with the id, the Media::Track::Kind, the label
-/// and the language.
+/// A new VideoTrack of the media element, which stands for the track of the playback manager, with the id, the
+/// Media::Track::Kind, the label and the language.
 #[unsafe(no_mangle)]
 pub extern "C" fn web_rust_video_track_create(
-    vm: &Vm,
     media_element: &LentCppCell<cpp_class::Cell>,
-    track_in_playback_manager: NonNull<c_void>,
+    track_in_playback_manager: TrackInPlaybackManager,
     id: LentUtf16String<'_>,
     kind: u8,
     label: LentUtf16String<'_>,
     language: LentUtf16String<'_>,
 ) -> *mut c_void {
+    let vm = media_element.vm();
     let base = MediaTrackBase::new(
         CppCell::from_lent(media_element),
         track_in_playback_manager,
@@ -237,7 +243,8 @@ pub extern "C" fn web_rust_video_track_selected(track: &InterfaceCell) -> bool {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn web_rust_video_track_set_selected(track: &InterfaceCell, selected: bool) {
-    track.implementation::<VideoTrack>().set_selected_value(selected);
+    let vm = track.vm();
+    track.implementation::<VideoTrack>().set_selected_value(vm, selected);
 }
 
 /// Unselects the other tracks in the media element's list of video tracks, the list, where the track is selected.
@@ -246,7 +253,8 @@ pub extern "C" fn web_rust_video_track_unselect_the_other_tracks_in_the_media_el
     track: &InterfaceCell,
     media_element_tracks: &InterfaceCell,
 ) {
+    let vm = track.vm();
     track
         .implementation::<VideoTrack>()
-        .unselect_the_other_tracks_in_the_media_element(&media_element_tracks.object::<VideoTrackList>());
+        .unselect_the_other_tracks_in_the_media_element(vm, &media_element_tracks.object::<VideoTrackList>());
 }

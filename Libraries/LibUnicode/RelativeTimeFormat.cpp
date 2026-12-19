@@ -16,48 +16,6 @@
 
 namespace Unicode {
 
-Optional<TimeUnit> time_unit_from_string(StringView time_unit)
-{
-    if (time_unit == "second"sv)
-        return TimeUnit::Second;
-    if (time_unit == "minute"sv)
-        return TimeUnit::Minute;
-    if (time_unit == "hour"sv)
-        return TimeUnit::Hour;
-    if (time_unit == "day"sv)
-        return TimeUnit::Day;
-    if (time_unit == "week"sv)
-        return TimeUnit::Week;
-    if (time_unit == "month"sv)
-        return TimeUnit::Month;
-    if (time_unit == "quarter"sv)
-        return TimeUnit::Quarter;
-    if (time_unit == "year"sv)
-        return TimeUnit::Year;
-    return {};
-}
-
-Optional<TimeUnit> time_unit_from_string(Utf16View time_unit)
-{
-    if (time_unit == "second"sv)
-        return TimeUnit::Second;
-    if (time_unit == "minute"sv)
-        return TimeUnit::Minute;
-    if (time_unit == "hour"sv)
-        return TimeUnit::Hour;
-    if (time_unit == "day"sv)
-        return TimeUnit::Day;
-    if (time_unit == "week"sv)
-        return TimeUnit::Week;
-    if (time_unit == "month"sv)
-        return TimeUnit::Month;
-    if (time_unit == "quarter"sv)
-        return TimeUnit::Quarter;
-    if (time_unit == "year"sv)
-        return TimeUnit::Year;
-    return {};
-}
-
 Utf16String time_unit_to_string(TimeUnit time_unit)
 {
     switch (time_unit) {
@@ -104,35 +62,6 @@ static constexpr URelativeDateTimeUnit icu_time_unit(TimeUnit unit)
     VERIFY_NOT_REACHED();
 }
 
-NumericDisplay numeric_display_from_string(StringView numeric_display)
-{
-    if (numeric_display == "always"sv)
-        return NumericDisplay::Always;
-    if (numeric_display == "auto"sv)
-        return NumericDisplay::Auto;
-    VERIFY_NOT_REACHED();
-}
-
-NumericDisplay numeric_display_from_string(Utf16View numeric_display)
-{
-    if (numeric_display == "always"sv)
-        return NumericDisplay::Always;
-    if (numeric_display == "auto"sv)
-        return NumericDisplay::Auto;
-    VERIFY_NOT_REACHED();
-}
-
-Utf16String numeric_display_to_string(NumericDisplay numeric_display)
-{
-    switch (numeric_display) {
-    case NumericDisplay::Always:
-        return "always"_utf16;
-    case NumericDisplay::Auto:
-        return "auto"_utf16;
-    }
-    VERIFY_NOT_REACHED();
-}
-
 static constexpr UDateRelativeDateTimeFormatterStyle icu_relative_date_time_style(Style unit_display)
 {
     switch (unit_display) {
@@ -163,6 +92,10 @@ static Utf16String icu_relative_time_format_field_to_string(i32 field)
     VERIFY_NOT_REACHED();
 }
 
+// What ICU allocates for a relative time format that has formatted a few times. TestICUMemory checks this against ICU's
+// allocations.
+static constexpr size_t relative_time_format_icu_memory_size = 10 * KiB;
+
 class RelativeTimeFormatImpl : public RelativeTimeFormat {
 public:
     explicit RelativeTimeFormatImpl(NonnullOwnPtr<icu::RelativeDateTimeFormatter> formatter)
@@ -171,6 +104,8 @@ public:
     }
 
     virtual ~RelativeTimeFormatImpl() override = default;
+
+    virtual size_t memory_size() const override { return relative_time_format_icu_memory_size; }
 
     virtual Utf16String format(double time, TimeUnit unit, NumericDisplay numeric_display) const override
     {

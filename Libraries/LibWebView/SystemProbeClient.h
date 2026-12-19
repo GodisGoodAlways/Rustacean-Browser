@@ -13,6 +13,7 @@
 #include <AK/RefPtr.h>
 #include <AK/Time.h>
 #include <LibCore/Forward.h>
+#include <LibCore/Process.h>
 #include <LibGfx/GpuDeviceIdentity.h>
 #include <LibPlatformFeatures/SystemFacts.h>
 #include <LibWebView/Export.h>
@@ -28,7 +29,9 @@ class WEBVIEW_API SystemProbeClient {
 public:
     AK_ALLOC_WITH_KMALLOC;
 
-    static constexpr AK::Duration timeout = AK::Duration::from_seconds(4);
+    // Startup waits for the probe only this long. The probe keeps running until it reports or times out.
+    static constexpr AK::Duration startup_deadline = AK::Duration::from_seconds(4);
+    static constexpr AK::Duration timeout = AK::Duration::from_seconds(60);
     static constexpr size_t maximum_report_size = 64 * KiB;
 
     // Destroying the client before the probe reports stops the probe without calling on_finish.
@@ -38,17 +41,25 @@ public:
 
     bool has_finished() const { return m_facts.has_value(); }
 
+    enum class ReadResult {
+        Pending,
+        Finished,
+    };
+    ReadResult read_available_output();
+
 private:
+    friend struct SystemProbeTestAccess;
+
     SystemProbeClient() = default;
 
-    void read_available_output();
+    void start_reading();
     void finish_with_report();
     void finish(PlatformFeatures::SystemFacts);
     void terminate_probe();
     void stop_reading();
     void fail(StringView reason);
 
-    pid_t m_pid { -1 };
+    Optional<Core::Process> m_process;
     OwnPtr<Core::File> m_output;
     RefPtr<Core::Notifier> m_notifier;
     RefPtr<Core::Timer> m_timeout_timer;

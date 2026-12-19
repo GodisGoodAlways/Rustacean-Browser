@@ -1,11 +1,14 @@
 include(cmake/ResourceFiles.cmake)
 
 if (APPLE)
-    if (CMAKE_BUILD_TYPE MATCHES "Debug|RelWithDebInfo")
-        set(LADYBIRD_ENTITLEMENTS_FILE "${LADYBIRD_SOURCE_DIR}/Meta/DebugEntitlements.plist")
-    else()
-        set(LADYBIRD_ENTITLEMENTS_FILE "${LADYBIRD_SOURCE_DIR}/Meta/Entitlements.plist")
-    endif()
+    ladybird_generate_entitlements(ladybird LADYBIRD_ENTITLEMENTS_FILE
+        ENTITLEMENTS
+            com.apple.security.device.camera
+            com.apple.security.device.audio-input
+            com.apple.security.device.bluetooth
+            com.apple.security.personal-information.location
+        RELEASE_ENTITLEMENTS
+            com.apple.developer.web-browser.public-key-credential)
 
     # Icon Composer icons need the asset catalog compiler from Xcode 26 or later.
     execute_process(COMMAND xcrun actool --version OUTPUT_VARIABLE actool_version ERROR_QUIET)
@@ -152,6 +155,36 @@ function(create_ladybird_bundle target_name)
         add_custom_command(TARGET ${target_name} POST_BUILD COMMAND ${codesign_command} VERBATIM)
     endif()
 
+    if (WIN32)
+        set(icon_generator "${LADYBIRD_SOURCE_DIR}/Meta/Generators/generate_windows_icon.py")
+        set(icon_images)
+        foreach (image IN ITEMS icon_16x16 icon_32x32 icon_32x32@2x icon_128x128 icon_256x256)
+            list(APPEND icon_images "${LADYBIRD_SOURCE_DIR}/UI/Icons/macos/app_icon.iconset/${image}.png")
+        endforeach()
+
+        set(LADYBIRD_WINDOWS_ICON "${CMAKE_CURRENT_BINARY_DIR}/${target_name}.ico")
+        add_custom_command(
+            OUTPUT "${LADYBIRD_WINDOWS_ICON}"
+            COMMAND "${Python3_EXECUTABLE}" "${icon_generator}" -o "${LADYBIRD_WINDOWS_ICON}" ${icon_images}
+            DEPENDS "${icon_generator}" ${icon_images}
+            COMMENT "Packing the icon of ${target_name}"
+            VERBATIM
+        )
+
+        string(REGEX MATCHALL "[0-9]+" file_version_parts "${LADYBIRD_BROWSER_VERSION}")
+        list(APPEND file_version_parts 0 0 0 0)
+        list(SUBLIST file_version_parts 0 4 file_version_parts)
+        list(JOIN file_version_parts "," LADYBIRD_WINDOWS_FILE_VERSION)
+
+        set(resource_script "${CMAKE_CURRENT_BINARY_DIR}/${target_name}.rc")
+        configure_file("${LADYBIRD_SOURCE_DIR}/UI/ladybird.rc.in" "${resource_script}" @ONLY)
+        set_source_files_properties("${resource_script}" PROPERTIES OBJECT_DEPENDS "${LADYBIRD_WINDOWS_ICON}")
+        target_sources(${target_name} PRIVATE "${resource_script}")
+
+        set(mutex_held_while_running "org.ladybird.Ladybird.Running")
+        target_compile_definitions(${target_name} PRIVATE LADYBIRD_MUTEX_HELD_WHILE_RUNNING="${mutex_held_while_running}")
+    endif()
+
     if (APPLE)
         set(resource_base_dir "${LADYBIRD_BUNDLE_DIR}/Contents/Resources")
     else()
@@ -174,14 +207,19 @@ else()
 endif()
 
 set(LADYBIRD_LIBS AK LibCore LibGfx LibIPC LibMain LibThreading LibWebView LibURL LibWakeLock LibGamepad hubipc)
-# NB: Where the Hub is a process of its own, the UI must not be able to reach into it.
-if (LINUX OR APPLE)
-    target_compile_definitions(${LADYBIRD_TARGET} LADYBIRD_HUB_IN_OWN_PROCESS)
-else()
-    list(APPEND LADYBIRD_LIBS hubservice)
-endif()
 target_link_libraries(${LADYBIRD_TARGET} ${LADYBIRD_LIBS})
 target_link_libraries(${LADYBIRD_TARGET} OpenSSL::Crypto OpenSSL::SSL)
+
+if (WIN32)
+    set(windows_application_name "Ladybird")
+    set(windows_application_description "A truly independent web browser")
+    set(windows_prog_id "LadybirdHTML")
+    target_compile_definitions(${LADYBIRD_TARGET}
+        LADYBIRD_WINDOWS_APPLICATION_NAME="${windows_application_name}"
+        LADYBIRD_WINDOWS_APPLICATION_DESCRIPTION="${windows_application_description}"
+        LADYBIRD_WINDOWS_PROG_ID="${windows_prog_id}"
+    )
+endif()
 
 target_include_directories(${LADYBIRD_TARGET} ${CMAKE_CURRENT_BINARY_DIR})
 target_include_directories(${LADYBIRD_TARGET} ${LADYBIRD_SOURCE_DIR})
@@ -201,8 +239,13 @@ function(set_helper_process_properties)
     endif()
 endfunction()
 
+set(run_environment "LADYBIRD_SOURCE_DIR=${LADYBIRD_SOURCE_DIR}")
+if (WIN32)
+    list(APPEND run_environment "LADYBIRD_ATTACH_CONSOLE=1")
+endif()
+
 add_custom_target(run
-    COMMAND "${CMAKE_COMMAND}" -E env "LADYBIRD_SOURCE_DIR=${LADYBIRD_SOURCE_DIR}" "$<TARGET_FILE:ladybird>" $ENV{LAGOM_ARGS}
+    COMMAND "${CMAKE_COMMAND}" -E env ${run_environment} "$<TARGET_FILE:ladybird>" $ENV{LAGOM_ARGS}
     USES_TERMINAL
     VERBATIM
 )

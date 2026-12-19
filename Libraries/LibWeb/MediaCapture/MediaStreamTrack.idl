@@ -3,21 +3,21 @@
 enum MediaStreamTrackState { "live", "ended" };
 enum MediaStreamTrackKind { "audio", "video" };
 
-[Exposed=Window]
+[Exposed=Window, ImplementedIn=Rust]
 interface MediaStreamTrack : EventTarget {
-    [ImplementedAs=track_kind] readonly attribute MediaStreamTrackKind kind;
+    readonly attribute MediaStreamTrackKind kind;
     readonly attribute DOMString id;
     readonly attribute DOMString label;
     attribute boolean enabled;
     readonly attribute boolean muted;
     attribute EventHandler onmute;
     attribute EventHandler onunmute;
-    [ImplementedAs=track_ready_state] readonly attribute MediaStreamTrackState readyState;
+    readonly attribute MediaStreamTrackState readyState;
     attribute EventHandler onended;
     MediaStreamTrack clone();
     undefined stop();
-    [ImplementedAs=get_capabilities] MediaTrackCapabilities getCapabilities();
+    MediaTrackCapabilities getCapabilities();
     MediaTrackConstraints getConstraints();
     MediaTrackSettings getSettings();
-    Promise<undefined> applyConstraints(optional MediaTrackConstraints constraints = {});
+    [CreatesPromise] Promise<undefined> applyConstraints(optional MediaTrackConstraints constraints = {});
 };

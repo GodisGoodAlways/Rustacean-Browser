@@ -14,8 +14,8 @@ use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::object::Object;
 use crate::layout::value::Value;
-use crate::runtime::abstract_operations::call;
-use crate::runtime::completion::{Must, ThrowCompletionOr};
+use crate::runtime::common_property_names::NAMES;
+use crate::runtime::completion::ThrowCompletionOr;
 use crate::runtime::function_object::FunctionObject;
 use crate::runtime::intl::date_time_format::{
     DateTimeFormat, FormattableDateTime, format_date_time, to_date_time_formattable,
@@ -27,6 +27,7 @@ use crate::runtime::object::ObjectMethods;
 use crate::runtime::primitive_string::PrimitiveString;
 use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
 use crate::runtime::realm::Realm;
+use crate::runtime::temporal::now::system_utc_epoch_milliseconds;
 
 #[repr(C)]
 #[derive(Trace)]
@@ -75,13 +76,13 @@ impl DateTimeFormatFunction {
         (NATIVE_FUNCTION_METHODS.initialize)(object, vm, realm);
         object.define_direct_property(
             vm,
-            &vm.names.length,
+            &NAMES.length,
             Value::from_i32(1),
             PropertyAttributes::new(Attribute::CONFIGURABLE),
         );
         object.define_direct_property(
             vm,
-            &vm.names.name,
+            &NAMES.name,
             Value::from_string(vm.empty_string()),
             PropertyAttributes::new(Attribute::CONFIGURABLE),
         );
@@ -89,7 +90,6 @@ impl DateTimeFormatFunction {
 
     fn call(function: &NativeFunction, vm: &Vm) -> ThrowCompletionOr<Value> {
         let function: &DateTimeFormatFunction = cast_ref(function);
-        let realm = vm.current_realm().expect("a built-in function runs in a realm");
 
         let date_value = vm.argument(0);
 
@@ -100,16 +100,9 @@ impl DateTimeFormatFunction {
         // 3. If date is not provided or is undefined, then
         let date = if date_value.is_undefined() {
             // a. Let x be ! Call(%Date.now%, undefined).
-            FormattableDateTime::Number(
-                call(
-                    vm,
-                    Value::from_object(realm.intrinsics().date_constructor_now_function().upcast::<Object>()),
-                    Value::UNDEFINED,
-                    &[],
-                )
-                .must()
-                .as_f64(),
-            )
+            // NB: %Date.now% returns SystemUTCEpochMilliseconds(), which is taken directly, since a call can exceed
+            //     the stack limit.
+            FormattableDateTime::Number(system_utc_epoch_milliseconds())
         }
         // 4. Else,
         else {

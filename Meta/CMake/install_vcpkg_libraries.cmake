@@ -1,51 +1,60 @@
 include_guard()
 
-# CMake collects runtime dependencies only on Linux and macOS. Windows needs objdump or dumpbin to read the imports of
-# its binaries with, and it keeps the shared libraries of every vcpkg port in one directory, so the Windows install
-# copies that directory instead, below.
+# CMake collects runtime dependencies only on Windows, Linux and macOS.
 set(LADYBIRD_INSTALLS_VCPKG_LIBRARIES OFF)
-if (CMAKE_SYSTEM_NAME MATCHES "^(Linux|Darwin)$" AND NOT "${VCPKG_INSTALLED_DIR}" STREQUAL "")
+if (CMAKE_SYSTEM_NAME MATCHES "^(Linux|Darwin|Windows)$" AND NOT "${VCPKG_INSTALLED_DIR}" STREQUAL "")
     set(LADYBIRD_INSTALLS_VCPKG_LIBRARIES ON)
 endif()
 
-# Windows loads the DLLs of its executables from the directory they are in, which is where vcpkg builds them.
-set(LADYBIRD_INSTALLS_VCPKG_RUNTIME_LIBRARIES OFF)
-if (WIN32 AND NOT "${VCPKG_INSTALLED_DIR}" STREQUAL "")
-    set(LADYBIRD_INSTALLS_VCPKG_RUNTIME_LIBRARIES ON)
-endif()
-
 function(ladybird_vcpkg_library_directory output_variable)
+    set(shared_library_subdirectory lib)
     if (WIN32)
-        set(vcpkg_library_dir "${VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}/bin")
-        if (CMAKE_BUILD_TYPE STREQUAL "Debug")
-            set(vcpkg_library_dir "${VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}/debug/bin")
-        endif()
-        set(${output_variable} "${vcpkg_library_dir}" PARENT_SCOPE)
-        return()
+        set(shared_library_subdirectory bin)
     endif()
-
-    set(vcpkg_library_dir "${VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}/lib")
+    set(vcpkg_library_dir "${VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}/${shared_library_subdirectory}")
     if (NOT CMAKE_BUILD_TYPE MATCHES "Release|RelWithDebInfo")
-        set(vcpkg_library_dir "${VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}/debug/lib")
+        set(vcpkg_library_dir "${VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}/debug/${shared_library_subdirectory}")
     endif()
     set(${output_variable} "${vcpkg_library_dir}" PARENT_SCOPE)
 endfunction()
 
-# Installs the shared libraries from vcpkg into one directory, which is where Windows finds them from the binaries next
-# to them. There is no way to tell the runtime libraries from the rest there, since vcpkg puts the DLL of every port in
-# the same place.
-function(ladybird_install_vcpkg_runtime_libraries destination component)
-    ladybird_vcpkg_library_directory(vcpkg_library_dir)
-    file(GLOB vcpkg_shared_libraries LIST_DIRECTORIES false "${vcpkg_library_dir}/*.dll")
-    install(FILES ${vcpkg_shared_libraries}
-        DESTINATION ${destination}
-        COMPONENT ${component}
+function(ladybird_install_vcpkg_dlls dependency_set)
+    cmake_parse_arguments(PARSE_ARGV 1 ARG "" "DESTINATION;COMPONENT" "")
+
+    ladybird_vcpkg_library_directory(vcpkg_dll_dir)
+    file(GLOB vcpkg_dll_names LIST_DIRECTORIES false RELATIVE "${vcpkg_dll_dir}" "${vcpkg_dll_dir}/*.dll")
+    list(TRANSFORM vcpkg_dll_names TOLOWER)
+    list(TRANSFORM vcpkg_dll_names REPLACE "([][+.*()^$?|\\\\])" "\\\\\\1")
+    list(JOIN vcpkg_dll_names "|" any_vcpkg_dll_name)
+
+    set(windows_api_sets "^(api|ext)-ms-")
+    set(visual_cpp_runtime "^(msvcp|vcruntime|concrt)[0-9]")
+    set(copies_next_to_the_built_binaries "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}")
+
+    install(CODE "
+    if (POLICY CMP0207)
+      cmake_policy(SET CMP0207 NEW)
+    endif()
+  "
+            COMPONENT ${ARG_COMPONENT})
+
+    install(RUNTIME_DEPENDENCY_SET ${dependency_set}
+        PRE_EXCLUDE_REGEXES "${windows_api_sets}" "${visual_cpp_runtime}"
+        POST_INCLUDE_REGEXES "[/\\\\](${any_vcpkg_dll_name})$"
+        POST_EXCLUDE_REGEXES ".*"
+        DIRECTORIES "${copies_next_to_the_built_binaries}"
+        RUNTIME DESTINATION ${ARG_DESTINATION} COMPONENT ${ARG_COMPONENT}
     )
 endfunction()
 
 # Installs the shared libraries from vcpkg that the binaries in the runtime dependency set link. Call it after every
 # install() that adds to the set.
 function(ladybird_install_vcpkg_libraries dependency_set)
+    if (WIN32)
+        ladybird_install_vcpkg_dlls(${dependency_set} ${ARGN})
+        return()
+    endif()
+
     cmake_parse_arguments(PARSE_ARGV 1 ARG "" "DESTINATION;COMPONENT" "")
 
     ladybird_vcpkg_library_directory(vcpkg_library_dir)
@@ -85,4 +94,26 @@ function(ladybird_install_vcpkg_libraries dependency_set)
     endforeach()
   "
             COMPONENT ${ARG_COMPONENT})
+
+    # A stripping install only strips the binaries of targets. The symbols of these libraries are in the symbol files.
+    if (LINUX)
+        set(library_install_dir "\$ENV{DESTDIR}\${CMAKE_INSTALL_PREFIX}/${ARG_DESTINATION}")
+        if (IS_ABSOLUTE "${ARG_DESTINATION}")
+            set(library_install_dir "\$ENV{DESTDIR}${ARG_DESTINATION}")
+        endif()
+        install(CODE "
+    if (CMAKE_INSTALL_DO_STRIP)
+      set(library_install_dir \"${library_install_dir}\")
+      file(GLOB libraries LIST_DIRECTORIES false \"${vcpkg_library_dir}/*.so\" \"${vcpkg_library_dir}/*.so.*\")
+      foreach (library IN LISTS libraries)
+        cmake_path(GET library FILENAME library_name)
+        set(installed_library \"\${library_install_dir}/\${library_name}\")
+        if (NOT IS_SYMLINK \"\${library}\" AND EXISTS \"\${installed_library}\" AND NOT IS_SYMLINK \"\${installed_library}\")
+          execute_process(COMMAND \"${CMAKE_STRIP}\" \"\${installed_library}\" COMMAND_ERROR_IS_FATAL ANY)
+        endif()
+      endforeach()
+    endif()
+  "
+                COMPONENT ${ARG_COMPONENT})
+    endif()
 endfunction()

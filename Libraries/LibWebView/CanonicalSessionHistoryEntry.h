@@ -31,16 +31,6 @@ struct CanonicalNestedHistory {
     Vector<NonnullRefPtr<CanonicalSessionHistoryEntry>> entries;
 };
 
-struct PopulatedDocument {
-    NonnullRefPtr<CanonicalDocument> document;
-    // The origin of a document the hosting process creates for inline content in place of the response.
-    Optional<URL::Origin> inline_content_origin {};
-    // The origin of the PDF viewer, if the hosting process may show the response in it.
-    Optional<URL::Origin> pdf_viewer_origin {};
-    // Whether the UI process accepted the hosting process's report of an origin of its own for the document.
-    bool reported_an_origin_of_its_own { false };
-};
-
 // https://html.spec.whatwg.org/multipage/browsing-the-web.html#document-state-2
 class WEBVIEW_API CanonicalDocumentState final : public RefCounted<CanonicalDocumentState> {
 public:
@@ -51,7 +41,6 @@ public:
     ~CanonicalDocumentState();
 
     Web::HTML::SessionHistoryDocumentStateDescriptor descriptor() const;
-    void save_the_state_of_the_populated_document();
 
     // NB: The identity the processes hosting the document state's documents give it.
     Web::HTML::CrossProcessId id;
@@ -62,12 +51,18 @@ public:
     // AD-HOC: The document populated for the document state becomes its document when its entry is activated. A reload
     //         populates the document state of the active session history entry, whose document stays the navigable's
     //         active document until then.
-    Optional<PopulatedDocument> populated_document;
+    RefPtr<CanonicalDocument> populated_document;
 
     Variant<Web::HTML::SerializedPolicyContainer, Web::HTML::DocumentStateClient> history_policy_container { Web::HTML::DocumentStateClient::Tag };
     Web::Fetch::Infrastructure::RequestReferrerType request_referrer { Web::Fetch::Infrastructure::RequestReferrer::Client };
     Web::ReferrerPolicy::ReferrerPolicy request_referrer_policy { Web::ReferrerPolicy::DEFAULT_REFERRER_POLICY };
     Optional<URL::Origin> initiator_origin;
+    // The origin that content scripts match for an opaque initiator origin, kept with the origin it stands for.
+    struct InitiatorContentScriptPrecursor {
+        URL::Origin initiator_origin;
+        String precursor;
+    };
+    Optional<InitiatorContentScriptPrecursor> initiator_content_script_precursor;
     Optional<URL::Origin> origin;
     Optional<URL::URL> about_base_url;
     Web::HTML::DocumentResource resource;
@@ -81,6 +76,10 @@ public:
 
     // Whether the UI process populated local file content for this document state.
     bool held_local_file_content { false };
+    // The UUID of the WebExtension whose page the UI process populated for this document state, if any. Traversing
+    // back to the entry may load every file of that extension again.
+    // FIXME: Keep this in the session history that is saved and restored, as held_local_file_content is.
+    Optional<String> held_extension_uuid;
 
 private:
     explicit CanonicalDocumentState(Web::HTML::CrossProcessId);
@@ -104,8 +103,6 @@ public:
     static ErrorOr<NonnullRefPtr<CanonicalSessionHistoryEntry>> create_from_descriptor(Web::HTML::SessionHistoryEntryDescriptor const&, DocumentStates&, UpdateDocumentState = UpdateDocumentState::No);
 
     ~CanonicalSessionHistoryEntry();
-
-    ErrorOr<void> update_from_descriptor(Web::HTML::SessionHistoryEntryDescriptor const&);
 
     Web::HTML::SessionHistoryEntryDescriptor descriptor() const;
     Web::HTML::SessionHistoryEntryIdentity identity() const { return { document_state->id, navigation_api_id }; }

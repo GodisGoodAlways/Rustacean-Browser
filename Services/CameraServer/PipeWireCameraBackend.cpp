@@ -242,7 +242,6 @@ public:
     PipeWireStream(pw_thread_loop* loop, NonnullRefPtr<CameraStreamListener> listener)
         : m_loop(loop)
         , m_listener(move(listener))
-        , m_started_at(MonotonicTime::now())
     {
     }
 
@@ -403,7 +402,7 @@ private:
                     .height = m_height,
                     .data = { static_cast<u8 const*>(data.data) + offset, size },
                     .bytes_per_row = bytes_per_row,
-                    .timestamp = MonotonicTime::now() - m_started_at,
+                    .captured_at = MonotonicTime::now(),
                 });
             }
         }
@@ -412,7 +411,6 @@ private:
 
     pw_thread_loop* m_loop { nullptr };
     NonnullRefPtr<CameraStreamListener> m_listener;
-    MonotonicTime m_started_at;
     pw_stream* m_stream { nullptr };
     spa_hook m_stream_listener {};
     PixelFormat m_format { PixelFormat::I420 };
@@ -426,17 +424,22 @@ public:
     {
         pw_init(nullptr, nullptr);
 
-        // A context loads modules and starts a thread, but sandboxing must precede the second thread and prevents
-        // loading. Use a temporary context to preload modules, retaining them for the context created after sandboxing.
+        // A context loads modules, but sandboxing prevents loading and must precede any second thread. Use a temporary
+        // context to preload modules, retaining them for the context created after sandboxing.
         auto* loop = pw_main_loop_new(nullptr);
         auto* context = loop ? pw_context_new(pw_main_loop_get_loop(loop), nullptr, 0) : nullptr;
         if (!context)
             warnln("CameraServer: Unable to load PipeWire's modules: {}", strerror(errno));
         // A stream of video is wrapped in a converter, which is a plugin that is first loaded when a stream connects.
+        // A plugin is handed a data loop, whose thread would start, unless it is to run in the main loop. Before
+        // PipeWire 1.2, which has no PW_KEY_NODE_LOOP_CLASS, the context already started that thread and destroying it
+        // stops it.
+        spa_dict_item const in_main_loop_items[] = { { "node.loop.class", "main" } };
+        spa_dict const in_main_loop { .flags = 0, .n_items = array_size(in_main_loop_items), .items = in_main_loop_items };
         Vector<spa_handle*> plugins;
         if (context) {
             for (auto const* factory : { SPA_NAME_VIDEO_CONVERT, SPA_NAME_VIDEO_CONVERT_DUMMY }) {
-                if (auto* plugin = pw_context_load_spa_handle(context, factory, nullptr))
+                if (auto* plugin = pw_context_load_spa_handle(context, factory, &in_main_loop))
                     plugins.append(plugin);
             }
         }
