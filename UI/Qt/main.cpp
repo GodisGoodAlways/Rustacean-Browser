@@ -92,7 +92,7 @@ static ErrorOr<int> run_hub_in_place_of_this_process(ByteString const& hub_path,
     hub_arguments.append(ByteString::formatted("--ui-pid={}", Core::System::getpid()));
 
     Core::ProcessSpawnOptions spawn_options {
-        .name = "ladybird-hub"sv,
+        .name = "rustacean-hub"sv,
         .executable = hub_path,
         .arguments = hub_arguments,
     };
