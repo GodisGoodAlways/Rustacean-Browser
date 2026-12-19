@@ -288,6 +288,8 @@ void RemoteView::did_present_backing_store(u64 page_id, i32 bitmap_id, Gfx::IntS
     //     wait until nothing here reads from it anymore.
     auto result = m_backing_stores.present(bitmap_id, size, device_pixel_ratio);
     release_backing_store(page_id, result.bitmap_id_to_release);
+    if (result.did_swap)
+        did_present_frame();
 }
 
 void RemoteView::did_accept_backing_store(i32 bitmap_id, Gfx::IntRect damage_rect)

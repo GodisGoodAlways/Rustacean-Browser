@@ -67,6 +67,7 @@ add_library(ladybird_impl STATIC
     ProcessManagerWindow.cpp
     RemoteDownloads.cpp
     RemoteView.cpp
+    RustBridge.cpp
     ReportReview.cpp
     ScreenshotSelectionOverlay.cpp
     ScreenshotViewer.cpp

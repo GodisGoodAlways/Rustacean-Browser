@@ -318,6 +318,8 @@ public:
 
 protected:
     virtual void did_accept_presented_backing_store(i32, Gfx::IntRect) { }
+    // A new frame was presented in the backing stores, and is the one on display now.
+    virtual void did_present_frame() { }
     virtual void release_backing_store(u64 page_id, i32 bitmap_id) { release_backing_store_to_page(page_id, bitmap_id); }
     // Some of the backing stores that the view held are gone, so whatever was made from them can go as well.
     virtual void let_go_of_backing_stores() { }

@@ -17,6 +17,7 @@
 #include <UI/Qt/BrowserWindow.h>
 #include <UI/Qt/ChromeStyle.h>
 #include <UI/Qt/HubConnection.h>
+#include <UI/Qt/RustBridge.h>
 #include <UI/Qt/SystemAppearance.h>
 #if defined(LADYBIRD_QT_HAVE_POSITIONING)
 #    include <UI/Qt/GeolocationProviderQt.h>
@@ -159,6 +160,11 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
     OwnPtr<Ladybird::Application> app = TRY(Ladybird::Application::create(arguments));
     if (auto exit_status = app->exit_status_if_done(); exit_status.has_value())
         return *exit_status;
+
+    // The Rust egui interface runs the browser through a bridge on standard input and output instead of
+    // opening a Qt window (see RustBridge.h).
+    if (Core::Environment::has("RUSTACEAN_BRIDGE"sv))
+        return Ladybird::run_rust_ui_bridge(*app);
 
     Ladybird::ChromeStyle::install_application_style();
 
