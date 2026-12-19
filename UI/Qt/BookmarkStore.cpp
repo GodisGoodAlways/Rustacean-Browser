@@ -149,40 +149,8 @@ static JsonObject serialize_bookmark_item(BookmarkItem const& item, BookmarkStor
 
 static Vector<BookmarkItem> create_default_bookmarks()
 {
-    auto now = UnixDateTime::now();
-
-    return {
-        {
-            .id = generate_random_uuid(),
-            .date_added = now,
-            .last_modified = now,
-            .data = BookmarkItem::Bookmark {
-                .url = URL::Parser::basic_parse("https://ladybird.org/"sv).release_value(),
-                .title = "Ladybird"_string,
-                .favicon_hash = {},
-            },
-        },
-        {
-            .id = generate_random_uuid(),
-            .date_added = now,
-            .last_modified = now,
-            .data = BookmarkItem::Bookmark {
-                .url = URL::Parser::basic_parse("https://github.com/LadybirdBrowser/ladybird"sv).release_value(),
-                .title = "Ladybird GitHub"_string,
-                .favicon_hash = {},
-            },
-        },
-        {
-            .id = generate_random_uuid(),
-            .date_added = now,
-            .last_modified = now,
-            .data = BookmarkItem::Bookmark {
-                .url = URL::Parser::basic_parse("https://discord.com/invite/nvfjVJ4Svh"sv).release_value(),
-                .title = "Ladybird Discord"_string,
-                .favicon_hash = {},
-            },
-        },
-    };
+    // Rustacean starts with an empty bookmark bar.
+    return {};
 }
 
 BookmarkStore BookmarkStore::create(ByteString bookmarks_path, WebView::FaviconStore& favicon_store)

@@ -8,8 +8,8 @@
 Uses only Python's standard library and a built headless WebDriver, on Linux
 and macOS alike. Examples:
   Meta/style-update-capture.py capture connected.json --runs 3 --scenario connected
-  Meta/style-update-capture.py capture paired.json --config A=Build/a/bin/ladybird-driver \
-      --config B=Build/b/bin/ladybird-driver --runs 3
+  Meta/style-update-capture.py capture paired.json --config A=Build/a/bin/rustacean-driver \
+      --config B=Build/b/bin/rustacean-driver --runs 3
   Meta/style-update-capture.py compare paired.json paired.json --a A --b B
   Meta/style-update-capture.py capture bench.json --stylebench-url http://localhost:8000/
 
@@ -67,14 +67,14 @@ PHASES = {
 
 
 # Builds from before the processes were renamed are watched and measured too, so that they can be compared with newer ones.
-RENDERER_PROCESSES = ("ladybird-render", "WebContent")
+RENDERER_PROCESSES = ("rustacean-render", "WebContent")
 WATCHED_PROCESSES = (
     "js",
     "test-web",
     "test262-runner",
     *RENDERER_PROCESSES,
     "ladybird",
-    "ladybird-driver",
+    "rustacean-driver",
     "Ladybird",
     "WebDriver",
 )
@@ -451,9 +451,9 @@ def capture(args):
         raise RuntimeError("Other browser/test processes are running:\n" + "\n".join(stray))
     configs = {}
     if platform.system() == "Darwin":
-        default_webdriver = "Build/release/bin/Ladybird.app/Contents/MacOS/ladybird-driver"
+        default_webdriver = "Build/release/bin/Ladybird.app/Contents/MacOS/rustacean-driver"
     else:
-        default_webdriver = "Build/release/bin/ladybird-driver"
+        default_webdriver = "Build/release/bin/rustacean-driver"
     for config in args.config or [f"release={default_webdriver}"]:
         name, path = config.split("=", 1)
         if not name or name in configs or not all(c.isalnum() or c in "-_" for c in name):

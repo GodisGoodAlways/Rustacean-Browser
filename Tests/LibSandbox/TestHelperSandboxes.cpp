@@ -198,13 +198,13 @@ TEST_CASE(helpers_run_with_the_hardened_runtime)
 {
     // With the hardened runtime, the kernel refuses to run code from memory that was writable, unless the process may
     // map JIT memory. Only the renderers run code that they compile at runtime.
-    for (auto name : { "ladybird-audio"sv, "ladybird-gpu"sv, "ladybird-image"sv, "ladybird-media"sv, "ladybird-reaper"sv, "ladybird-net"sv, "ladybird-render"sv }) {
+    for (auto name : { "rustacean-audio"sv, "rustacean-gpu"sv, "rustacean-image"sv, "rustacean-media"sv, "rustacean-reaper"sv, "rustacean-net"sv, "rustacean-render"sv }) {
         auto signature = signature_of_helper(name);
         if (!signature.has_value()) {
             warnln("Skipping {}, which was not built", name);
             continue;
         }
         EXPECT(signature->uses_hardened_runtime);
-        EXPECT_EQ(signature->may_map_jit_memory, name == "ladybird-render"sv);
+        EXPECT_EQ(signature->may_map_jit_memory, name == "rustacean-render"sv);
     }
 }

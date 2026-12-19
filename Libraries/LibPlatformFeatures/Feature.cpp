@@ -174,11 +174,11 @@ StringView process_name(FeatureProcess process)
 {
     switch (process) {
     case FeatureProcess::Compositor:
-        return "ladybird-gpu"sv;
+        return "rustacean-gpu"sv;
     case FeatureProcess::VideoDecoderServer:
-        return "ladybird-video"sv;
+        return "rustacean-video"sv;
     case FeatureProcess::MediaServer:
-        return "ladybird-media"sv;
+        return "rustacean-media"sv;
     }
     VERIFY_NOT_REACHED();
 }

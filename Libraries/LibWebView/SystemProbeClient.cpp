@@ -29,7 +29,7 @@ static ErrorOr<Core::Process> spawn_probe(Optional<Gfx::GpuDeviceIdentity> const
         arguments.append(presentation_device->to_byte_string());
     }
 
-    Core::ProcessSpawnOptions options { .name = "ladybird-probe"sv };
+    Core::ProcessSpawnOptions options { .name = "rustacean-probe"sv };
     options.arguments = arguments;
     options.standard_output = Core::StandardStream::handle(output);
 

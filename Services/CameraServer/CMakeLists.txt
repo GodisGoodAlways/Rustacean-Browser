@@ -65,5 +65,5 @@ if (WIN32)
     ladybird_windows_bin(CameraServer CONSOLE)
 endif()
 
-set_target_properties(CameraServer PROPERTIES OUTPUT_NAME ladybird-camera)
+set_target_properties(CameraServer PROPERTIES OUTPUT_NAME rustacean-camera)
 ladybird_sign_helper_process(CameraServer ENTITLEMENTS com.apple.security.device.camera)

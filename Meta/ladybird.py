@@ -461,20 +461,20 @@ def test_main(build_dir: Path, preset: str, jobs: Optional[str], pattern: Option
 
 # The executables of these targets have other names, which share a prefix so that tools like pgrep find all of them.
 HELPER_EXECUTABLE_NAMES = {
-    "AudioServer": "ladybird-audio",
-    "CameraServer": "ladybird-camera",
-    "Compositor": "ladybird-gpu",
-    "CrashSymbolizer": "ladybird-symbolizer",
-    "Hub": "ladybird-hub",
-    "ImageDecoder": "ladybird-image",
-    "MediaServer": "ladybird-media",
-    "ProcessReaper": "ladybird-reaper",
-    "RequestServer": "ladybird-net",
-    "SystemProbe": "ladybird-probe",
-    "VideoDecoderServer": "ladybird-video",
-    "WebContent": "ladybird-render",
-    "WebDriver": "ladybird-driver",
-    "WebRTCClient": "ladybird-webrtc",
+    "AudioServer": "rustacean-audio",
+    "CameraServer": "rustacean-camera",
+    "Compositor": "rustacean-gpu",
+    "CrashSymbolizer": "rustacean-symbolizer",
+    "Hub": "rustacean-hub",
+    "ImageDecoder": "rustacean-image",
+    "MediaServer": "rustacean-media",
+    "ProcessReaper": "rustacean-reaper",
+    "RequestServer": "rustacean-net",
+    "SystemProbe": "rustacean-probe",
+    "VideoDecoderServer": "rustacean-video",
+    "WebContent": "rustacean-render",
+    "WebDriver": "rustacean-driver",
+    "WebRTCClient": "rustacean-webrtc",
 }
 
 

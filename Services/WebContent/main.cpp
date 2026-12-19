@@ -328,7 +328,7 @@ NEVER_INLINE NO_STACK_PROTECTOR static ErrorOr<ProcessState> initialize_process(
         install_crash_report_handler();
 #endif
 
-    auto stats_log = TRY(Core::StatsLog::create(stats_log_directory, "ladybird-render"sv));
+    auto stats_log = TRY(Core::StatsLog::create(stats_log_directory, "rustacean-render"sv));
 
     if (wait_for_debugger) {
         Core::Process::wait_for_debugger_and_break();

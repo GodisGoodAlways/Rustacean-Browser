@@ -19,25 +19,25 @@ Optional<ProcessType> process_type_from_name(StringView name)
 {
     if (name == "ladybird"sv)
         return ProcessType::UI;
-    if (name == "ladybird-hub"sv)
+    if (name == "rustacean-hub"sv)
         return ProcessType::Hub;
-    if (name == "ladybird-gpu"sv)
+    if (name == "rustacean-gpu"sv)
         return ProcessType::Compositor;
-    if (name == "ladybird-render"sv)
+    if (name == "rustacean-render"sv)
         return ProcessType::WebContent;
-    if (name == "ladybird-net"sv)
+    if (name == "rustacean-net"sv)
         return ProcessType::RequestServer;
-    if (name == "ladybird-image"sv)
+    if (name == "rustacean-image"sv)
         return ProcessType::ImageDecoder;
-    if (name == "ladybird-media"sv)
+    if (name == "rustacean-media"sv)
         return ProcessType::MediaServer;
-    if (name == "ladybird-audio"sv)
+    if (name == "rustacean-audio"sv)
         return ProcessType::AudioServer;
-    if (name == "ladybird-camera"sv)
+    if (name == "rustacean-camera"sv)
         return ProcessType::CameraServer;
-    if (name == "ladybird-video"sv)
+    if (name == "rustacean-video"sv)
         return ProcessType::VideoDecoderServer;
-    if (name == "ladybird-webrtc"sv)
+    if (name == "rustacean-webrtc"sv)
         return ProcessType::WebRTCClient;
 
     return {};
@@ -53,25 +53,25 @@ StringView process_name_from_type(ProcessType type)
     case ProcessType::UI:
         return "ladybird"sv;
     case ProcessType::Hub:
-        return "ladybird-hub"sv;
+        return "rustacean-hub"sv;
     case ProcessType::Compositor:
-        return "ladybird-gpu"sv;
+        return "rustacean-gpu"sv;
     case ProcessType::WebContent:
-        return "ladybird-render"sv;
+        return "rustacean-render"sv;
     case ProcessType::RequestServer:
-        return "ladybird-net"sv;
+        return "rustacean-net"sv;
     case ProcessType::ImageDecoder:
-        return "ladybird-image"sv;
+        return "rustacean-image"sv;
     case ProcessType::MediaServer:
-        return "ladybird-media"sv;
+        return "rustacean-media"sv;
     case ProcessType::AudioServer:
-        return "ladybird-audio"sv;
+        return "rustacean-audio"sv;
     case ProcessType::CameraServer:
-        return "ladybird-camera"sv;
+        return "rustacean-camera"sv;
     case ProcessType::VideoDecoderServer:
-        return "ladybird-video"sv;
+        return "rustacean-video"sv;
     case ProcessType::WebRTCClient:
-        return "ladybird-webrtc"sv;
+        return "rustacean-webrtc"sv;
     }
     VERIFY_NOT_REACHED();
 }

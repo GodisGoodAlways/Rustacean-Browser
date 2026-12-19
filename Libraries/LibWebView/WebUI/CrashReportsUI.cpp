@@ -19,23 +19,23 @@ namespace WebView {
 static StringView plain_process_name(StringView process)
 {
     // NB: Reports saved before the processes were named after their executables use the former names.
-    if (process == "ladybird-gpu"sv || process == "Compositor"sv)
+    if (process == "rustacean-gpu"sv || process == "Compositor"sv)
         return "Graphics process"sv;
-    if (process == "ladybird-render"sv || process == "WebContent"sv)
+    if (process == "rustacean-render"sv || process == "WebContent"sv)
         return "Page"sv;
-    if (process == "ladybird-net"sv || process == "RequestServer"sv)
+    if (process == "rustacean-net"sv || process == "RequestServer"sv)
         return "Network process"sv;
-    if (process == "ladybird-image"sv || process == "ImageDecoder"sv)
+    if (process == "rustacean-image"sv || process == "ImageDecoder"sv)
         return "Image decoder"sv;
-    if (process == "ladybird-media"sv || process == "MediaServer"sv)
+    if (process == "rustacean-media"sv || process == "MediaServer"sv)
         return "Media process"sv;
-    if (process == "ladybird-audio"sv || process == "AudioServer"sv)
+    if (process == "rustacean-audio"sv || process == "AudioServer"sv)
         return "Audio process"sv;
-    if (process == "ladybird-camera"sv)
+    if (process == "rustacean-camera"sv)
         return "Camera process"sv;
-    if (process == "ladybird-video"sv || process == "VideoDecoderServer"sv)
+    if (process == "rustacean-video"sv || process == "VideoDecoderServer"sv)
         return "Video decoder"sv;
-    if (process == "ladybird-webrtc"sv || process == "WebRTCClient"sv)
+    if (process == "rustacean-webrtc"sv || process == "WebRTCClient"sv)
         return "WebRTC process"sv;
     return "Ladybird"sv;
 }

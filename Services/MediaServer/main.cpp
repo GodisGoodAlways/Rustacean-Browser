@@ -54,7 +54,7 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
 
     PlatformFeatures::ProcessFeatures::initialize_for_current_process(TRY(PlatformFeatures::ProcessFeatures::from_string(PlatformFeatures::FeatureProcess::MediaServer, platform_features)));
 
-    auto stats_log = TRY(Core::StatsLog::create(stats_log_directory, "ladybird-media"sv));
+    auto stats_log = TRY(Core::StatsLog::create(stats_log_directory, "rustacean-media"sv));
 
 #if defined(AK_OS_WINDOWS)
     if (auto crash_report = Core::take_inherited_handle("crash-report"sv); !crash_report.is_error()) {

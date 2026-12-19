@@ -244,7 +244,7 @@ jobs:
         env:
           BUILD_LADYBIRD: 'false'
           LADYBIRD_BINARY: ${{ github.workspace }}/Build/bin/ladybird
-          WEBDRIVER_BINARY: ${{ github.workspace }}/Build/bin/ladybird-driver
+          WEBDRIVER_BINARY: ${{ github.workspace }}/Build/bin/rustacean-driver
           WPT_PROCESSES: '4'
 
       - name: Test

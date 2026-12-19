@@ -18,7 +18,7 @@ import urllib.request
 
 from pathlib import Path
 
-DEFAULT_WEBDRIVER = "Build/release/bin/Ladybird.app/Contents/MacOS/ladybird-driver"
+DEFAULT_WEBDRIVER = "Build/release/bin/Ladybird.app/Contents/MacOS/rustacean-driver"
 
 MATCHING_COUNTERS = [
     "normalizedUniqueKeys",

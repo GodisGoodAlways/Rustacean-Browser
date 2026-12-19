@@ -53,7 +53,7 @@ endif()
 
 function(create_ladybird_bundle target_name)
     set_target_properties(${target_name} PROPERTIES
-        OUTPUT_NAME "ladybird"
+        OUTPUT_NAME "rustacean"
         WIN32_EXECUTABLE TRUE
     )
 

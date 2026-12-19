@@ -305,7 +305,7 @@ mod entry {
 
         // SAFETY: The caller promises that the bytes are readable.
         let stats_log_directory = unsafe { ffi_options.stats_log_directory.to_string() };
-        let stats_log = StatsLog::create(&stats_log_directory, "ladybird-net", ffi_options.sample_allocators)?;
+        let stats_log = StatsLog::create(&stats_log_directory, "rustacean-net", ffi_options.sample_allocators)?;
 
         let guess_mime_type = ffi_options.guess_mime_type;
         let options = Options {
