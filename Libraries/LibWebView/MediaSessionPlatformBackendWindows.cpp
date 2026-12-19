@@ -42,7 +42,7 @@ using ButtonPressedHandler = Foundation::ITypedEventHandler<Media::SystemMediaTr
 using PositionChangeRequestedHandler = Foundation::ITypedEventHandler<Media::SystemMediaTransportControls*, Media::PlaybackPositionChangeRequestedEventArgs*>;
 using StoreCompletedHandler = Foundation::IAsyncOperationCompletedHandler<UINT32>;
 
-static constexpr wchar_t const* window_class_name = L"LadybirdMediaSession";
+static constexpr wchar_t const* window_class_name = L"RustaceanMediaSession";
 static constexpr double time_span_ticks_per_second = 10'000'000;
 
 namespace Detail {
@@ -197,7 +197,7 @@ ErrorOr<NonnullOwnPtr<MediaSessionPlatformBackendWindows>> MediaSessionPlatformB
         return Error::from_windows_error();
     controls->registered_window_class = true;
 
-    controls->window = CreateWindowExW(0, window_class_name, L"Ladybird", 0, 0, 0, 0, 0, nullptr, nullptr, module, nullptr);
+    controls->window = CreateWindowExW(0, window_class_name, L"Rustacean", 0, 0, 0, 0, 0, nullptr, nullptr, module, nullptr);
     if (!controls->window)
         return Error::from_windows_error();
 

@@ -1123,7 +1123,7 @@ Vector<ByteString> Application::native_messaging_host_directories() const
     auto root = Core::StandardPaths::config_directory();
 #endif
     Vector<ByteString> directories;
-    directories.append(LexicalPath::join(root, "Ladybird"sv, "NativeMessagingHosts"sv).string());
+    directories.append(LexicalPath::join(root, "Rustacean"sv, "NativeMessagingHosts"sv).string());
     directories.extend(firefox_native_messaging_host_directories());
     return directories;
 }
@@ -1575,7 +1575,7 @@ ErrorOr<void> Application::create_profile([[maybe_unused]] Optional<StringView> 
     profile_roots.cache = LexicalPath { profile_roots.cache }.parent().string();
 #endif
 
-    m_instance_data_directory = LexicalPath::join(profile_roots.data, "Ladybird"sv).string();
+    m_instance_data_directory = LexicalPath::join(profile_roots.data, "Rustacean"sv).string();
 
 #if defined(AK_OS_ANDROID)
     m_profile = TRY(Profile::create_legacy(profile_roots));
@@ -1589,7 +1589,7 @@ ErrorOr<void> Application::create_profile([[maybe_unused]] Optional<StringView> 
 void Application::create_mach_port_server([[maybe_unused]] ByteString const& profile_identity)
 {
 #if defined(AK_OS_MACOS)
-    auto mach_process_name = ByteString::formatted("Ladybird-{}", profile_identity);
+    auto mach_process_name = ByteString::formatted("Rustacean-{}", profile_identity);
     m_mach_port_server = make<IPC::MachBootstrapListener>(mach_server_name_for_process(mach_process_name, Core::System::getpid()));
     set_mach_server_name(m_mach_port_server->server_port_name());
 
@@ -2837,7 +2837,7 @@ ErrorOr<void> Application::launch_services()
 
     if (m_browser_options.disable_sql_database == DisableSQLDatabase::No) {
         auto database_path = profile().paths().data;
-        auto database = TRY(Database::Database::create(database_path, "Ladybird"sv));
+        auto database = TRY(Database::Database::create(database_path, "Rustacean"sv));
         TRY(database->set_busy_timeout(browsing_database_busy_timeout_ms));
 
         // The browsing database is shared by several stores, so the decision to fall back is

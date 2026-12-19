@@ -17,7 +17,7 @@ namespace WebView {
 
 Optional<ProcessType> process_type_from_name(StringView name)
 {
-    if (name == "ladybird"sv)
+    if (name == "rustacean"sv)
         return ProcessType::UI;
     if (name == "rustacean-hub"sv)
         return ProcessType::Hub;
@@ -51,7 +51,7 @@ StringView process_name_from_type(ProcessType type)
     switch (type) {
     case ProcessType::Browser:
     case ProcessType::UI:
-        return "ladybird"sv;
+        return "rustacean"sv;
     case ProcessType::Hub:
         return "rustacean-hub"sv;
     case ProcessType::Compositor:

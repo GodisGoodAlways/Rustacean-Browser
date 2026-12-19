@@ -85,7 +85,7 @@ static Array<SDL_GamepadAxis, 4> const standard_gamepad_axes_layout {
     SDL_GAMEPAD_AXIS_RIGHTY,
 };
 
-static constexpr char const* VIRTUAL_GAMEPAD_NAME = "Ladybird Virtual Gamepad";
+static constexpr char const* VIRTUAL_GAMEPAD_NAME = "Rustacean Virtual Gamepad";
 
 static SDLCALL bool record_received_dual_rumble_effect(void* user_data, u16 low_frequency_rumble, u16 high_frequency_rumble)
 {

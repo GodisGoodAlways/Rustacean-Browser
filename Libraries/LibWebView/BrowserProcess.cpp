@@ -231,7 +231,7 @@ static Optional<pid_t> read_pid_file(StringView pid_path)
 
 ErrorOr<BrowserProcess::ProcessDisposition> BrowserProcess::connect(Vector<ByteString> const& raw_urls, NewWindow new_window, StringView runtime_directory, [[maybe_unused]] StringView profile_identity, Optional<pid_t> ui_pid, Optional<UnixDateTime> replace_browser_from_before)
 {
-    static constexpr auto process_name = "Ladybird"sv;
+    static constexpr auto process_name = "Rustacean"sv;
 
     auto startup_lock_path = LexicalPath::join(runtime_directory, "startup.lock"sv).string();
     auto startup_lock = TRY(Core::File::open(startup_lock_path, Core::File::OpenMode::ReadWrite));

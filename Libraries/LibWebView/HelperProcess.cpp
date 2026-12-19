@@ -203,7 +203,7 @@ static ErrorOr<ChildIdentity> launch_helper_process(StringView server_name, Vect
     auto const& browser_options = WebView::Application::browser_options();
 
     // A policy handed to the wrong helper would confine it as the other one.
-    VERIFY(server_name == ByteString::formatted("ladybird-{}", sandbox_policy.name));
+    VERIFY(server_name == ByteString::formatted("rustacean-{}", sandbox_policy.name));
 
     auto candidates = TRY(Application::the().helper_process_paths(server_name));
 
