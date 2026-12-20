@@ -4,19 +4,48 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <AK/Utf16View.h>
+#include <AK/Vector.h>
 #include <LibHTTP/NetworkIsolationKey.h>
+#include <LibHTTP/RustFFI.h>
 #include <LibIPC/Decoder.h>
 #include <LibIPC/Encoder.h>
 
 namespace HTTP {
+
+static Vector<u16> code_units(Utf16String const& string)
+{
+    Vector<u16> units;
+    units.ensure_capacity(string.length_in_code_units());
+    for (size_t i = 0; i < string.length_in_code_units(); ++i)
+        units.append(static_cast<u16>(string.code_unit_at(i)));
+    return units;
+}
+
+static Utf16String utf16_from_code_units(Vector<u16> const& units)
+{
+    return Utf16String::from_utf16(Utf16View { reinterpret_cast<char16_t const*>(units.data()), units.size() });
+}
 
 Optional<Utf16String> NetworkIsolationKey::disk_cache_partition() const
 {
     if (!frame_site.has_value())
         return {};
 
-    // NB: A serialized site never contains a space, so the parts cannot run into each other.
-    return Utf16String::formatted("{} {} {}{}{}", top_level_site, *frame_site, is_subframe_document ? "s"sv : ""sv, is_cross_site_main_frame_navigation ? "cn"sv : ""sv, has_cross_site_ancestor ? "x"sv : ""sv);
+    auto top_level_units = code_units(top_level_site);
+    auto frame_units = code_units(*frame_site);
+    Vector<u16> partition;
+    FFI::http_network_isolation_key_disk_cache_partition(
+        top_level_units.span(), true, frame_units.span(),
+        is_subframe_document, is_cross_site_main_frame_navigation, has_cross_site_ancestor,
+        &partition,
+        [](void* ctx, ReadonlySpan<u16> code_units) {
+            auto& partition = *static_cast<Vector<u16>*>(ctx);
+            partition.ensure_capacity(code_units.size());
+            for (auto code_unit : code_units)
+                partition.append(code_unit);
+        });
+    return utf16_from_code_units(partition);
 }
 
 }
@@ -43,15 +72,12 @@ ErrorOr<HTTP::NetworkIsolationKey> decode(Decoder& decoder)
     auto is_cross_site_main_frame_navigation = TRY(decoder.decode<bool>());
     auto has_cross_site_ancestor = TRY(decoder.decode<bool>());
 
-    auto is_valid_site = [](Utf16String const& site) { return !site.is_empty() && !site.contains(u' '); };
-    if (!is_valid_site(top_level_site) || (frame_site.has_value() && !is_valid_site(*frame_site)))
+    auto top_level_units = HTTP::code_units(top_level_site);
+    auto frame_units = frame_site.has_value() ? HTTP::code_units(*frame_site) : Vector<u16> {};
+    auto& output_has_cross_site_ancestor = has_cross_site_ancestor;
+    if (!HTTP::FFI::http_network_isolation_key_validate(
+            top_level_units.span(), frame_site.has_value(), frame_units.span(), has_cross_site_ancestor, &output_has_cross_site_ancestor))
         return Error::from_string_literal("Network isolation key with an invalid site");
-
-    // NB: The top-level document is an ancestor of every other document under it, so a document of another site has a
-    //     cross-site ancestor, whatever the sender claims. Otherwise a process could use the unpartitioned cookies of
-    //     the top-level site in a frame of its own site.
-    if (frame_site.has_value() && *frame_site != top_level_site)
-        has_cross_site_ancestor = true;
 
     return HTTP::NetworkIsolationKey {
         .top_level_site = move(top_level_site),

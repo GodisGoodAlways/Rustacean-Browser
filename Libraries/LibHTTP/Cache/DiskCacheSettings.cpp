@@ -5,6 +5,7 @@
  */
 
 #include <LibHTTP/Cache/DiskCacheSettings.h>
+#include <LibHTTP/RustFFI.h>
 #include <LibIPC/Decoder.h>
 #include <LibIPC/Encoder.h>
 
@@ -22,8 +23,9 @@ template<>
 ErrorOr<HTTP::DiskCacheSettings> decode(Decoder& decoder)
 {
     auto maximum_size = TRY(decoder.decode<u64>());
+    auto settings = HTTP::FFI::http_disk_cache_settings_from_maximum_size(maximum_size);
 
-    return HTTP::DiskCacheSettings { maximum_size };
+    return HTTP::DiskCacheSettings { settings.maximum_size };
 }
 
 }
