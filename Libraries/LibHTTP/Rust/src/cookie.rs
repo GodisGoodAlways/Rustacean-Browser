@@ -80,6 +80,12 @@ pub fn cookie_contains_invalid_control_character(cookie_string: &str) -> bool {
         .any(|byte| matches!(byte, 0x00..=0x08 | 0x0A..=0x1F | 0x7F))
 }
 
+// https://datatracker.ietf.org/doc/html/draft-ietf-httpbis-rfc6265bis-22#section-5.1.2
+/// Canonicalizes a URL's already serialized host. Full U-label and A-label conversion is still open.
+pub fn canonicalize_domain(serialized_host: &str) -> String {
+    serialized_host.to_ascii_lowercase()
+}
+
 fn trim_wsp(string: &str) -> &str {
     string.trim_matches([' ', '\t'])
 }
@@ -811,6 +817,23 @@ mod tests {
             Some(NOW + Duration::from_seconds(MAXIMUM_COOKIE_AGE_IN_SECONDS))
         );
         assert_eq!(expires("bogus"), None);
+    }
+
+    #[test]
+    fn canonicalizes_domain_hosts() {
+        assert_eq!(canonicalize_domain("Example.COM"), "example.com");
+        assert_eq!(canonicalize_domain("xn--bcher-kva.example"), "xn--bcher-kva.example");
+        assert_eq!(canonicalize_domain(""), "");
+    }
+
+    #[test]
+    fn formats_same_site_strings() {
+        assert_eq!(SameSite::Default.as_str(), "Default");
+        assert_eq!(SameSite::None.as_str(), "None");
+        assert_eq!(SameSite::Strict.as_str(), "Strict");
+        assert_eq!(SameSite::Lax.as_str(), "Lax");
+        assert_eq!(SameSite::from_string("LAX"), SameSite::Lax);
+        assert_eq!(SameSite::from_string("bogus"), SameSite::Default);
     }
 
     #[test]

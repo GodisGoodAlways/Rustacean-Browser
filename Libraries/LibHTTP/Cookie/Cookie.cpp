@@ -68,7 +68,12 @@ Optional<String> canonicalize_domain(URL::URL const& url)
     // 5. Concatenate the resulting labels, separated by a %x2E (".") character.
     // FIXME: Implement the above conversions.
 
-    return MUST(String::from_utf8(url.serialized_host())).to_ascii_lowercase();
+    String domain;
+    auto ok = FFI::http_cookie_canonicalize_domain(url.serialized_host().bytes(), &domain, [](void* ctx, ReadonlyBytes bytes) {
+        *static_cast<String*>(ctx) = String::from_utf8_without_validation(bytes);
+    });
+    VERIFY(ok);
+    return domain;
 }
 
 // https://datatracker.ietf.org/doc/html/draft-ietf-httpbis-rfc6265bis-22#section-5.1.3
