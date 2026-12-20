@@ -21,15 +21,23 @@ fn main() -> Result<(), Box<dyn Error>> {
 
     let manifest_dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR")?);
     println!("cargo:rerun-if-changed=cbindgen.toml");
-    println!("cargo:rerun-if-changed=src/ffi.rs");
+
+    let ffi_sources = [
+        "src/ffi.rs",
+        "src/ffi_content_disposition.rs",
+        "src/ffi_cookie.rs",
+        "src/ffi_headers.rs",
+        "src/ffi_http_request.rs",
+        "src/ffi_metadata.rs",
+        "src/ffi_proxy.rs",
+    ];
+    let ffi_paths = ffi_sources.iter().map(|source| manifest_dir.join(source)).collect::<Vec<_>>();
+    for source in ffi_sources {
+        println!("cargo:rerun-if-changed={source}");
+    }
 
     let config = cbindgen::Config::from_file(manifest_dir.join("cbindgen.toml"))?;
-    ladybird_build_support::generate_ffi_header_strict(
-        config,
-        &[manifest_dir.join("src/ffi.rs")],
-        &out_dir,
-        Path::new("RustFFI.h"),
-    );
+    ladybird_build_support::generate_ffi_header_strict(config, &ffi_paths, &out_dir, Path::new("RustFFI.h"));
     Ok(())
 }
 

@@ -1,0 +1,25 @@
+{
+  "headers": {
+    "Cache/CacheKey.h": "1574c3c56c9644a10a67caeb164eb0cb64e9aabc6adbff84301b3841ab16a708",
+    "Cache/CacheMode.h": "13293b76bad07b476ec605a13d07d20cfb47da27126c03aaca1f2063ec2fc413",
+    "Cache/DiskCacheSettings.h": "0b2ab6f7bbba480241fdc2af8597cfd76fa6458dda863a4df01f2b8c1be4ab96",
+    "Cache/Utilities.h": "b14d9bf1e61473aaf31e1a3f34d53fd6171e557e411d453ed64e256c94642b39",
+    "ContentDisposition.h": "24715a93388a093f4e8ebedf1e9716896eb76af36724067baf3b5d8fdabb6b0b",
+    "Cookie/Cookie.h": "be910d745c742cc61616880a664fe7044595e9460e4d60de7e45dfaa389b3906",
+    "Cookie/IncludeCredentials.h": "6cc8453aebb295046fb37f1c724054cf96f3aa6e8788a1671f7d3a1e1b604637",
+    "Cookie/ParsedCookie.h": "0750a07fd51f16c6044b8bbce03fed6c300aa9bde428567bdf3ea9f8d34fd5c7",
+    "Forward.h": "63a5b6ae160fc0c71cb5eb7dc83175241319af3bdff59fac50950df8784377aa",
+    "HSTS/ParsedHSTSPolicy.h": "6a5e33f8a5fdd4f9a7c27bde02eddcec48339f562adb004b3229e94219b4ded9",
+    "HTTP.h": "c041a234fcc78f22f0a966dc6b1719697968c8f6426bb043d37a0a3f113fbe86",
+    "Header.h": "b5c379f0eb921a591b25408e48c3966fc016bf99350284a34fdf558e4f467e97",
+    "HeaderList.h": "64556c26d6df2f805556bebf12162bc596b5edd522b6d71924526553721ac077",
+    "HttpRequest.h": "87c3f400ac0fc19b3abe1809a492e9f34503fdcbd5244670a17c1ca8410d7c2f",
+    "Method.h": "3f96ffc87e442a7365dce2f691550e1e8081b13092730a27a0c264df04367913",
+    "NetworkIsolationKey.h": "645df9efabfc60939784d187c4bd2dd7a1622c5026170d5fea991e6716ac49d9",
+    "Port.h": "6949d9452be93d0762f7f7e5806af870dd027ee5bc6d98bf7c8ae01fd7ab273d",
+    "Proxy.h": "b51d131cd6d94ca034792f65a9e84c251eb919652517ed84d39d1f30e0a1df16",
+    "RustInterop.h": "724c3aadf848d96f6109c2d156959e3dca7c0122397109dfbeabb53fdb1017e1",
+    "Status.h": "51da94c7606ac834a1ef70e8d161464748fca685418d6afa9e059359f6526f2f",
+    "StructuredFields.h": "7434195ccbc568be4e8421d5c9d2ad375b28408b9413fd0fa2316e81d348b8ff"
+  }
+}

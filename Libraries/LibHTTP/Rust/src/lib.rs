@@ -16,15 +16,31 @@ mod rust_demangle;
 mod rust_panic;
 
 pub mod cache;
+pub mod content_disposition;
 pub mod cookie;
+pub mod disk_cache_settings;
 #[cfg(feature = "disk-cache")]
 pub mod disk_cache;
 #[cfg(feature = "cpp")]
 pub mod ffi;
+#[cfg(feature = "cpp")]
+pub mod ffi_content_disposition;
+#[cfg(feature = "cpp")]
+pub mod ffi_cookie;
+#[cfg(feature = "cpp")]
+pub mod ffi_headers;
+#[cfg(feature = "cpp")]
+pub mod ffi_http_request;
+#[cfg(feature = "cpp")]
+pub mod ffi_metadata;
+#[cfg(feature = "cpp")]
+pub mod ffi_proxy;
 pub mod header;
 pub mod header_list;
 pub mod hsts;
 pub mod http;
+pub mod http_request;
+pub mod network_isolation_key;
 #[cfg(feature = "link-header")]
 pub mod link_header;
 pub mod port;
