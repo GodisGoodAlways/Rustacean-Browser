@@ -949,7 +949,7 @@ pub fn transfer_file_through_socket(
 ) -> io::Result<u64> {
     use std::os::fd::AsRawFd;
 
-    let invalid_range = |_| io::Error::from(io::ErrorKind::InvalidInput);
+    let invalid_range = |_: std::num::TryFromIntError| io::Error::from(io::ErrorKind::InvalidInput);
 
     #[cfg(target_os = "linux")]
     {
