@@ -5,8 +5,8 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <AK/StringBuilder.h>
 #include <LibHTTP/HttpRequest.h>
+#include <LibHTTP/RustFFI.h>
 
 namespace HTTP {
 
@@ -48,152 +48,45 @@ StringView HttpRequest::method_name() const
 
 ErrorOr<HttpRequest, HttpRequest::ParseError> HttpRequest::from_raw_request(ReadonlyBytes raw_request)
 {
-    enum class State {
-        InMethod,
-        InResource,
-        InProtocol,
-        InHeaderName,
-        InHeaderValue,
-        InBody,
-    };
+    struct ParsedData {
+        Method method { GET };
+        ByteString resource;
+        Vector<Header> headers;
+        ByteBuffer body;
+        bool out_of_memory { false };
+    } data;
 
-    State state { State::InMethod };
-    size_t index = 0;
+    auto status = FFI::http_parse_raw_request(
+        raw_request,
+        &data,
+        [](void* ctx, ReadonlyBytes name, ReadonlyBytes value) {
+            auto& data = *static_cast<ParsedData*>(ctx);
+            data.headers.empend(ByteString { name }, ByteString { value });
+        },
+        [](void* ctx, u8 method, ReadonlyBytes resource, ReadonlyBytes body) {
+            auto& data = *static_cast<ParsedData*>(ctx);
+            data.method = static_cast<Method>(method);
+            data.resource = ByteString { resource };
 
-    auto peek = [&](int offset = 0) -> u8 {
-        if (index + offset >= raw_request.size())
-            return 0;
-        return raw_request[index + offset];
-    };
-
-    auto consume = [&]() -> u8 {
-        VERIFY(index < raw_request.size());
-        return raw_request[index++];
-    };
-
-    Vector<u8, 256> buffer;
-
-    Optional<unsigned> content_length;
-    ByteString method;
-    ByteString resource;
-    ByteString protocol;
-    auto headers = HeaderList::create();
-    Header current_header;
-    ByteBuffer body;
-
-    auto commit_and_advance_to = [&](auto& output, State new_state) {
-        output = ByteString::copy(buffer);
-        buffer.clear();
-        state = new_state;
-    };
-
-    while (index < raw_request.size()) {
-        // FIXME: Figure out what the appropriate limitations should be.
-        if (buffer.size() > 65536)
-            return ParseError::RequestTooLarge;
-        switch (state) {
-        case State::InMethod:
-            if (peek() == ' ') {
-                consume();
-                commit_and_advance_to(method, State::InResource);
-                break;
+            auto maybe_body = ByteBuffer::copy(body);
+            if (maybe_body.is_error()) {
+                data.out_of_memory = maybe_body.error().code() == ENOMEM;
+                return;
             }
-            buffer.append(consume());
-            break;
-        case State::InResource:
-            if (peek() == ' ') {
-                consume();
-                commit_and_advance_to(resource, State::InProtocol);
-                break;
-            }
-            buffer.append(consume());
-            break;
-        case State::InProtocol:
-            if (peek(0) == '\r' && peek(1) == '\n') {
-                consume();
-                consume();
-                commit_and_advance_to(protocol, State::InHeaderName);
-                break;
-            }
-            buffer.append(consume());
-            break;
-        case State::InHeaderName:
-            if (peek(0) == ':' && peek(1) == ' ') {
-                consume();
-                consume();
-                commit_and_advance_to(current_header.name, State::InHeaderValue);
-                break;
-            }
-            buffer.append(consume());
-            break;
-        case State::InHeaderValue:
-            if (peek(0) == '\r' && peek(1) == '\n') {
-                consume();
-                consume();
+            data.body = maybe_body.release_value();
+        });
 
-                // Detect end of headers
-                auto next_state = State::InHeaderName;
-                if (peek(0) == '\r' && peek(1) == '\n') {
-                    consume();
-                    consume();
-                    next_state = State::InBody;
-                }
+    if (!status.success)
+        return static_cast<ParseError>(status.error);
+    if (data.out_of_memory)
+        return ParseError::OutOfMemory;
 
-                commit_and_advance_to(current_header.value, next_state);
+    HttpRequest request { HeaderList::create() };
+    request.m_method = data.method;
+    for (auto& header : data.headers)
+        request.m_headers->append(move(header));
 
-                if (current_header.name.equals_ignoring_ascii_case("Content-Length"sv))
-                    content_length = current_header.value.to_number<unsigned>();
-
-                headers->append({ move(current_header.name), move(current_header.value) });
-                break;
-            }
-            buffer.append(consume());
-            break;
-        case State::InBody:
-            buffer.append(consume());
-            if (index == raw_request.size()) {
-                // End of data, so store the body
-                auto maybe_body = ByteBuffer::copy(buffer);
-                if (maybe_body.is_error()) {
-                    VERIFY(maybe_body.error().code() == ENOMEM);
-                    return ParseError::OutOfMemory;
-                }
-                body = maybe_body.release_value();
-                buffer.clear();
-            }
-            break;
-        }
-    }
-
-    if (state != State::InBody)
-        return ParseError::RequestIncomplete;
-
-    if (content_length.has_value() && content_length.value() != body.size())
-        return ParseError::RequestIncomplete;
-
-    HttpRequest request { move(headers) };
-    if (method == "GET")
-        request.m_method = Method::GET;
-    else if (method == "HEAD")
-        request.m_method = Method::HEAD;
-    else if (method == "POST")
-        request.m_method = Method::POST;
-    else if (method == "DELETE")
-        request.set_method(HTTP::HttpRequest::Method::DELETE);
-    else if (method == "PATCH")
-        request.set_method(HTTP::HttpRequest::Method::PATCH);
-    else if (method == "OPTIONS")
-        request.set_method(HTTP::HttpRequest::Method::OPTIONS);
-    else if (method == "TRACE")
-        request.set_method(HTTP::HttpRequest::Method::TRACE);
-    else if (method == "CONNECT")
-        request.set_method(HTTP::HttpRequest::Method::CONNECT);
-    else if (method == "PUT")
-        request.set_method(HTTP::HttpRequest::Method::PUT);
-    else
-        return ParseError::UnsupportedMethod;
-
-    auto url_parts = resource.split_limit('?', 2, SplitBehavior::KeepEmpty);
+    auto url_parts = data.resource.split_limit('?', 2, SplitBehavior::KeepEmpty);
 
     auto url_part_to_string = [](ByteString const& url_part) -> ErrorOr<String, ParseError> {
         auto query_string_or_error = String::from_byte_string(url_part);
@@ -212,12 +105,11 @@ ErrorOr<HttpRequest, HttpRequest::ParseError> HttpRequest::from_raw_request(Read
         auto query = TRY(url_part_to_string(url_parts[1]));
         request.m_url.set_query(query);
     } else {
-        request.m_resource = resource;
-        request.m_url.set_opaque_path(URL::percent_encode(resource, URL::PercentEncodeSet::Path));
+        request.m_resource = data.resource;
+        request.m_url.set_opaque_path(URL::percent_encode(data.resource, URL::PercentEncodeSet::Path));
     }
 
-    request.set_body(move(body));
-
+    request.set_body(move(data.body));
     return request;
 }
 
