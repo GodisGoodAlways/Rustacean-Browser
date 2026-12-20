@@ -245,6 +245,22 @@ pub trait HeaderListView {
     }
 }
 
+/// The name of the first header whose name matches `name` without ASCII case, as it is spelled in the list.
+pub fn canonical_header_name<'a>(headers: &'a (impl HeaderListView + ?Sized), name: &[u8]) -> Option<&'a [u8]> {
+    headers
+        .header_pairs()
+        .find_map(|(header_name, _)| header_name.eq_ignore_ascii_case(name).then_some(header_name))
+}
+
+/// The value a header gets when a new value is combined with it: its value, then `, `, then the new value.
+pub fn combine_header_values(first: &[u8], second: &[u8]) -> Vec<u8> {
+    let mut combined = Vec::with_capacity(first.len() + 2 + second.len());
+    combined.extend_from_slice(first);
+    combined.extend_from_slice(b", ");
+    combined.extend_from_slice(second);
+    combined
+}
+
 // https://fetch.spec.whatwg.org/#concept-header-list
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct HeaderList {
@@ -517,6 +533,15 @@ mod tests {
                 .map(|values| values.last_byte_pos),
             Some(9)
         );
+    }
+
+    #[test]
+    fn finds_canonical_names_and_combines_values() {
+        let headers = list(&[("Accept", "a"), ("X-Other", "x"), ("accept", "b")]);
+        assert_eq!(canonical_header_name(&headers, b"ACCEPT"), Some(b"Accept".as_slice()));
+        assert_eq!(canonical_header_name(&headers, b"Missing"), None);
+        assert_eq!(combine_header_values(b"a", b"b"), b"a, b");
+        assert_eq!(combine_header_values(b"", b"b"), b", b");
     }
 
     #[test]

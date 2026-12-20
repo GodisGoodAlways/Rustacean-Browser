@@ -104,14 +104,11 @@ Vector<ByteString> convert_header_names_to_a_sorted_lowercase_set(ReadonlySpan<B
 // https://fetch.spec.whatwg.org/#build-a-content-range
 ByteString build_content_range(u64 range_start, u64 range_end, u64 full_length)
 {
-    // 1. Let contentRange be `bytes `.
-    // 2. Append rangeStart, serialized and isomorphic encoded, to contentRange.
-    // 3. Append 0x2D (-) to contentRange.
-    // 4. Append rangeEnd, serialized and isomorphic encoded to contentRange.
-    // 5. Append 0x2F (/) to contentRange.
-    // 6. Append fullLength, serialized and isomorphic encoded to contentRange.
-    // 7. Return contentRange.
-    return ByteString::formatted("bytes {}-{}/{}", range_start, range_end, full_length);
+    ByteString content_range;
+    FFI::http_build_content_range(range_start, range_end, full_length, &content_range, [](void* ctx, ReadonlyBytes bytes) {
+        *static_cast<ByteString*>(ctx) = ByteString { bytes };
+    });
+    return content_range;
 }
 
 // https://fetch.spec.whatwg.org/#simple-range-header-value

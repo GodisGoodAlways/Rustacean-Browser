@@ -7,12 +7,21 @@
  */
 
 #include <AK/AllOf.h>
-#include <AK/HashTable.h>
-#include <AK/StringUtils.h>
 #include <LibHTTP/HeaderList.h>
+#include <LibHTTP/RustFFI.h>
 #include <LibHTTP/RustInterop.h>
 
 namespace HTTP {
+
+static void append_byte_string_from_ffi(void* ctx, ReadonlyBytes bytes)
+{
+    static_cast<Vector<ByteString>*>(ctx)->append(ByteString { bytes });
+}
+
+static void append_string_from_ffi(void* ctx, ReadonlyBytes bytes)
+{
+    static_cast<Vector<String>*>(ctx)->append(String::from_utf8_without_validation(bytes));
+}
 
 NonnullRefPtr<HeaderList const> HeaderList::with_normalized_values() const
 {
@@ -38,51 +47,27 @@ HeaderList::HeaderList(Vector<Header> headers)
 // https://fetch.spec.whatwg.org/#header-list-contains
 bool HeaderList::contains(StringView name) const
 {
-    // A header list list contains a header name name if list contains a header whose name is a byte-case-insensitive
-    // match for name.
-    return any_of(m_headers, [&](auto const& header) {
-        return header.name.equals_ignoring_ascii_case(name);
-    });
+    return FFI::http_header_list_contains(lend_to_ffi(m_headers).span(), name.bytes());
 }
 
 // https://fetch.spec.whatwg.org/#concept-header-list-get
 Optional<ByteString> HeaderList::get(StringView name) const
 {
-    // 1. If list does not contain name, then return null.
-    if (!contains(name))
+    ByteString value;
+    if (!FFI::http_header_list_get(lend_to_ffi(m_headers).span(), name.bytes(), &value, [](void* ctx, ReadonlyBytes bytes) {
+            *static_cast<ByteString*>(ctx) = ByteString { bytes };
+        }))
         return {};
-
-    // 2. Return the values of all headers in list whose name is a byte-case-insensitive match for name, separated from
-    //    each other by 0x2C 0x20, in order.
-    StringBuilder builder;
-    bool first = true;
-
-    for (auto const& header : *this) {
-        if (!header.name.equals_ignoring_ascii_case(name))
-            continue;
-
-        if (!first)
-            builder.append(", "sv);
-
-        builder.append(header.value);
-        first = false;
-    }
-
-    return builder.to_byte_string();
+    return value;
 }
 
 // https://fetch.spec.whatwg.org/#concept-header-list-get-decode-split
 Optional<Vector<String>> HeaderList::get_decode_and_split(StringView name) const
 {
-    // 1. Let value be the result of getting name from list.
-    auto value = get(name);
-
-    // 2. If value is null, then return null.
-    if (!value.has_value())
+    Vector<String> values;
+    if (!FFI::http_header_list_get_decode_and_split(lend_to_ffi(m_headers).span(), name.bytes(), &values, append_string_from_ffi))
         return {};
-
-    // 3. Return the result of getting, decoding, and splitting value.
-    return get_decode_and_split_header_value(*value);
+    return values;
 }
 
 // https://fetch.spec.whatwg.org/#concept-header-list-get-structured-header
@@ -118,17 +103,9 @@ template Optional<StructuredFields::Item> HeaderList::get_structured_field_value
 // https://fetch.spec.whatwg.org/#concept-header-list-append
 void HeaderList::append(Header header)
 {
-    // 1. If list contains name, then set name to the first such header’s name.
-    // NOTE: This reuses the casing of the name of the header already in list, if any. If there are multiple matched
-    //       headers their names will all be identical.
-    auto matching_header = m_headers.first_matching([&](auto const& existing_header) {
-        return existing_header.name.equals_ignoring_ascii_case(header.name);
+    FFI::http_header_list_append_name(lend_to_ffi(m_headers).span(), header.name.bytes(), &header.name, [](void* ctx, ReadonlyBytes bytes) {
+        *static_cast<ByteString*>(ctx) = ByteString { bytes };
     });
-
-    if (matching_header.has_value())
-        header.name = matching_header->name;
-
-    // 2. Append (name, value) to list.
     m_headers.append(move(header));
 }
 
@@ -177,17 +154,16 @@ void HeaderList::combine(Header header)
     });
 
     if (matching_header.has_value()) {
-        matching_header->value = ByteString::formatted("{}, {}", matching_header->value, header.value);
+        ByteString combined;
+        FFI::http_header_list_combine_value(matching_header->value.bytes(), header.value.bytes(), &combined, [](void* ctx, ReadonlyBytes bytes) {
+            *static_cast<ByteString*>(ctx) = ByteString { bytes };
+        });
+        matching_header->value = move(combined);
     }
     // 2. Otherwise, append (name, value) to list.
     else {
         append(move(header));
     }
-}
-
-static void append_byte_string_from_ffi(void* ctx, ReadonlyBytes bytes)
-{
-    static_cast<Vector<ByteString>*>(ctx)->append(ByteString { bytes });
 }
 
 // https://fetch.spec.whatwg.org/#concept-header-list-sort-and-combine
@@ -246,17 +222,8 @@ Variant<HeaderList::ContentRangeValues, HeaderList::ExtractContentRangeFailure> 
 // Non-standard
 Vector<ByteString> HeaderList::unique_names() const
 {
-    HashTable<StringView, CaseInsensitiveASCIIStringTraits> header_names_seen;
     Vector<ByteString> header_names;
-
-    for (auto const& header : m_headers) {
-        if (header_names_seen.contains(header.name))
-            continue;
-
-        header_names_seen.set(header.name);
-        header_names.append(header.name);
-    }
-
+    FFI::http_header_list_unique_names(lend_to_ffi(m_headers).span(), &header_names, append_byte_string_from_ffi);
     return header_names;
 }
 
