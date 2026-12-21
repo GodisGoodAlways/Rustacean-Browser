@@ -31,3 +31,18 @@ TEST_CASE(non_preloaded_host_is_not_known)
 {
     EXPECT(!HTTP::HSTSPreloadData::the().is_known_preloaded_hsts_host("example.test"sv));
 }
+
+TEST_CASE(exact_entry_reports_its_name_and_flags)
+{
+    auto entry = HTTP::HSTSPreloadData::the().find_exact("accounts.google.com"sv);
+    EXPECT(entry.has_value());
+    EXPECT_EQ(entry->name, "accounts.google.com"sv);
+
+    auto dev_entry = HTTP::HSTSPreloadData::the().find_exact("dev"sv);
+    EXPECT(dev_entry.has_value());
+    EXPECT_EQ(dev_entry->name, "dev"sv);
+    EXPECT(dev_entry->include_subdomains);
+
+    EXPECT(!HTTP::HSTSPreloadData::the().find_exact(""sv).has_value());
+    EXPECT(!HTTP::HSTSPreloadData::the().find_exact("example.test"sv).has_value());
+}

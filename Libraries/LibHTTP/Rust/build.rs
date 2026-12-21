@@ -27,6 +27,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         "src/ffi_content_disposition.rs",
         "src/ffi_cookie.rs",
         "src/ffi_headers.rs",
+        "src/ffi_hsts_preload.rs",
         "src/ffi_http_request.rs",
         "src/ffi_metadata.rs",
         "src/ffi_proxy.rs",

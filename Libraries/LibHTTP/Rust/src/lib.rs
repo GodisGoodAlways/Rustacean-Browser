@@ -30,6 +30,8 @@ pub mod ffi_cookie;
 #[cfg(feature = "cpp")]
 pub mod ffi_headers;
 #[cfg(feature = "cpp")]
+pub mod ffi_hsts_preload;
+#[cfg(feature = "cpp")]
 pub mod ffi_http_request;
 #[cfg(feature = "cpp")]
 pub mod ffi_metadata;
@@ -38,6 +40,7 @@ pub mod ffi_proxy;
 pub mod header;
 pub mod header_list;
 pub mod hsts;
+pub mod hsts_preload;
 pub mod http;
 pub mod http_request;
 pub mod network_isolation_key;
