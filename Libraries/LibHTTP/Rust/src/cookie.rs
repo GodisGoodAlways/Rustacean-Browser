@@ -671,6 +671,108 @@ pub fn default_path(uri_path: &str) -> &str {
     }
 }
 
+// https://datatracker.ietf.org/doc/html/draft-ietf-httpbis-rfc6265bis-22#section-5.8.3
+/// Whether a URL's connection counts as secure. A connection to the local machine counts as secure, as it does for a
+/// secure context, so that a site under development can use Secure cookies without a certificate.
+pub fn denotes_secure_connection(url_scheme: &str, url_host_is_loopback_or_localhost: bool) -> bool {
+    matches!(url_scheme, "https" | "wss") || url_host_is_loopback_or_localhost
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SameSiteContext {
+    pub is_cross_site: bool,
+    pub is_top_level_navigation: bool,
+    pub is_safe_method: bool,
+}
+
+// https://datatracker.ietf.org/doc/html/draft-ietf-httpbis-rfc6265bis-22#section-5.8.2
+pub fn non_http_same_site_context(has_cross_site_ancestor: bool) -> SameSiteContext {
+    SameSiteContext {
+        is_cross_site: has_cross_site_ancestor,
+        is_top_level_navigation: false,
+        is_safe_method: false,
+    }
+}
+
+/// The cookie and request fields that `cookie_matches_url` checks.
+pub struct CookieMatchInput<'a> {
+    pub cookie_domain: &'a str,
+    pub cookie_path: &'a str,
+    pub cookie_same_site: SameSite,
+    pub cookie_host_only: bool,
+    pub cookie_secure: bool,
+    pub cookie_http_only: bool,
+    pub url_scheme: &'a str,
+    pub url_path: &'a str,
+    pub url_host_is_loopback_or_localhost: bool,
+    pub retrieval_host_canonical: &'a str,
+    pub is_http_source: bool,
+    pub is_cross_site: bool,
+    pub is_top_level_navigation: bool,
+    pub is_safe_method: bool,
+}
+
+// https://datatracker.ietf.org/doc/html/draft-ietf-httpbis-rfc6265bis-22#section-5.8.3
+pub fn cookie_matches_url(input: &CookieMatchInput<'_>, is_public_suffix: impl FnOnce(&str) -> bool) -> bool {
+    // * Either:
+    //     - The cookie's host-only-flag is true and retrieval-host-canonical is identical to the cookie's domain.
+    let is_host_only_and_has_identical_domain =
+        input.cookie_host_only && input.retrieval_host_canonical == input.cookie_domain;
+    // Or:
+    //     - The cookie's host-only-flag is false and retrieval-host-canonical domain-matches the cookie's domain.
+    //     - The cookie's domain is not a public suffix, for user agents configured to reject "public suffixes".
+    let is_not_host_only_and_domain_matches = !input.cookie_host_only
+        && domain_matches(input.retrieval_host_canonical, input.cookie_domain)
+        && !is_public_suffix(input.cookie_domain);
+
+    if !is_host_only_and_has_identical_domain && !is_not_host_only_and_domain_matches {
+        return false;
+    }
+
+    // * The retrieval's URI's path path-matches the cookie's path.
+    if !path_matches(input.url_path, input.cookie_path) {
+        return false;
+    }
+
+    // * If the cookie's secure-only-flag is true, then the retrieval's URI must denote a "secure" connection (as
+    //   defined by the user agent).
+    if input.cookie_secure && !denotes_secure_connection(input.url_scheme, input.url_host_is_loopback_or_localhost) {
+        return false;
+    }
+
+    // * If the cookie's http-only-flag is true, then exclude the cookie if the retrieval's type is "non-HTTP".
+    if input.cookie_http_only && !input.is_http_source {
+        return false;
+    }
+
+    // * If the cookie's same-site-flag is not "None" and the retrieval's same-site status is "cross-site", then
+    //   exclude the cookie unless all of the following conditions are met:
+    if input.cookie_same_site != SameSite::None && input.is_cross_site {
+        // * The retrieval's type is "HTTP".
+        if !input.is_http_source {
+            return false;
+        }
+
+        // * The same-site-flag is "Lax" or "Default".
+        if !matches!(input.cookie_same_site, SameSite::Lax | SameSite::Default) {
+            return false;
+        }
+
+        // * The HTTP request associated with the retrieval uses a "safe" method.
+        if !input.is_safe_method {
+            return false;
+        }
+
+        // * The target browsing context of the HTTP request associated with the retrieval is the active browsing
+        //   context or a top-level traversable.
+        if !input.is_top_level_navigation {
+            return false;
+        }
+    }
+
+    true
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1007,5 +1109,139 @@ mod tests {
             }),
             "Domain must be a string of ASCII characters"
         );
+    }
+
+    #[test]
+    fn denotes_secure_connections() {
+        assert!(denotes_secure_connection("https", false));
+        assert!(denotes_secure_connection("wss", false));
+        assert!(!denotes_secure_connection("http", false));
+        assert!(!denotes_secure_connection("ftp", false));
+        assert!(denotes_secure_connection("http", true));
+        assert!(denotes_secure_connection("ftp", true));
+    }
+
+    #[test]
+    fn non_http_contexts_are_cross_site_only_with_a_cross_site_ancestor() {
+        assert_eq!(
+            non_http_same_site_context(true),
+            SameSiteContext {
+                is_cross_site: true,
+                is_top_level_navigation: false,
+                is_safe_method: false,
+            }
+        );
+        assert_eq!(
+            non_http_same_site_context(false),
+            SameSiteContext {
+                is_cross_site: false,
+                is_top_level_navigation: false,
+                is_safe_method: false,
+            }
+        );
+    }
+
+    fn match_input<'a>() -> CookieMatchInput<'a> {
+        CookieMatchInput {
+            cookie_domain: "example.com",
+            cookie_path: "/a",
+            cookie_same_site: SameSite::Lax,
+            cookie_host_only: true,
+            cookie_secure: false,
+            cookie_http_only: false,
+            url_scheme: "https",
+            url_path: "/a/b",
+            url_host_is_loopback_or_localhost: false,
+            retrieval_host_canonical: "example.com",
+            is_http_source: true,
+            is_cross_site: false,
+            is_top_level_navigation: false,
+            is_safe_method: true,
+        }
+    }
+
+    fn matches(input: &CookieMatchInput<'_>) -> bool {
+        cookie_matches_url(input, |domain| domain == "com")
+    }
+
+    #[test]
+    fn matches_host_only_and_domain_cookies() {
+        assert!(matches(&match_input()));
+        assert!(!matches(&CookieMatchInput {
+            retrieval_host_canonical: "www.example.com",
+            ..match_input()
+        }));
+
+        let domain_cookie = CookieMatchInput {
+            cookie_host_only: false,
+            ..match_input()
+        };
+        assert!(matches(&domain_cookie));
+        assert!(!matches(&CookieMatchInput {
+            cookie_domain: "com",
+            retrieval_host_canonical: "example.com",
+            ..domain_cookie
+        }));
+        assert!(!matches(&CookieMatchInput {
+            retrieval_host_canonical: "other.test",
+            ..domain_cookie
+        }));
+    }
+
+    #[test]
+    fn rejects_cookies_by_path_secure_http_only_and_same_site_context() {
+        assert!(!matches(&CookieMatchInput {
+            cookie_path: "/b",
+            ..match_input()
+        }));
+
+        let secure = CookieMatchInput {
+            cookie_secure: true,
+            ..match_input()
+        };
+        assert!(matches(&secure));
+        assert!(!matches(&CookieMatchInput {
+            url_scheme: "http",
+            ..secure
+        }));
+        assert!(matches(&CookieMatchInput {
+            url_scheme: "http",
+            url_host_is_loopback_or_localhost: true,
+            ..secure
+        }));
+
+        let http_only = CookieMatchInput {
+            cookie_http_only: true,
+            ..match_input()
+        };
+        assert!(matches(&http_only));
+        assert!(!matches(&CookieMatchInput {
+            is_http_source: false,
+            ..http_only
+        }));
+
+        let cross_site = CookieMatchInput {
+            is_cross_site: true,
+            is_top_level_navigation: true,
+            ..match_input()
+        };
+        assert!(matches(&cross_site));
+        assert!(!matches(&CookieMatchInput {
+            cookie_same_site: SameSite::Strict,
+            ..cross_site
+        }));
+        assert!(!matches(&CookieMatchInput {
+            is_safe_method: false,
+            ..cross_site
+        }));
+        assert!(!matches(&CookieMatchInput {
+            is_top_level_navigation: false,
+            ..cross_site
+        }));
+        assert!(matches(&CookieMatchInput {
+            cookie_same_site: SameSite::None,
+            is_http_source: false,
+            ..cross_site
+        }));
     }
 }

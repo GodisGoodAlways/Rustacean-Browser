@@ -54,6 +54,75 @@ TEST_CASE(domain_and_path_matching)
     EXPECT(!HTTP::Cookie::path_matches("/a"sv, "/a/b"sv));
 }
 
+TEST_CASE(cookie_request_matching)
+{
+    EXPECT(HTTP::Cookie::denotes_secure_connection(url("https://example.com/"sv)));
+    EXPECT(HTTP::Cookie::denotes_secure_connection(url("wss://example.com/"sv)));
+    EXPECT(HTTP::Cookie::denotes_secure_connection(url("http://localhost/"sv)));
+    EXPECT(!HTTP::Cookie::denotes_secure_connection(url("http://example.com/"sv)));
+
+    auto partition_context = [](bool has_cross_site_ancestor) {
+        HTTP::Cookie::PartitionContext context;
+        context.has_cross_site_ancestor = has_cross_site_ancestor;
+        return context;
+    };
+    auto cross_site = HTTP::Cookie::non_http_same_site_context(partition_context(true));
+    EXPECT(cross_site.status == HTTP::Cookie::SameSiteStatus::CrossSite);
+    EXPECT(!cross_site.is_top_level_navigation);
+    EXPECT(!cross_site.is_safe_method);
+    auto same_site = HTTP::Cookie::non_http_same_site_context(partition_context(false));
+    EXPECT(same_site.status == HTTP::Cookie::SameSiteStatus::SameSite);
+
+    HTTP::Cookie::Cookie cookie {
+        .name = "a"_string,
+        .value = "b"_string,
+        .same_site = HTTP::Cookie::SameSite::Lax,
+        .domain = "example.com"_string,
+        .path = "/a"_string,
+        .host_only = true,
+    };
+    auto context = HTTP::Cookie::SameSiteContext::same_site();
+    EXPECT(HTTP::Cookie::cookie_matches_url(cookie, url("https://example.com/a/b"sv), "example.com"_string, HTTP::Cookie::Source::Http, context));
+    EXPECT(!HTTP::Cookie::cookie_matches_url(cookie, url("https://www.example.com/a/b"sv), "www.example.com"_string, HTTP::Cookie::Source::Http, context));
+    EXPECT(!HTTP::Cookie::cookie_matches_url(cookie, url("https://example.com/b"sv), "example.com"_string, HTTP::Cookie::Source::Http, context));
+
+    cookie.host_only = false;
+    EXPECT(HTTP::Cookie::cookie_matches_url(cookie, url("https://www.example.com/a/b"sv), "www.example.com"_string, HTTP::Cookie::Source::Http, context));
+
+    HTTP::Cookie::Cookie public_suffix = cookie;
+    public_suffix.domain = "com"_string;
+    EXPECT(!HTTP::Cookie::cookie_matches_url(public_suffix, url("https://example.com/a/b"sv), "example.com"_string, HTTP::Cookie::Source::Http, context));
+
+    cookie.secure = true;
+    EXPECT(HTTP::Cookie::cookie_matches_url(cookie, url("https://example.com/a/b"sv), "example.com"_string, HTTP::Cookie::Source::Http, context));
+    EXPECT(!HTTP::Cookie::cookie_matches_url(cookie, url("http://example.com/a/b"sv), "example.com"_string, HTTP::Cookie::Source::Http, context));
+
+    HTTP::Cookie::Cookie loopback {
+        .name = "a"_string,
+        .value = "b"_string,
+        .same_site = HTTP::Cookie::SameSite::Lax,
+        .domain = "localhost"_string,
+        .path = "/a"_string,
+        .secure = true,
+        .host_only = true,
+    };
+    EXPECT(HTTP::Cookie::cookie_matches_url(loopback, url("http://localhost/a/b"sv), "localhost"_string, HTTP::Cookie::Source::Http, context));
+
+    cookie.secure = false;
+    cookie.http_only = true;
+    EXPECT(!HTTP::Cookie::cookie_matches_url(cookie, url("https://example.com/a/b"sv), "example.com"_string, HTTP::Cookie::Source::NonHttp, context));
+
+    cookie.http_only = false;
+    HTTP::Cookie::SameSiteContext cross_site_context {
+        .status = HTTP::Cookie::SameSiteStatus::CrossSite,
+        .is_top_level_navigation = true,
+        .is_safe_method = true,
+    };
+    EXPECT(HTTP::Cookie::cookie_matches_url(cookie, url("https://example.com/a/b"sv), "example.com"_string, HTTP::Cookie::Source::Http, cross_site_context));
+    cookie.same_site = HTTP::Cookie::SameSite::Strict;
+    EXPECT(!HTTP::Cookie::cookie_matches_url(cookie, url("https://example.com/a/b"sv), "example.com"_string, HTTP::Cookie::Source::Http, cross_site_context));
+}
+
 TEST_CASE(parse_set_cookie_string)
 {
     auto cookie = HTTP::Cookie::parse_cookie(url("https://example.com/a/b/c"sv), "a=b; Path=/x; Secure; HttpOnly; SameSite=Lax"sv);
