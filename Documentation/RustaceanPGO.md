@@ -32,8 +32,11 @@ Repeats the PGO build and install:
 3. Installs the result to `rustacean-windows-x64` (clean install), renames the engine to
    `bin\rustacean-engine.exe`, builds the iced UI (`rustacean-ui-iced`, `cargo build --release --offline`) and
    copies it to `bin\rustacean.exe`.
-4. Writes `rustacean-pgo-build.log` in the workspace root. The last line is `PGO_BUILD_OK` on success or
-   `PGO_BUILD_FAILED` on failure.
+4. Writes `rustacean-pgo-build.log` in the workspace root. On success it writes `PGO_BUILD_OK` and then
+   runs the workspace-root `rustacean-sync-portable.bat` to refresh the portable folder and zip. It logs the
+   sync output, `SYNC_EXIT=<code>`, and `SYNC_PORTABLE_OK` or
+   `SYNC_PORTABLE_FAILED (build is kept; portable package is stale)`. A sync failure does not fail the build:
+   the script still exits with 0. On failure it writes `PGO_BUILD_FAILED` and exits with 1.
 
 The script finds the repository and the workspace root from its own folder.
 
@@ -51,7 +54,9 @@ Without the profile, it builds and installs `Build/release` as before.
 Installs the engine to `rustacean-windows-x64` without compiling. When the profile exists, it installs
 `Build/pgo-use` and stops with an error if `Build/pgo-use` is not built yet. Without the profile, it installs
 `Build/release`. It puts the engine in `bin\rustacean-engine.exe` and copies the iced UI to `bin\rustacean.exe`.
-The log is `rustacean-install.log`.
+The log is `rustacean-install.log`. After a good install it runs the workspace-root
+`rustacean-sync-portable.bat` and logs the sync result. A sync failure does not fail the install: the log
+shows `SYNC_PORTABLE_FAILED (install is kept; portable package is stale)` and the install exits with 0.
 
 `cmake --install` needs `objdump` on Windows to read the import tables of the installed programs. The scripts put
 a copy of `llvm-objdump.exe` named `objdump.exe` in `%TEMP%\rustacean-objdump` and add that folder to `PATH`.

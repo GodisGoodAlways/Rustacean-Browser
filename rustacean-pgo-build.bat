@@ -66,6 +66,13 @@ if errorlevel 1 goto :fail
 copy /Y "%ROOT%\rustacean-ui-iced\target\release\rustacean-ui-iced.exe" "%INSTALL_DIR%\bin\rustacean.exe" >> "%LOG%" 2>&1
 if errorlevel 1 goto :fail
 echo PGO_BUILD_OK >> "%LOG%"
+
+rem Refresh the portable folder and zip after a good build. A sync failure does not undo the build.
+echo Syncing portable package >> "%LOG%"
+call "%ROOT%\rustacean-sync-portable.bat" >> "%LOG%" 2>&1
+set "SYNC_EXIT=%ERRORLEVEL%"
+echo SYNC_EXIT=%SYNC_EXIT% >> "%LOG%"
+if not %SYNC_EXIT%==0 echo SYNC_PORTABLE_FAILED (build is kept; portable package is stale) >> "%LOG%"
 exit /b 0
 
 :fail
