@@ -107,14 +107,7 @@ ErrorOr<Vector<wchar_t>> absolute_path(StringView path)
 // special name into it, so what was compared is what is opened.
 static ErrorOr<HANDLE> open_literally(WidePath const& absolute_path, DWORD access)
 {
-    Vector<wchar_t> literal_path;
-    if (has_prefix(absolute_path.span(), L"\\\\")) {
-        TRY(literal_path.try_append(L"\\\\?\\UNC\\", 8));
-        TRY(literal_path.try_append(absolute_path.data() + 2, absolute_path.size() - 2));
-    } else {
-        TRY(literal_path.try_append(L"\\\\?\\", 4));
-        TRY(literal_path.try_append(absolute_path.data(), absolute_path.size()));
-    }
+    auto literal_path = TRY(to_literal_wide_path(absolute_path));
     TRY(literal_path.try_append(L'\0'));
 
     // NB: A directory is only opened with the flag that a backup program would give.

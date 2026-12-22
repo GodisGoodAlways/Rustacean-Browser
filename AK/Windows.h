@@ -12,9 +12,11 @@
 #pragma once
 
 #include <AK/Assertions.h>
+#include <AK/ByteString.h>
 #include <AK/Diagnostics.h>
 #include <AK/Error.h>
 #include <AK/Platform.h>
+#include <AK/Utf16View.h>
 #include <AK/Vector.h>
 
 #ifdef AK_OS_WINDOWS
@@ -120,6 +122,63 @@ inline ErrorOr<Vector<wchar_t>> to_wide_string(StringView utf8)
     if (length > 0)
         MultiByteToWideChar(CP_UTF8, 0, utf8.characters_without_null_termination(), static_cast<int>(utf8.length()), result.data(), length);
     return result;
+}
+
+// Adds the prefix that makes Win32 take an absolute path literally, so that the system does not refuse it for its
+// length. The path is on a drive ("C:\\...") or on a share ("\\\\server\\share\\..."). The result has no terminator.
+inline ErrorOr<Vector<wchar_t>> to_literal_wide_path(Vector<wchar_t> const& absolute_path)
+{
+    Vector<wchar_t> literal_path;
+    if (absolute_path.size() >= 2 && absolute_path[0] == L'\\' && absolute_path[1] == L'\\') {
+        TRY(literal_path.try_append(L"\\\\?\\UNC\\", 8));
+        TRY(literal_path.try_append(absolute_path.data() + 2, absolute_path.size() - 2));
+    } else {
+        TRY(literal_path.try_append(L"\\\\?\\", 4));
+        TRY(literal_path.try_append(absolute_path.data(), absolute_path.size()));
+    }
+    return literal_path;
+}
+
+// Converts UTF-8 text to a null-terminated UTF-16 path for a Win32 file API. A path that is longer than
+// `maximum_unprefixed_length` characters is made absolute and given the prefix that makes Win32 take it literally,
+// so that the system does not refuse it for its length.
+inline ErrorOr<Vector<wchar_t>> to_wide_path(StringView utf8, size_t maximum_unprefixed_length = MAX_PATH - 1)
+{
+    auto wide_path = TRY(to_wide_string(utf8));
+    if (wide_path.size() - 1 <= maximum_unprefixed_length)
+        return wide_path;
+
+    if (wide_path.size() >= 4 && wide_path[0] == L'\\' && wide_path[1] == L'\\' && (wide_path[2] == L'?' || wide_path[2] == L'.') && wide_path[3] == L'\\')
+        return wide_path;
+
+    // Resolve the path so that it is absolute and has the separators that a literal path needs.
+    Vector<wchar_t> absolute_path;
+    TRY(absolute_path.try_resize(wide_path.size()));
+    for (;;) {
+        auto length = GetFullPathNameW(wide_path.data(), static_cast<DWORD>(absolute_path.size()), absolute_path.data(), nullptr);
+        if (length == 0)
+            return Error::from_windows_error();
+        if (length < absolute_path.size()) {
+            absolute_path.shrink(length);
+            break;
+        }
+        TRY(absolute_path.try_resize(length));
+    }
+
+    auto literal_path = TRY(to_literal_wide_path(absolute_path));
+    TRY(literal_path.try_append(L'\0'));
+    return literal_path;
+}
+
+// The path as UTF-8 text that makes Win32 take it literally, for an API that takes a UTF-8 path and passes it to
+// Win32, such as SQLite.
+inline ErrorOr<ByteString> to_literal_utf8_path(StringView utf8, size_t maximum_unprefixed_length = MAX_PATH - 1)
+{
+    auto wide_path = TRY(to_wide_path(utf8, maximum_unprefixed_length));
+    if (wide_path.size() - 1 <= maximum_unprefixed_length)
+        return ByteString { utf8 };
+    Utf16View view { reinterpret_cast<char16_t const*>(wide_path.data()), wide_path.size() - 1 };
+    return view.to_byte_string();
 }
 
 // Cached SYSTEM_INFO::dwAllocationGranularity — the required alignment for MapViewOfFile offsets.

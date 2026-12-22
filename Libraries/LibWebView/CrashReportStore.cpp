@@ -120,7 +120,7 @@ static Error error_from_file_operation()
 
 static ErrorOr<Vector<wchar_t>> wide_path_in(Core::Directory const& directory, StringView name)
 {
-    return to_wide_string(LexicalPath::join(directory.path().string(), name).string());
+    return to_wide_path(LexicalPath::join(directory.path().string(), name).string());
 }
 
 static bool token_identifies(HANDLE token, TOKEN_INFORMATION_CLASS information_class, PSID owner)
@@ -261,7 +261,7 @@ static ErrorOr<void> finish_report_file(Core::File& file, UnixDateTime crashed_a
 
 static void remove_path(ByteString const& path)
 {
-    if (auto wide_path = to_wide_string(path); !wide_path.is_error())
+    if (auto wide_path = to_wide_path(path); !wide_path.is_error())
         DeleteFileW(wide_path.value().data());
 }
 

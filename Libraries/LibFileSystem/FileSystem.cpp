@@ -60,31 +60,48 @@ static ErrorOr<struct stat> stat_fd(int fd)
 // FIXME: Nativize the Windows half (DeleteFileW etc.) and map both platforms'
 //        errors into a portable taxonomy.
 #ifdef AK_OS_WINDOWS
+static Error error_from_file_removal_windows_error(DWORD error)
+{
+    switch (error) {
+    case ERROR_FILE_NOT_FOUND:
+    case ERROR_PATH_NOT_FOUND:
+        return Error::from_errno(ENOENT);
+    case ERROR_ACCESS_DENIED:
+        return Error::from_errno(EACCES);
+    case ERROR_DIR_NOT_EMPTY:
+        return Error::from_errno(ENOTEMPTY);
+    case ERROR_SHARING_VIOLATION:
+        return Error::from_errno(EBUSY);
+    default:
+        return Error::from_windows_error(error);
+    }
+}
+
 static ErrorOr<void> remove_file(StringView path)
 {
-    auto wide_path = TRY(to_wide_string(path));
-    if (::_wunlink(wide_path.data()) == 0)
+    auto wide_path = TRY(to_wide_path(path));
+    if (DeleteFileW(wide_path.data()))
         return {};
-    auto error = errno;
-    if (error != EACCES)
-        return Error::from_syscall("unlink"sv, error);
+    auto error = GetLastError();
+    if (error != ERROR_ACCESS_DENIED)
+        return error_from_file_removal_windows_error(error);
 
     auto attributes = GetFileAttributesW(wide_path.data());
     if (attributes == INVALID_FILE_ATTRIBUTES || !(attributes & FILE_ATTRIBUTE_READONLY) || (attributes & FILE_ATTRIBUTE_REPARSE_POINT)
         || !SetFileAttributesW(wide_path.data(), attributes & ~FILE_ATTRIBUTE_READONLY))
-        return Error::from_syscall("unlink"sv, error);
-    if (::_wunlink(wide_path.data()) == 0)
+        return error_from_file_removal_windows_error(error);
+    if (DeleteFileW(wide_path.data()))
         return {};
-    error = errno;
+    error = GetLastError();
     SetFileAttributesW(wide_path.data(), attributes);
-    return Error::from_syscall("unlink"sv, error);
+    return error_from_file_removal_windows_error(error);
 }
 
 ErrorOr<void> remove_directory(StringView path)
 {
-    auto wide_path = TRY(to_wide_string(path));
-    if (::_wrmdir(wide_path.data()) < 0)
-        return Error::from_syscall("rmdir"sv, errno);
+    auto wide_path = TRY(to_wide_path(path));
+    if (!RemoveDirectoryW(wide_path.data()))
+        return error_from_file_removal_windows_error(GetLastError());
     return {};
 }
 #else
@@ -193,7 +210,7 @@ bool is_directory(int fd)
 #ifdef AK_OS_WINDOWS
 bool is_link(StringView path)
 {
-    auto wide_path = to_wide_string(path);
+    auto wide_path = to_wide_path(path);
     if (wide_path.is_error())
         return false;
     auto attr = GetFileAttributesW(wide_path.value().data());
@@ -390,8 +407,8 @@ ErrorOr<void> move_file(StringView destination_path, StringView source_path, Pre
     // NOTE: Unlike POSIX rename(), MoveFileExW is not guaranteed to replace an existing
     //       destination atomically. MOVEFILE_COPY_ALLOWED provides the cross-volume
     //       copy-and-delete fallback that the POSIX implementation does by hand.
-    auto wide_source_path = TRY(to_wide_string(source_path));
-    auto wide_destination_path = TRY(to_wide_string(destination_path));
+    auto wide_source_path = TRY(to_wide_path(source_path));
+    auto wide_destination_path = TRY(to_wide_path(destination_path));
     if (rename_replacing_open_destination(wide_destination_path, wide_source_path))
         return {};
     if (!MoveFileExW(wide_source_path.data(), wide_destination_path.data(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_COPY_ALLOWED))
@@ -401,8 +418,8 @@ ErrorOr<void> move_file(StringView destination_path, StringView source_path, Pre
 
 ErrorOr<void> rename_without_replacing(StringView destination_path, StringView source_path)
 {
-    auto wide_source_path = TRY(to_wide_string(source_path));
-    auto wide_destination_path = TRY(to_wide_string(destination_path));
+    auto wide_source_path = TRY(to_wide_path(source_path));
+    auto wide_destination_path = TRY(to_wide_path(destination_path));
     if (MoveFileExW(wide_source_path.data(), wide_destination_path.data(), 0))
         return {};
     auto error = GetLastError();
@@ -537,7 +554,7 @@ ErrorOr<void> remove(StringView path, RecursionMode mode)
 #ifdef AK_OS_WINDOWS
 ErrorOr<u64> size_from_stat(StringView path)
 {
-    auto wide_path = TRY(to_wide_string(path));
+    auto wide_path = TRY(to_wide_path(path));
     WIN32_FILE_ATTRIBUTE_DATA attribute_data {};
     if (!GetFileAttributesExW(wide_path.data(), GetFileExInfoStandard, &attribute_data))
         return Error::from_windows_error();
@@ -548,7 +565,7 @@ ErrorOr<void> set_modification_time(StringView path, UnixDateTime time)
 {
     static constexpr i64 HUNDREDS_OF_NANOSECONDS_FROM_1601_TO_UNIX_EPOCH = 116'444'736'000'000'000;
 
-    auto wide_path = TRY(to_wide_string(path));
+    auto wide_path = TRY(to_wide_path(path));
     auto file = Core::Handle::adopt(CreateFileW(
         wide_path.data(),
         FILE_WRITE_ATTRIBUTES,
@@ -592,7 +609,7 @@ ErrorOr<DiskSpace> compute_disk_space(LexicalPath const& path)
     ULARGE_INTEGER free_bytes;
     ULARGE_INTEGER total_bytes;
 
-    auto wide_path = TRY(to_wide_string(path.string()));
+    auto wide_path = TRY(to_wide_path(path.string()));
     if (!GetDiskFreeSpaceExW(wide_path.data(), &free_bytes, &total_bytes, nullptr))
         return Error::from_windows_error();
 

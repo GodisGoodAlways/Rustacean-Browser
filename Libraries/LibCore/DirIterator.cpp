@@ -21,13 +21,8 @@
 namespace Core {
 
 #if defined(AK_OS_WINDOWS)
-// Lists a directory that the process which launched this one opened for it. Without a name to open, the directory is
-// listed through its handle.
-static ErrorOr<Vector<DirectoryEntry>> list_directory_through_broker(AccessBroker& broker, StringView path)
+static ErrorOr<Vector<DirectoryEntry>> list_directory_contents(HANDLE directory)
 {
-    auto directory_handle = TRY(broker.open_file(path, AccessBroker::File::Contents));
-    auto* directory = directory_handle.native();
-
     Vector<DirectoryEntry> entries;
     auto buffer = TRY(ByteBuffer::create_uninitialized(64 * KiB));
     // The first call starts the listing over, and each one after it goes on from where the last one stopped.
@@ -57,26 +52,64 @@ static ErrorOr<Vector<DirectoryEntry>> list_directory_through_broker(AccessBroke
     }
     return entries;
 }
+
+// Lists a directory that the process which launched this one opened for it. Without a name to open, the directory is
+// listed through its handle.
+static ErrorOr<Vector<DirectoryEntry>> list_directory_through_broker(AccessBroker& broker, StringView path)
+{
+    auto directory_handle = TRY(broker.open_file(path, AccessBroker::File::Contents));
+    return list_directory_contents(directory_handle.native());
+}
+
+// Lists a directory through a handle that this process opens with the prefix that makes Win32 take a long path
+// literally, so that a directory beyond MAX_PATH is not refused for its length.
+static ErrorOr<Vector<DirectoryEntry>> list_directory_through_path(StringView path)
+{
+    auto wide_path = TRY(to_wide_path(path));
+    auto* handle = CreateFileW(wide_path.data(), FILE_LIST_DIRECTORY, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr);
+    if (handle == INVALID_HANDLE_VALUE) {
+        switch (auto error = GetLastError()) {
+        case ERROR_FILE_NOT_FOUND:
+        case ERROR_PATH_NOT_FOUND:
+        case ERROR_INVALID_NAME:
+            return Error::from_errno(ENOENT);
+        case ERROR_ACCESS_DENIED:
+            return Error::from_errno(EACCES);
+        case ERROR_DIRECTORY:
+            return Error::from_errno(ENOTDIR);
+        default:
+            return Error::from_windows_error(error);
+        }
+    }
+    ScopeGuard close_handle = [&] { CloseHandle(handle); };
+    return list_directory_contents(handle);
+}
 #endif
 
 DirIterator::DirIterator(ByteString path, Flags flags)
     : m_path(move(path))
     , m_flags(flags)
 {
-    m_dir = opendir(m_path.characters());
-    if (!m_dir) {
-        m_error = Error::from_errno(errno);
 #if defined(AK_OS_WINDOWS)
-        // A process in a sandbox may be kept from opening anything by name, and then it has the process that launched
-        // it open the directories it may still list.
+    // NB: A process in a sandbox may be kept from opening anything by name, and then it has the process that launched
+    //     it open the directories it may still list.
+    auto entries = list_directory_through_path(m_path);
+    if (!entries.is_error()) {
+        m_entries_listed = entries.release_value();
+    } else {
+        m_error = entries.release_error();
         if (auto* broker = AccessBroker::the(); broker && m_error->code() == EACCES) {
-            if (auto entries = list_directory_through_broker(*broker, m_path); !entries.is_error()) {
-                m_entries_listed_through_broker = entries.release_value();
+            if (auto broker_entries = list_directory_through_broker(*broker, m_path); !broker_entries.is_error()) {
+                m_entries_listed = broker_entries.release_value();
                 m_error.clear();
             }
         }
-#endif
     }
+#else
+    m_dir = opendir(m_path.characters());
+    if (!m_dir)
+        m_error = Error::from_errno(errno);
+#endif
 }
 
 DirIterator::~DirIterator()
@@ -94,8 +127,8 @@ DirIterator::DirIterator(DirIterator&& other)
     , m_path(move(other.m_path))
     , m_flags(other.m_flags)
 #if defined(AK_OS_WINDOWS)
-    , m_entries_listed_through_broker(move(other.m_entries_listed_through_broker))
-    , m_next_entry_listed_through_broker(other.m_next_entry_listed_through_broker)
+    , m_entries_listed(move(other.m_entries_listed))
+    , m_next_entry_listed(other.m_next_entry_listed)
 #endif
 {
     other.m_dir = nullptr;
@@ -120,9 +153,9 @@ static constexpr bool dirent_has_d_type =
 bool DirIterator::advance_next()
 {
 #if defined(AK_OS_WINDOWS)
-    if (m_entries_listed_through_broker.has_value()) {
-        while (m_next_entry_listed_through_broker < m_entries_listed_through_broker->size()) {
-            auto const& entry = m_entries_listed_through_broker->at(m_next_entry_listed_through_broker++);
+    if (m_entries_listed.has_value()) {
+        while (m_next_entry_listed < m_entries_listed->size()) {
+            auto const& entry = m_entries_listed->at(m_next_entry_listed++);
             if (should_skip(entry))
                 continue;
             m_next = entry;

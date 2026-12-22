@@ -136,6 +136,33 @@ pub struct Database {
     database_path: Option<PathBuf>,
 }
 
+/// The path of a database in the form that SQLite opens literally. On Windows, SQLite adds its own ending to the
+/// path for the files that it makes beside the database, so a literal path keeps those files within the length that
+/// Win32 accepts in a deep folder.
+fn sqlite_path(database_path: &Path) -> Result<CString, Error> {
+    #[cfg(unix)]
+    let path_bytes = {
+        use std::os::unix::ffi::OsStrExt;
+
+        database_path.as_os_str().as_bytes().to_vec()
+    };
+    #[cfg(not(unix))]
+    let path_bytes = {
+        let path = database_path.to_string_lossy().replace('/', "\\");
+        let literal_path = if path.starts_with(r"\\?\") || path.starts_with(r"\\.\") {
+            path
+        } else if let Some(rest) = path.strip_prefix(r"\\") {
+            format!(r"\\?\UNC\{rest}")
+        } else if path.len() >= 2 && path.as_bytes()[1] == b':' {
+            format!(r"\\?\{path}")
+        } else {
+            path
+        };
+        literal_path.into_bytes()
+    };
+    CString::new(path_bytes).map_err(|_| Error::Message("Database path contains an embedded NUL"))
+}
+
 impl Database {
     pub fn create_memory_backed() -> Result<Self, Error> {
         Self::open(c":memory:", None)
@@ -145,12 +172,7 @@ impl Database {
     pub fn create(directory: &Path, name: &str) -> Result<Self, Error> {
         std::fs::create_dir_all(directory)?;
         let database_path = directory.join(format!("{name}.db"));
-
-        #[cfg(unix)]
-        let path_bytes = std::os::unix::ffi::OsStrExt::as_bytes(database_path.as_os_str()).to_vec();
-        #[cfg(not(unix))]
-        let path_bytes = database_path.to_string_lossy().into_owned().into_bytes();
-        let path = CString::new(path_bytes).map_err(|_| Error::Message("Database path contains an embedded NUL"))?;
+        let path = sqlite_path(&database_path)?;
 
         Self::open(&path, Some(database_path))
     }

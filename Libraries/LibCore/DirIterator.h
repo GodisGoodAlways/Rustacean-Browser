@@ -46,10 +46,11 @@ private:
     int m_flags;
 
 #if defined(AK_OS_WINDOWS)
-    // What is in the directory, where this process may not open it by name and had the process that launched it open
-    // it instead. A directory can then only be listed through its handle, which lists all of it at once.
-    Optional<Vector<DirectoryEntry>> m_entries_listed_through_broker;
-    size_t m_next_entry_listed_through_broker { 0 };
+    // What is in the directory, when this process listed it through a handle: one that the process that launched it
+    // opened, or one that it opens with the prefix that makes Win32 take a long path literally. A directory can then
+    // only be listed through its handle, which lists all of it at once.
+    Optional<Vector<DirectoryEntry>> m_entries_listed;
+    size_t m_next_entry_listed { 0 };
 #endif
 
     bool advance_next();

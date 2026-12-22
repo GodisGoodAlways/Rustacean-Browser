@@ -97,7 +97,7 @@ ErrorOr<void> Directory::ensure_directory(LexicalPath const& path, mode_t creati
     // We don't care if the directory already exists.
 #ifdef AK_OS_WINDOWS
     // NOTE: Windows directories have no POSIX permission bits; creation_mode is ignored.
-    auto wide_path = TRY(to_wide_string(path.string()));
+    auto wide_path = TRY(to_wide_path(path.string()));
     if (!CreateDirectoryW(wide_path.data(), nullptr) && GetLastError() != ERROR_ALREADY_EXISTS)
         return Error::from_windows_error();
 #else

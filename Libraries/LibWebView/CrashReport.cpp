@@ -60,7 +60,7 @@ ErrorOr<NonnullOwnPtr<CrashReport>> CrashReport::create(ProcessType process_type
         builder.appendff("{}/ladybird-crash-", directory);
         for (size_t i = 0; i < 6; ++i)
             builder.append(characters[get_random_uniform(characters.length())]);
-        auto path = TRY(to_wide_string(builder.string_view()));
+        auto path = TRY(to_wide_path(builder.string_view()));
         auto* handle = CreateFileW(path.data(), GENERIC_READ | GENERIC_WRITE, 0, nullptr, CREATE_NEW,
             FILE_ATTRIBUTE_TEMPORARY | FILE_FLAG_DELETE_ON_CLOSE, nullptr);
         if (handle == INVALID_HANDLE_VALUE) {

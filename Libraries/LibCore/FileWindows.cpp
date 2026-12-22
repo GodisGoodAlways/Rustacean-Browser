@@ -86,7 +86,7 @@ ErrorOr<void> File::open_path(StringView filename, mode_t)
     security_attributes.nLength = sizeof(security_attributes);
     security_attributes.bInheritHandle = has_flag(m_mode, OpenMode::KeepOnExec);
 
-    auto wide_filename = TRY(to_wide_string(filename));
+    auto wide_filename = TRY(to_wide_path(filename));
 
     // Share as permissively as POSIX opens do. FILE_FLAG_BACKUP_SEMANTICS allows opening
     // directories, which Core::Directory and the file:// directory listing depend on.
@@ -274,7 +274,7 @@ static struct stat stat_from_file_information(DWORD attributes, u64 file_size, F
 // FIXME: Unlike POSIX stat(), this doesn't follow symlinks (reparse points).
 ErrorOr<struct stat> File::stat(StringView path)
 {
-    auto wide_path = TRY(to_wide_string(path));
+    auto wide_path = TRY(to_wide_path(path));
     WIN32_FILE_ATTRIBUTE_DATA attribute_data = {};
     if (!GetFileAttributesExW(wide_path.data(), GetFileExInfoStandard, &attribute_data)) {
         auto error = GetLastError();

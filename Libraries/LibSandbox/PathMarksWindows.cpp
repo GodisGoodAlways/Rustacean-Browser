@@ -36,6 +36,31 @@ static DWORD rights_of(Access access)
     VERIFY_NOT_REACHED();
 }
 
+static bool is_ascii_alpha(wchar_t character)
+{
+    return (character >= L'a' && character <= L'z') || (character >= L'A' && character <= L'Z');
+}
+
+// The length of the root of a path that has the prefix that makes Win32 take it literally: "\\\\?\\C:\\" or
+// "\\\\?\\UNC\\server\\share\\".
+static size_t literal_root_length(Vector<wchar_t> const& path)
+{
+    if (path.size() >= 7 && path[0] == L'\\' && path[1] == L'\\' && path[2] == L'?' && path[3] == L'\\' && is_ascii_alpha(path[4]) && path[5] == L':' && path[6] == L'\\')
+        return 7;
+    if (path.size() >= 8 && _wcsnicmp(path.data(), L"\\\\?\\UNC\\", 8) == 0) {
+        for (size_t index = 8; index < path.size(); ++index) {
+            if (path[index] != L'\\')
+                continue;
+            for (size_t next = index + 1; next < path.size(); ++next) {
+                if (path[next] == L'\\')
+                    return next + 1;
+            }
+            break;
+        }
+    }
+    return 0;
+}
+
 static ErrorOr<void> make_directories(Vector<wchar_t> const& path)
 {
     auto attributes = GetFileAttributesW(path.data());
@@ -47,8 +72,11 @@ static ErrorOr<void> make_directories(Vector<wchar_t> const& path)
     parent.take_last();
     while (!parent.is_empty() && parent.last() != L'\\')
         parent.take_last();
-    if (parent.size() > 1) {
-        parent.last() = L'\0';
+    if (!parent.is_empty())
+        parent.take_last();
+    auto root_length = literal_root_length(parent);
+    if (root_length > 0 && parent.size() > root_length) {
+        TRY(parent.try_append(L'\0'));
         TRY(make_directories(parent));
     }
 
@@ -178,14 +206,18 @@ ErrorOr<void> mark_paths_for_helper(Policy const& policy, HelperTokens const& to
 
     auto try_to_mark = [&](StringView path, Access access) -> ErrorOr<void> {
         auto wide_path = TRY(absolute_path(path));
-        TRY(wide_path.try_append(L'\0'));
         if (is_on_another_machine(wide_path))
             return {};
 
+        // NB: A path is opened with the prefix that makes Win32 take it literally, so that a path longer than
+        //     MAX_PATH is not refused for its length.
+        auto literal_wide_path = TRY(to_literal_wide_path(wide_path));
+        TRY(literal_wide_path.try_append(L'\0'));
+
         // NB: What a helper writes to is a directory of its own, which it may be the first to use.
         if (access == Access::ReadWrite)
-            TRY(make_directories(wide_path));
-        auto attributes = GetFileAttributesW(wide_path.data());
+            TRY(make_directories(literal_wide_path));
+        auto attributes = GetFileAttributesW(literal_wide_path.data());
         if (attributes == INVALID_FILE_ATTRIBUTES)
             return {};
         auto is_directory = (attributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
@@ -193,17 +225,17 @@ ErrorOr<void> mark_paths_for_helper(Policy const& policy, HelperTokens const& to
         // NB: The system refuses a writer with too little integrity whoever the path is open to, so this comes before
         //     the token is asked about.
         if (access == Access::ReadWrite)
-            TRY(open_to_writers_of_low_integrity(wide_path.data(), user_sid));
+            TRY(open_to_writers_of_low_integrity(literal_wide_path.data(), user_sid));
 
         // The system holds the token of a helper against who a path is open to twice, and the token has to be allowed
         // both times. Once it counts for what the policy of the helper is allowed. The other time it counts for the
         // user, and for little else that the user is: not for a group that the user may only be allowed through, as
         // on a drive for data, which is open to whoever is logged on.
-        if (!TRY(token_is_allowed(token, wide_path.data(), rights_of(access)))) {
-            TRY(open_to(wide_path.data(), policy_sid, rights_of(access), is_directory));
-            if (!TRY(token_is_allowed(token, wide_path.data(), rights_of(access))))
-                TRY(open_to(wide_path.data(), user_sid, rights_of(access), is_directory));
-            if (!TRY(token_is_allowed(token, wide_path.data(), rights_of(access))))
+        if (!TRY(token_is_allowed(token, literal_wide_path.data(), rights_of(access)))) {
+            TRY(open_to(literal_wide_path.data(), policy_sid, rights_of(access), is_directory));
+            if (!TRY(token_is_allowed(token, literal_wide_path.data(), rights_of(access))))
+                TRY(open_to(literal_wide_path.data(), user_sid, rights_of(access), is_directory));
+            if (!TRY(token_is_allowed(token, literal_wide_path.data(), rights_of(access))))
                 return Error::from_string_literal("The path is still not open to the helper");
         }
         return {};

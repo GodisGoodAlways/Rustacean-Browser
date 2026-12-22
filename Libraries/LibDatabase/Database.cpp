@@ -15,6 +15,10 @@
 
 #include <sqlite3.h>
 
+#if defined(AK_OS_WINDOWS)
+#    include <AK/Windows.h>
+#endif
+
 namespace Database {
 
 static constexpr StringView sql_error(int error_code)
@@ -74,7 +78,14 @@ ErrorOr<NonnullRefPtr<Database>> Database::create(ByteString const& directory, S
     TRY(Core::Directory::create(directory, Core::Directory::CreateDirectories::Yes));
     LexicalPath database_path { ByteString::formatted("{}/{}.db", directory, name) };
     sqlite3* sql_database { nullptr };
+#if defined(AK_OS_WINDOWS)
+    // SQLite adds its own ending to the path for the files that it makes beside the database, so give it a literal
+    // path from the start. A path in a deep portable folder then stays within the length that Win32 accepts.
+    auto sqlite_database_path = TRY(to_literal_utf8_path(database_path.string(), 0));
+    SQL_TRY(sqlite3_open(sqlite_database_path.characters(), &sql_database));
+#else
     SQL_TRY(sqlite3_open(database_path.string().characters(), &sql_database));
+#endif
     return create(sql_database, options, database_path);
 }
 
