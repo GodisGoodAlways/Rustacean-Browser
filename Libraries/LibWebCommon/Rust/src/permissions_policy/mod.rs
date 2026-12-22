@@ -16,16 +16,17 @@ pub enum PolicyControlledFeature {
     Autoplay = 0,
     Camera = 1,
     CrossOriginIsolated = 2,
-    EncryptedMedia = 3,
-    FocusWithoutUserActivation = 4,
-    Fullscreen = 5,
-    Gamepad = 6,
-    Geolocation = 7,
-    Microphone = 8,
-    PictureInPicture = 9,
-    PublickeyCredentialsCreate = 10,
-    PublickeyCredentialsGet = 11,
-    WindowManagement = 12,
+    DisplayCapture = 3,
+    EncryptedMedia = 4,
+    FocusWithoutUserActivation = 5,
+    Fullscreen = 6,
+    Gamepad = 7,
+    Geolocation = 8,
+    Microphone = 9,
+    PictureInPicture = 10,
+    PublickeyCredentialsCreate = 11,
+    PublickeyCredentialsGet = 12,
+    WindowManagement = 13,
 }
 
 impl PolicyControlledFeature {
@@ -34,16 +35,17 @@ impl PolicyControlledFeature {
             0 => Self::Autoplay,
             1 => Self::Camera,
             2 => Self::CrossOriginIsolated,
-            3 => Self::EncryptedMedia,
-            4 => Self::FocusWithoutUserActivation,
-            5 => Self::Fullscreen,
-            6 => Self::Gamepad,
-            7 => Self::Geolocation,
-            8 => Self::Microphone,
-            9 => Self::PictureInPicture,
-            10 => Self::PublickeyCredentialsCreate,
-            11 => Self::PublickeyCredentialsGet,
-            12 => Self::WindowManagement,
+            3 => Self::DisplayCapture,
+            4 => Self::EncryptedMedia,
+            5 => Self::FocusWithoutUserActivation,
+            6 => Self::Fullscreen,
+            7 => Self::Gamepad,
+            8 => Self::Geolocation,
+            9 => Self::Microphone,
+            10 => Self::PictureInPicture,
+            11 => Self::PublickeyCredentialsCreate,
+            12 => Self::PublickeyCredentialsGet,
+            13 => Self::WindowManagement,
             _ => return None,
         })
     }
@@ -53,6 +55,7 @@ impl PolicyControlledFeature {
             Self::Autoplay => "autoplay",
             Self::Camera => "camera",
             Self::CrossOriginIsolated => "cross-origin-isolated",
+            Self::DisplayCapture => "display-capture",
             Self::EncryptedMedia => "encrypted-media",
             Self::FocusWithoutUserActivation => "focus-without-user-activation",
             Self::Fullscreen => "fullscreen",
@@ -78,6 +81,7 @@ impl PolicyControlledFeature {
             Self::Autoplay
             | Self::Camera
             | Self::CrossOriginIsolated
+            | Self::DisplayCapture
             | Self::EncryptedMedia
             | Self::Fullscreen
             | Self::Geolocation

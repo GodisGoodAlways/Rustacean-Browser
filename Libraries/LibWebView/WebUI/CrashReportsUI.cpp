@@ -33,6 +33,8 @@ static StringView plain_process_name(StringView process)
         return "Audio process"sv;
     if (process == "rustacean-camera"sv)
         return "Camera process"sv;
+    if (process == "rustacean-screen"sv)
+        return "Screen capture process"sv;
     if (process == "rustacean-video"sv || process == "VideoDecoderServer"sv)
         return "Video decoder"sv;
     if (process == "rustacean-webrtc"sv || process == "WebRTCClient"sv)

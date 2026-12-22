@@ -35,6 +35,8 @@ Optional<ProcessType> process_type_from_name(StringView name)
         return ProcessType::AudioServer;
     if (name == "rustacean-camera"sv)
         return ProcessType::CameraServer;
+    if (name == "rustacean-screen"sv)
+        return ProcessType::ScreenCaptureServer;
     if (name == "rustacean-video"sv)
         return ProcessType::VideoDecoderServer;
     if (name == "rustacean-webrtc"sv)
@@ -68,6 +70,8 @@ StringView process_name_from_type(ProcessType type)
         return "rustacean-audio"sv;
     case ProcessType::CameraServer:
         return "rustacean-camera"sv;
+    case ProcessType::ScreenCaptureServer:
+        return "rustacean-screen"sv;
     case ProcessType::VideoDecoderServer:
         return "rustacean-video"sv;
     case ProcessType::WebRTCClient:

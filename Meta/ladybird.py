@@ -470,6 +470,7 @@ HELPER_EXECUTABLE_NAMES = {
     "MediaServer": "rustacean-media",
     "ProcessReaper": "rustacean-reaper",
     "RequestServer": "rustacean-net",
+    "ScreenCaptureServer": "rustacean-screen",
     "SystemProbe": "rustacean-probe",
     "VideoDecoderServer": "rustacean-video",
     "WebContent": "rustacean-render",

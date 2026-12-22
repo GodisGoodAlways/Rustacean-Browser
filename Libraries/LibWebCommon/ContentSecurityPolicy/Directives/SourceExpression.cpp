@@ -9,36 +9,25 @@
 
 namespace Web::ContentSecurityPolicy::Directives {
 
-static FFI::FfiSourceExpressionInput input_from_utf16(Utf16View string)
-{
-    if (string.has_ascii_storage())
-        return { string.ascii_bytes().data(), nullptr, nullptr, string.length_in_code_units() };
-    if (string.has_latin1_storage())
-        return { nullptr, string.latin1_span().data(), nullptr, string.length_in_code_units() };
-    return { nullptr, nullptr, reinterpret_cast<u16 const*>(string.utf16_span().data()), string.length_in_code_units() };
-}
-
-// https://w3c.github.io/webappsec-csp/#source-expressions
+// https://w3c.github.io/webappsec-csp/#source-expression
+// NB: libfetch_rust parses source expressions, see LibFetch/Rust/src/content_security_policy/source_expression.rs.
 Optional<SourceExpressionParseResult> parse_source_expression(Production production, Utf16View input)
 {
-    auto result = FFI::web_common_parse_source_expression(static_cast<FFI::Production>(production), input_from_utf16(input));
-    if (!result.is_valid)
+    FFI::FfiSourceExpression parts {};
+    auto matches = input.has_latin1_storage()
+        ? FFI::webcommon_csp_parse_source_expression(to_underlying(production), input.latin1_span(), {}, &parts)
+        : FFI::webcommon_csp_parse_source_expression(to_underlying(production), {}, { reinterpret_cast<u16 const*>(input.utf16_span().data()), input.length_in_code_units() }, &parts);
+    if (!matches)
         return {};
 
-    auto optional_view = [&](FFI::FfiOptionalSpan span) -> Optional<Utf16View> {
-        if (!span.has_value)
+    auto view_of = [&](FFI::FfiSourceExpressionPart const& part) -> Optional<Utf16View> {
+        if (!part.has_value)
             return {};
-        return input.substring_view(span.offset, span.length);
+        return input.substring_view(part.start, part.end - part.start);
     };
-
     return SourceExpressionParseResult {
-        .scheme_part = optional_view(result.scheme_part),
-        .host_part = optional_view(result.host_part),
-        .port_part = optional_view(result.port_part),
-        .path_part = optional_view(result.path_part),
-        .keyword_source = optional_view(result.keyword_source),
-        .base64_value = optional_view(result.base64_value),
-        .hash_algorithm = optional_view(result.hash_algorithm),
+        .base64_value = view_of(parts.base64_value),
+        .hash_algorithm = view_of(parts.hash_algorithm),
     };
 }
 

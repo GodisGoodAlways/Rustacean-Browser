@@ -154,14 +154,16 @@ pub fn parse_content_disposition(header_value: &[u8]) -> ContentDisposition {
         }
     }
 
-    ContentDisposition {
-        is_attachment,
-        filename: if extended_filename.is_some() {
-            extended_filename
-        } else {
-            filename
-        },
-    }
+    // NB: An empty filename* does not win over filename, and an empty filename leaves no filename.
+    let filename = if extended_filename.as_ref().is_some_and(|name| !name.is_empty()) {
+        extended_filename
+    } else if filename.as_ref().is_some_and(|name| !name.is_empty()) {
+        filename
+    } else {
+        None
+    };
+
+    ContentDisposition { is_attachment, filename }
 }
 
 #[cfg(test)]
@@ -207,7 +209,7 @@ mod tests {
         assert_eq!(disposition.filename.as_deref(), Some(&b"UTF-8"[..]));
 
         let disposition = parse_content_disposition(b"attachment; filename*=UTF-8''");
-        assert_eq!(disposition.filename.as_deref(), Some(&b""[..]));
+        assert_eq!(disposition.filename, None);
     }
 
     #[test]
@@ -220,5 +222,11 @@ mod tests {
 
         let disposition = parse_content_disposition(b"attachment; filename*=\"UTF-8''chosen%20name.txt\"");
         assert_eq!(disposition.filename.as_deref(), Some(&b"chosen name.txt"[..]));
+
+        let disposition = parse_content_disposition(b"attachment; filename=fallback.txt; filename*=UTF-8''");
+        assert_eq!(disposition.filename.as_deref(), Some(&b"fallback.txt"[..]));
+
+        let disposition = parse_content_disposition(b"attachment; filename=\"\"");
+        assert_eq!(disposition.filename, None);
     }
 }

@@ -15,6 +15,7 @@ mod rust_demangle;
 #[path = "../../../RustPanic.rs"]
 mod rust_panic;
 
+pub mod authentication;
 pub mod cache;
 pub mod content_disposition;
 pub mod cookie;
