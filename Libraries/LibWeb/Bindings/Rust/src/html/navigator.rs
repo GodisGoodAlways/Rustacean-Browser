@@ -35,6 +35,7 @@ use crate::bindings::interface::{
 use crate::bindings::promise::deferred_invoke;
 use crate::bindings::world::{self, BrandedCallContext, StoredPromise};
 use crate::bindings::{Exception, WebIdlResult};
+use crate::bluetooth::bluetooth::Bluetooth;
 use crate::clipboard::clipboard::Clipboard;
 use crate::credential_management::credentials_container::CredentialsContainer;
 use crate::encrypted_media_extensions::algorithms::{
@@ -52,15 +53,19 @@ use crate::geolocation::geolocation::Geolocation;
 use crate::html::fetch_client::FetchClient;
 use crate::html::mime_type_array::MimeTypeArray;
 use crate::html::navigator_mixins;
+use crate::html::navigator_ua_data::NavigatorUAData;
 use crate::html::plugin_array::PluginArray;
 use crate::html::user_activation::UserActivation;
 use crate::html::window_or_worker_global_scope::{GlobalScopeObjects, global_scope_object_in, global_scope_objects};
+use crate::keyboard::keyboard::Keyboard;
 use crate::media_capabilities_api::media_capabilities::{self, MediaCapabilities};
 use crate::media_session::media_session::MediaSession;
+use crate::network_information::network_information::NetworkInformation;
 use crate::permissions_api::permissions::Permissions;
 use crate::permissions_policy::permissions_policy::PolicyControlledFeature;
 use crate::service_worker::service_worker_container::ServiceWorkerContainer;
 use crate::storage_api::storage_manager::StorageManager;
+use crate::web_gpu::gpu::GPU;
 use crate::web_locks::lock_manager::LockManager;
 
 /// The objects of a Navigator that web_html_navigator_object() reads.
@@ -84,6 +89,7 @@ unsafe extern "C" {
     fn web_html_navigator_object(navigator: *mut c_void, which: NavigatorObject) -> *mut c_void;
     fn web_html_navigator_boolean(navigator: *mut c_void, which: NavigatorBoolean) -> bool;
     fn web_html_beacon_keepalive_maximum_size() -> u64;
+    safe fn web_html_max_touch_points() -> i32;
 }
 
 /// https://html.spec.whatwg.org/multipage/system-state.html#navigator
@@ -362,8 +368,7 @@ pub(crate) fn max_touch_points(_: &CppInterface, _: &BrandedCallContext<'_>) -> 
 
 /// The maximum number of simultaneous touch contacts that the device supports.
 pub(crate) fn maximum_touch_points() -> i32 {
-    // FIXME: Implement this for touch-capable devices.
-    0
+    web_html_max_touch_points()
 }
 
 /// https://html.spec.whatwg.org/multipage/interaction.html#dom-navigator-useractivation
@@ -473,6 +478,61 @@ pub(crate) fn permissions(this: &CppInterface, cx: &BrandedCallContext<'_>) -> W
 pub(crate) fn cookie_enabled(_: &CppInterface, _: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
     // FIXME: Hook up to Agent level state
     Ok(true)
+}
+
+/// https://wicg.github.io/ua-client-hints/#dom-navigator-useragentdata
+pub(crate) fn user_agent_data(this: &CppInterface, cx: &BrandedCallContext<'_>) -> WebIdlResult<Ref<NavigatorUAData>> {
+    Ok(navigator_rust_object(
+        this,
+        cx,
+        |objects| &objects.user_agent_data,
+        |vm, _, realm| NavigatorUAData::create(vm, realm),
+    ))
+}
+
+/// https://wicg.github.io/netinfo/#dom-navigator-connection
+pub(crate) fn connection(this: &CppInterface, cx: &BrandedCallContext<'_>) -> WebIdlResult<Ref<NetworkInformation>> {
+    Ok(navigator_rust_object(
+        this,
+        cx,
+        |objects| &objects.network_information,
+        |vm, _, realm| NetworkInformation::create(vm, realm),
+    ))
+}
+
+/// https://gpuweb.github.io/gpuweb/#dom-navigator-gpu
+pub(crate) fn gpu(this: &CppInterface, cx: &BrandedCallContext<'_>) -> WebIdlResult<Ref<GPU>> {
+    Ok(navigator_rust_object(
+        this,
+        cx,
+        |objects| &objects.gpu,
+        |vm, _, _| GPU::create(vm),
+    ))
+}
+
+/// https://webbluetoothcg.github.io/web-bluetooth/#dom-navigator-bluetooth
+pub(crate) fn bluetooth(this: &CppInterface, cx: &BrandedCallContext<'_>) -> WebIdlResult<Ref<Bluetooth>> {
+    Ok(navigator_rust_object(
+        this,
+        cx,
+        |objects| &objects.bluetooth,
+        |vm, _, realm| Bluetooth::create(vm, realm),
+    ))
+}
+
+/// https://w3c.github.io/keyboard-map/#dom-navigator-keyboard
+pub(crate) fn keyboard(this: &CppInterface, cx: &BrandedCallContext<'_>) -> WebIdlResult<Ref<Keyboard>> {
+    Ok(navigator_rust_object(
+        this,
+        cx,
+        |objects| &objects.keyboard,
+        |vm, _, _| Keyboard::create(vm),
+    ))
+}
+
+/// Legacy NavigatorID.doNotTrack, which Chrome exposes as null.
+pub(crate) fn do_not_track(_: &CppInterface, _: &BrandedCallContext<'_>) -> WebIdlResult<Option<Utf16String>> {
+    Ok(None)
 }
 
 /// https://html.spec.whatwg.org/multipage/system-state.html#dom-navigator-plugins

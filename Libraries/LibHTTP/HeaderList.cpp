@@ -6,7 +6,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <AK/AllOf.h>
 #include <LibHTTP/HeaderList.h>
 #include <LibHTTP/RustFFI.h>
 #include <LibHTTP/RustInterop.h>
@@ -25,12 +24,12 @@ static void append_string_from_ffi(void* ctx, ReadonlyBytes bytes)
 
 NonnullRefPtr<HeaderList const> HeaderList::with_normalized_values() const
 {
-    if (all_of(m_headers, [](auto const& header) { return is_header_value(header.value); }))
-        return *this;
-
     auto normalized_headers = create();
-    for (auto const& header : m_headers)
-        normalized_headers->append_with_normalized_name({ header.name, normalize_header_value(header.value) });
+    auto changed = FFI::http_header_list_with_normalized_values(lend_to_ffi(m_headers).span(), normalized_headers.ptr(), [](void* ctx, ReadonlyBytes name, ReadonlyBytes value) {
+        static_cast<HeaderList*>(ctx)->append_with_normalized_name({ ByteString { name }, ByteString { value } });
+    });
+    if (!changed)
+        return *this;
     return normalized_headers;
 }
 
@@ -112,58 +111,42 @@ void HeaderList::append(Header header)
 // https://fetch.spec.whatwg.org/#concept-header-list-delete
 void HeaderList::delete_(StringView name)
 {
-    // To delete a header name name from a header list list, remove all headers whose name is a byte-case-insensitive
-    // match for name from list.
-    m_headers.remove_all_matching([&](auto const& header) {
-        return header.name.equals_ignoring_ascii_case(name);
+    Vector<size_t, 4> removed;
+    FFI::http_header_list_delete(lend_to_ffi(m_headers).span(), name.bytes(), &removed, [](void* ctx, size_t index) {
+        static_cast<Vector<size_t, 4>*>(ctx)->append(index);
     });
+    for (auto it = removed.rbegin(); it != removed.rend(); ++it)
+        m_headers.remove(*it);
 }
 
 // https://fetch.spec.whatwg.org/#concept-header-list-set
 void HeaderList::set(Header header)
 {
-    // 1. If list contains name, then set the value of the first such header to value and remove the others.
-    auto it = m_headers.find_if([&](auto const& existing_header) {
-        return existing_header.name.equals_ignoring_ascii_case(header.name);
+    Vector<size_t, 4> removed;
+    auto result = FFI::http_header_list_set(lend_to_ffi(m_headers).span(), header.name.bytes(), &removed, [](void* ctx, size_t index) {
+        static_cast<Vector<size_t, 4>*>(ctx)->append(index);
     });
-
-    if (it != m_headers.end()) {
-        it->value = move(header.value);
-
-        size_t i = 0;
-        m_headers.remove_all_matching([&](auto const& existing_header) {
-            if (i++ <= it.index())
-                return false;
-
-            return existing_header.name.equals_ignoring_ascii_case(it->name);
-        });
-    }
-    // 2. Otherwise, append header (name, value) to list.
-    else {
+    if (!result.found) {
         append(move(header));
+        return;
     }
+    m_headers[result.position].value = move(header.value);
+    for (auto it = removed.rbegin(); it != removed.rend(); ++it)
+        m_headers.remove(*it);
 }
 
 // https://fetch.spec.whatwg.org/#concept-header-list-combine
 void HeaderList::combine(Header header)
 {
-    // 1. If list contains name, then set the value of the first such header to its value, followed by 0x2C 0x20,
-    //    followed by value.
-    auto matching_header = m_headers.first_matching([&](auto const& existing_header) {
-        return existing_header.name.equals_ignoring_ascii_case(header.name);
+    ByteString combined;
+    auto result = FFI::http_header_list_combine(lend_to_ffi(m_headers).span(), header.name.bytes(), header.value.bytes(), &combined, [](void* ctx, ReadonlyBytes bytes) {
+        *static_cast<ByteString*>(ctx) = ByteString { bytes };
     });
-
-    if (matching_header.has_value()) {
-        ByteString combined;
-        FFI::http_header_list_combine_value(matching_header->value.bytes(), header.value.bytes(), &combined, [](void* ctx, ReadonlyBytes bytes) {
-            *static_cast<ByteString*>(ctx) = ByteString { bytes };
-        });
-        matching_header->value = move(combined);
-    }
-    // 2. Otherwise, append (name, value) to list.
-    else {
+    if (!result.found) {
         append(move(header));
+        return;
     }
+    m_headers[result.position].value = move(combined);
 }
 
 // https://fetch.spec.whatwg.org/#concept-header-list-sort-and-combine

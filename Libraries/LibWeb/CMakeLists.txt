@@ -540,16 +540,21 @@ endif()
 
 # Compile-time parser for the four user-agent style sheets, emitting static Rust tables into the build directory
 # so renderer processes share them in read-only library pages without parsing at startup.
-build_rust_binary(
-    MANIFEST_PATH Rust/ua_stylesheet_compiler/Cargo.toml
-    CRATE_NAME ua_stylesheet_compiler
-    BINARY_NAME ua_stylesheet_compiler
-    OUTPUT_PATH_VAR UA_STYLESHEET_COMPILER_BINARY
-    # The LibGC bindings, which libweb_rust depends on, link the library by name on Windows.
-    IMPORT_LIBRARIES LibGC
-    # The program defines the few C++ symbols that parsing a style sheet reaches, and none of the others of libweb_rust.
-    WITHOUT_UNREACHED_CXX_SYMBOLS
-)
+if (CMAKE_CROSSCOMPILING AND UA_STYLESHEET_COMPILER_HOST_BINARY)
+    # The compiler runs on the build machine, so a cross build takes a host build of it.
+    set(UA_STYLESHEET_COMPILER_BINARY "${UA_STYLESHEET_COMPILER_HOST_BINARY}")
+else()
+    build_rust_binary(
+        MANIFEST_PATH Rust/ua_stylesheet_compiler/Cargo.toml
+        CRATE_NAME ua_stylesheet_compiler
+        BINARY_NAME ua_stylesheet_compiler
+        OUTPUT_PATH_VAR UA_STYLESHEET_COMPILER_BINARY
+        # The LibGC bindings, which libweb_rust depends on, link the library by name on Windows.
+        IMPORT_LIBRARIES LibGC
+        # The program defines the few C++ symbols that parsing a style sheet reaches, and none of the others of libweb_rust.
+        WITHOUT_UNREACHED_CXX_SYMBOLS
+    )
+endif()
 set(PREPARSED_UA_STYLESHEETS_RS "${CMAKE_CURRENT_BINARY_DIR}/CSS/PreparsedUserAgentStyleSheets.rs")
 add_custom_command(
     OUTPUT "${PREPARSED_UA_STYLESHEETS_RS}"

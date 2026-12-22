@@ -6,6 +6,8 @@
 
 #include <Compositor/BackingStoreFactory.h>
 #include <Compositor/ConnectionFromClient.h>
+#include <Compositor/ConnectionFromPresentation.h>
+#include <Compositor/ConnectionFromWebContent.h>
 #include <Compositor/FontSkia.h>
 #include <Compositor/MainDispatchQueue.h>
 #include <Compositor/OpenGLContext.h>
@@ -127,7 +129,7 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
     if (force_fontconfig)
         Compositor::set_font_rasterizer(Compositor::FontRasterizer::FreeType);
 
-#if defined(AK_OS_LINUX)
+#if defined(AK_OS_LINUX) && !defined(AK_OS_ANDROID)
     // NB: The GPU driver starts threads, and Landlock does not confine a thread that already runs. Seccomp covers every
     //     thread, so the rest of the sandbox can wait until the driver is done with the syscalls that only its setup uses.
     if (!disable_sandbox)
@@ -162,8 +164,10 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
 
     Core::CrashHandler::refresh_loaded_images();
 
+#if !defined(AK_OS_ANDROID)
     if (!disable_sandbox)
         TRY(Compositor::apply_sandbox(mach_server_name, cache_path, resource_root));
+#endif
 
     Optional<Gfx::GpuDeviceIdentity> gpu_device_identity;
     Optional<Gfx::DrmRenderNode> gpu_render_node;

@@ -26,35 +26,37 @@ if (APPLE)
     target_link_libraries(requestserver_service INTERFACE "-framework CoreFoundation" "-framework Security")
 endif()
 
-test_rust_crate(MANIFEST_PATH Rust/Cargo.toml CRATE_NAME requestserver_service
-    ENVIRONMENT "PYTHON=${Python3_EXECUTABLE}")
-# The unit tests run the whole service, and so link what the executable does.
-add_dependencies(requestserver_service-test AK LibUnicode LibURL)
+if (NOT ANDROID)
+    test_rust_crate(MANIFEST_PATH Rust/Cargo.toml CRATE_NAME requestserver_service
+        ENVIRONMENT "PYTHON=${Python3_EXECUTABLE}")
+    # The unit tests run the whole service, and so link what the executable does.
+    add_dependencies(requestserver_service-test AK LibUnicode LibURL)
 
-add_executable(RequestServer main.cpp)
-if (LINUX)
-    target_sources(RequestServer PRIVATE CertificateBundleLinux.cpp SandboxLinux.cpp)
-elseif (APPLE)
-    target_sources(RequestServer PRIVATE SandboxMacOS.cpp)
+    add_executable(RequestServer main.cpp)
+    if (LINUX)
+        target_sources(RequestServer PRIVATE CertificateBundleLinux.cpp SandboxLinux.cpp)
+    elseif (APPLE)
+        target_sources(RequestServer PRIVATE SandboxMacOS.cpp)
+    endif()
+    target_include_directories(RequestServer PRIVATE ${LADYBIRD_SOURCE_DIR}/Services/)
+
+    target_link_libraries(RequestServer PRIVATE LibCore LibMain LibSandbox requestserver_service CURL::libcurl OpenSSL::Crypto OpenSSL::SSL mimalloc)
+
+    if (WIN32)
+        ladybird_windows_bin(RequestServer CONSOLE)
+        # The crate takes the transport that the UI process hands over from LibIPC.
+        target_link_libraries(RequestServer PRIVATE LibIPC)
+    endif()
+
+    if (${CMAKE_SYSTEM_NAME} MATCHES "SunOS")
+        # Solaris has socket and networking related functions in two extra libraries
+        target_link_libraries(RequestServer PRIVATE nsl socket)
+    endif()
+    if (HAIKU)
+        # Haiku has networking related functions in the network library
+        target_link_libraries(RequestServer PRIVATE network)
+    endif()
+
+    set_target_properties(RequestServer PROPERTIES OUTPUT_NAME rustacean-net)
+    ladybird_sign_helper_process(RequestServer)
 endif()
-target_include_directories(RequestServer PRIVATE ${LADYBIRD_SOURCE_DIR}/Services/)
-
-target_link_libraries(RequestServer PRIVATE LibCore LibMain LibSandbox requestserver_service CURL::libcurl OpenSSL::Crypto OpenSSL::SSL mimalloc)
-
-if (WIN32)
-    ladybird_windows_bin(RequestServer CONSOLE)
-    # The crate takes the transport that the UI process hands over from LibIPC.
-    target_link_libraries(RequestServer PRIVATE LibIPC)
-endif()
-
-if (${CMAKE_SYSTEM_NAME} MATCHES "SunOS")
-    # Solaris has socket and networking related functions in two extra libraries
-    target_link_libraries(RequestServer PRIVATE nsl socket)
-endif()
-if (HAIKU)
-    # Haiku has networking related functions in the network library
-    target_link_libraries(RequestServer PRIVATE network)
-endif()
-
-set_target_properties(RequestServer PROPERTIES OUTPUT_NAME rustacean-net)
-ladybird_sign_helper_process(RequestServer)

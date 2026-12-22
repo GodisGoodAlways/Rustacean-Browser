@@ -63,7 +63,7 @@ ErrorOr<RefPtr<Core::ProcessLaunchSandbox>> prepare_launch(Policy const&)
 }
 #endif
 
-#if !defined(AK_OS_LINUX) && !defined(AK_OS_MACOS) && !defined(AK_OS_WINDOWS)
+#if (!defined(AK_OS_LINUX) || defined(AK_OS_ANDROID)) && !defined(AK_OS_MACOS) && !defined(AK_OS_WINDOWS)
 ErrorOr<void> enter(Policy const&)
 {
     return {};
@@ -106,7 +106,7 @@ ErrorOr<void> configure_runtime()
     return {};
 }
 
-#if defined(AK_OS_LINUX)
+#if defined(AK_OS_LINUX) && !defined(AK_OS_ANDROID)
 ErrorOr<void> add_path_if_exists(Vector<PathRule>& paths, StringView path, PathRule::Access access)
 {
     auto path_bytes = path.to_byte_string();
@@ -828,7 +828,7 @@ ErrorOr<void> apply_macos_sandbox(SeatbeltProfile const& options)
 }
 #endif
 
-#if defined(AK_OS_LINUX)
+#if defined(AK_OS_LINUX) && !defined(AK_OS_ANDROID)
 static ErrorOr<size_t> count_threads()
 {
     auto* directory = opendir("/proc/self/task");

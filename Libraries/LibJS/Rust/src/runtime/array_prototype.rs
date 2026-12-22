@@ -2004,7 +2004,7 @@ fn flatten_into_array(
 
         if depth > 0.0 && value.is_array(vm)? {
             if vm.did_reach_stack_space_limit() {
-                return vm.throw_completion(ErrorKind::InternalError, ErrorType::CallStackSizeExceeded, &[]);
+                return vm.throw_completion(ErrorKind::RangeError, ErrorType::CallStackSizeExceeded, &[]);
             }
 
             let length = length_of_array_like(vm, &value.as_object())?;

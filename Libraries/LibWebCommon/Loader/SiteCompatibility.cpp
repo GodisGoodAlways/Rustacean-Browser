@@ -4,134 +4,98 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <AK/GenericLexer.h>
-#include <AK/JsonArray.h>
-#include <AK/JsonObject.h>
-#include <AK/StringBuilder.h>
 #include <LibURL/Parser.h>
 #include <LibWebCommon/Loader/SiteCompatibility.h>
+#include <LibWebCommon/RustFFI.h>
 
 namespace Web {
 
-// Only a site's own serialization is accepted, such as "https://example.com", so a rule can't name a subdomain, port or
-// path that matching would ignore.
-static ErrorOr<URL::Site> parse_site(StringView serialized_site)
+static URL::Site site_from_serialized_site(StringView serialized_site)
 {
     auto url = URL::Parser::basic_parse(serialized_site);
-    if (!url.has_value())
-        return Error::from_string_literal("Site-compatibility rule sites must be URLs");
-
+    VERIFY(url.has_value());
     auto origin = url->origin();
-    if (origin.is_opaque())
-        return Error::from_string_literal("Site-compatibility rule sites must not be opaque");
-
-    auto site = URL::Site::obtain(origin);
-    if (site.serialize() != serialized_site)
-        return Error::from_string_literal("Site-compatibility rule sites must be serialized sites, such as https://example.com");
-    return site;
+    VERIFY(!origin.is_opaque());
+    return URL::Site::obtain(origin);
 }
 
-static ErrorOr<Vector<UserAgentTransformation>> parse_user_agent_transformations(JsonObject const& object)
+static URL::Origin origin_from_serialized_origin(StringView serialized_origin)
 {
-    if (!object.has("user_agent"sv))
-        return Vector<UserAgentTransformation> {};
-
-    // A present key must hold a non-empty array: JsonObject::get_array() alone can't tell a missing key from a value
-    // of the wrong type, and a rule with a broken half must fail, not run with the half that parsed.
-    auto transformations = object.get_array("user_agent"sv);
-    if (!transformations.has_value() || transformations->is_empty())
-        return Error::from_string_literal("Site-compatibility rule 'user_agent' must be a non-empty array");
-
-    Vector<UserAgentTransformation> result;
-    TRY(result.try_ensure_capacity(transformations->size()));
-    for (size_t i = 0; i < transformations->size(); ++i) {
-        auto const& transformation = transformations->at(i);
-        if (!transformation.is_string())
-            return Error::from_string_literal("User-Agent transformations must be strings");
-        if (transformation.as_string() == "hide_Ladybird"sv)
-            TRY(result.try_append(UserAgentTransformation::HideLadybird));
-        else if (transformation.as_string() == "hide_Chromium"sv)
-            TRY(result.try_append(UserAgentTransformation::HideChromium));
-        else
-            return Error::from_string_literal("Unknown User-Agent transformation");
-    }
-    return result;
+    auto url = URL::Parser::basic_parse(serialized_origin);
+    VERIFY(url.has_value());
+    auto origin = url->origin();
+    VERIFY(!origin.is_opaque() && origin.serialize() == serialized_origin);
+    return origin;
 }
 
-static ErrorOr<Vector<String>> parse_string_array(JsonObject const& object, StringView key)
+static String string_from_ffi(ReadonlyBytes bytes)
 {
-    if (!object.has(key))
-        return Vector<String> {};
+    return String::from_utf8_without_validation(bytes);
+}
 
-    auto entries = object.get_array(key);
-    if (!entries.has_value() || entries->is_empty())
-        return Error::from_string_literal("Site-compatibility rule must specify a non-empty array of strings");
-
+static Vector<String> strings_from_ffi(ReadonlySpan<ReadonlyBytes> values)
+{
     Vector<String> result;
-    TRY(result.try_ensure_capacity(entries->size()));
-    for (auto const& entry : entries->values()) {
-        if (!entry.is_string() || entry.as_string().is_empty())
-            return Error::from_string_literal("Site-compatibility array entries must be non-empty strings");
-        TRY(result.try_append(entry.as_string()));
-    }
+    result.ensure_capacity(values.size());
+    for (auto const& value : values)
+        result.unchecked_append(string_from_ffi(value));
     return result;
+}
+
+static Vector<UserAgentTransformation> transformations_from_ffi(ReadonlySpan<u8> values)
+{
+    Vector<UserAgentTransformation> result;
+    result.ensure_capacity(values.size());
+    for (auto value : values)
+        result.unchecked_append(static_cast<UserAgentTransformation>(value));
+    return result;
+}
+
+SiteCompatibilityRule SiteCompatibilityRule::from_parsed_parts(Vector<String> serialized_sites, Vector<String> serialized_origins, Vector<UserAgentTransformation> transformations, Vector<String> exposed_interfaces, Vector<String> hide_selectors, Optional<u32> max_chromium_major_version)
+{
+    Vector<URL::Site> sites;
+    sites.ensure_capacity(serialized_sites.size());
+    for (auto const& serialized_site : serialized_sites)
+        sites.unchecked_append(site_from_serialized_site(serialized_site));
+
+    Vector<URL::Origin> origins;
+    origins.ensure_capacity(serialized_origins.size());
+    for (auto const& serialized_origin : serialized_origins)
+        origins.unchecked_append(origin_from_serialized_origin(serialized_origin));
+
+    SiteCompatibilityRule rule { move(sites), move(transformations), move(exposed_interfaces) };
+    rule.m_origins = move(origins);
+    rule.m_max_chromium_major_version = max_chromium_major_version;
+    rule.m_hide_selectors = move(hide_selectors);
+    return rule;
 }
 
 ErrorOr<SiteCompatibilityRule> SiteCompatibilityRule::from_json(JsonValue const& value)
 {
-    if (!value.is_object())
-        return Error::from_string_literal("Site-compatibility rule must be a JSON object");
-
-    auto const& object = value.as_object();
-    auto transformations = TRY(parse_user_agent_transformations(object));
-    // The names are the ones the IDL bindings gate behind [Experimental]: an interface name for a constructor the global
-    // would otherwise hide, or Interface.member for an attribute or operation. A name nothing gates simply never matches.
-    auto exposed_interfaces = TRY(parse_string_array(object, "expose_experimental_interfaces"sv));
-    auto hide_selectors = TRY(parse_string_array(object, "hide_selectors"sv));
-    auto max_chromium_major_version = object.get_u32("max_chromium_major_version"sv);
-    if (object.has("max_chromium_major_version"sv) && max_chromium_major_version.value_or(0) == 0)
-        return Error::from_string_literal("Maximum Chromium major version must be a positive integer");
-    if (transformations.is_empty() && exposed_interfaces.is_empty() && !max_chromium_major_version.has_value() && hide_selectors.is_empty())
-        return Error::from_string_literal("Site-compatibility rule must specify a compatibility action");
-
-    bool match_origins = object.has("origins"sv);
-    if (match_origins == object.has("sites"sv))
-        return Error::from_string_literal("Site-compatibility rule must specify either 'sites' or 'origins'");
-
-    auto targets = object.get_array(match_origins ? "origins"sv : "sites"sv);
-    if (!targets.has_value() || targets->is_empty())
-        return Error::from_string_literal("Site-compatibility rule must have at least one match target");
-
-    SiteCompatibilityRule rule { {}, move(transformations), move(exposed_interfaces) };
-    rule.m_max_chromium_major_version = max_chromium_major_version;
-    rule.m_hide_selectors = move(hide_selectors);
-    for (auto const& target : targets->values()) {
-        if (!target.is_string())
-            return Error::from_string_literal("Site-compatibility rule match targets must be strings");
-        if (!match_origins) {
-            TRY(rule.m_sites.try_append(TRY(parse_site(target.as_string()))));
-            continue;
-        }
-
-        auto url = URL::Parser::basic_parse(target.as_string());
-        if (!url.has_value())
-            return Error::from_string_literal("Invalid site-compatibility origin");
-        auto origin = url->origin();
-        if (origin.is_opaque() || origin.serialize() != target.as_string())
-            return Error::from_string_literal("Site-compatibility origins must be serialized tuple origins");
-        TRY(rule.m_origins.try_append(move(origin)));
-    }
-    return rule;
+    auto json = value.serialized();
+    Optional<SiteCompatibilityRule> result;
+    auto succeeded = FFI::web_common_site_compatibility_rule_from_json(json.bytes(), &result, [](void* ctx, FFI::FfiSiteCompatibilityRule const* ffi_rule) {
+        auto* result = static_cast<Optional<SiteCompatibilityRule>*>(ctx);
+        *result = SiteCompatibilityRule::from_parsed_parts(
+            strings_from_ffi(ffi_rule->sites),
+            strings_from_ffi(ffi_rule->origins),
+            transformations_from_ffi(ffi_rule->transformations),
+            strings_from_ffi(ffi_rule->exposed_interfaces),
+            strings_from_ffi(ffi_rule->hide_selectors),
+            ffi_rule->has_max_chromium_major_version ? Optional<u32> { ffi_rule->max_chromium_major_version } : Optional<u32> {});
+    });
+    if (!succeeded || !result.has_value())
+        return Error::from_string_literal("Invalid site-compatibility rule");
+    return result.release_value();
 }
 
 ErrorOr<SiteCompatibilityRule> SiteCompatibilityRule::create(Vector<String> serialized_sites, Vector<UserAgentTransformation> transformations, Vector<String> exposed_interfaces)
 {
-    Vector<URL::Site> sites;
-    TRY(sites.try_ensure_capacity(serialized_sites.size()));
-    for (auto const& serialized_site : serialized_sites)
-        TRY(sites.try_append(TRY(parse_site(serialized_site))));
-
-    return SiteCompatibilityRule { move(sites), move(transformations), move(exposed_interfaces) };
+    for (auto const& serialized_site : serialized_sites) {
+        if (!FFI::web_common_validate_site_compatibility_site(serialized_site.bytes()))
+            return Error::from_string_literal("Site-compatibility rule sites must be serialized sites, such as https://example.com");
+    }
+    return from_parsed_parts(move(serialized_sites), {}, move(transformations), move(exposed_interfaces), {}, {});
 }
 
 SiteCompatibilityRule::SiteCompatibilityRule(Vector<URL::Site> sites, Vector<UserAgentTransformation> transformations, Vector<String> exposed_interfaces)
@@ -151,51 +115,30 @@ bool SiteCompatibilityRule::matches(URL::Site const& site) const
     return m_sites.contains_slow(site);
 }
 
-static String remove_product(StringView user_agent, StringView name)
+static void set_string_from_ffi(void* ctx, ReadonlyBytes bytes)
 {
-    StringBuilder builder;
-    bool first = true;
-    for (auto product : user_agent.split_view(' ')) {
-        if (product.starts_with(name) && product.substring_view(name.length()).starts_with('/'))
-            continue;
-        if (!first)
-            builder.append(' ');
-        builder.append(product);
-        first = false;
-    }
-    return MUST(builder.to_string());
-}
-
-static String cap_chromium_version(String const& user_agent, u32 maximum)
-{
-    GenericLexer lexer { user_agent.bytes_as_string_view() };
-    while (!lexer.is_eof()) {
-        bool is_chromium = lexer.consume_specific("Chrome/"sv);
-        auto start = lexer.tell();
-        auto version = lexer.consume_until(' ');
-        if (is_chromium && version.find_first_split_view('.').to_number<u32>().value_or(0) > maximum)
-            return MUST(String::formatted("{}{}.0.0.0{}", lexer.input().substring_view(0, start), maximum, lexer.remaining()));
-        lexer.consume_specific(' ');
-    }
-    return user_agent;
+    *static_cast<String*>(ctx) = String::from_utf8_without_validation(bytes);
 }
 
 String SiteCompatibilityRule::apply_user_agent_transformations(StringView user_agent) const
 {
-    auto transformed_user_agent = MUST(String::from_utf8(user_agent));
+    static constexpr u8 hide_ladybird_flag = 1 << 0;
+    static constexpr u8 hide_chromium_flag = 1 << 1;
+    u8 flags = 0;
     for (auto transformation : m_user_agent_transformations) {
         switch (transformation) {
         case UserAgentTransformation::HideLadybird:
-            transformed_user_agent = remove_product(transformed_user_agent, "Ladybird"sv);
+            flags |= hide_ladybird_flag;
             break;
         case UserAgentTransformation::HideChromium:
-            transformed_user_agent = remove_product(transformed_user_agent, "Chrome"sv);
+            flags |= hide_chromium_flag;
             break;
         }
     }
-    if (m_max_chromium_major_version.has_value())
-        return cap_chromium_version(transformed_user_agent, *m_max_chromium_major_version);
-    return transformed_user_agent;
+
+    String result;
+    FFI::web_common_apply_user_agent_transformations(user_agent.bytes(), flags, m_max_chromium_major_version.has_value(), m_max_chromium_major_version.value_or(0), &result, set_string_from_ffi);
+    return result;
 }
 
 bool SiteCompatibilityRule::applies_to(URL::Site const& top_level_site, URL::Site const& site, URL::Origin const& origin) const
@@ -243,13 +186,20 @@ bool SiteCompatibilityData::exposes_experimental_interface(URL::Origin const& to
 
 ErrorOr<SiteCompatibilityData> SiteCompatibilityData::from_json(JsonValue const& value)
 {
-    if (!value.is_array())
-        return Error::from_string_literal("Site-compatibility data must be a JSON array");
-
+    auto json = value.serialized();
     SiteCompatibilityData data;
-    auto const& rules = value.as_array();
-    for (size_t i = 0; i < rules.size(); ++i)
-        data.add_rule(TRY(SiteCompatibilityRule::from_json(rules.at(i))));
+    auto succeeded = FFI::web_common_site_compatibility_data_from_json(json.bytes(), &data, [](void* ctx, FFI::FfiSiteCompatibilityRule const* ffi_rule) {
+        auto& data = *static_cast<SiteCompatibilityData*>(ctx);
+        data.add_rule(SiteCompatibilityRule::from_parsed_parts(
+            strings_from_ffi(ffi_rule->sites),
+            strings_from_ffi(ffi_rule->origins),
+            transformations_from_ffi(ffi_rule->transformations),
+            strings_from_ffi(ffi_rule->exposed_interfaces),
+            strings_from_ffi(ffi_rule->hide_selectors),
+            ffi_rule->has_max_chromium_major_version ? Optional<u32> { ffi_rule->max_chromium_major_version } : Optional<u32> {}));
+    });
+    if (!succeeded)
+        return Error::from_string_literal("Site-compatibility data must be a JSON array of valid rules");
     return data;
 }
 

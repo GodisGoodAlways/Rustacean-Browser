@@ -18,7 +18,7 @@ if (NOT APPLE AND NOT ANDROID AND NOT WIN32 AND NOT LAGOM_USE_LINKER)
     endif()
 endif()
 
-if(WIN32 AND NOT LAGOM_USE_LINKER)
+if(WIN32 AND NOT ANDROID AND NOT ANDROID_ABI AND NOT CMAKE_ANDROID_ARCH_ABI AND NOT LAGOM_USE_LINKER)
     # We do not need to check for its presence.
     # We know it is there with the installation of clang-cl which we require.
     set(LAGOM_USE_LINKER "lld" CACHE STRING "" FORCE)

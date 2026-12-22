@@ -197,6 +197,14 @@ mod fault {
         }
     }
 
+    #[cfg(all(target_os = "android", target_arch = "aarch64"))]
+    unsafe fn instruction_pointer(context: *mut libc::c_void) -> *mut usize {
+        unsafe {
+            let context = context.cast::<libc::ucontext_t>();
+            (&raw mut (*context).uc_mcontext.pc).cast()
+        }
+    }
+
     #[cfg(all(target_os = "macos", target_arch = "x86_64"))]
     unsafe fn instruction_pointer(context: *mut libc::c_void) -> *mut usize {
         unsafe {

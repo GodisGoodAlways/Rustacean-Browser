@@ -1053,6 +1053,16 @@ pub(crate) fn hidden(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResul
     Ok(dom_bindings::document_is_hidden(cx, this.cell()))
 }
 
+/// https://wicg.github.io/prerender/#dom-document-prerendering
+pub(crate) fn prerendering(_: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
+    Ok(false)
+}
+
+/// https://html.spec.whatwg.org/multipage/dom.html#dom-document-wasdiscarded
+pub(crate) fn was_discarded(_: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
+    Ok(false)
+}
+
 /// https://html.spec.whatwg.org/multipage/interaction.html#dom-document-hasfocus
 pub(crate) fn has_focus(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
     document_boolean(this, DocumentBoolean::HasFocus)

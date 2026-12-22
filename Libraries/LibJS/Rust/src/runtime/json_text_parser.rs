@@ -663,7 +663,7 @@ impl<'a, 'vm, C: CodeUnit> Parser<'a, 'vm, C> {
         if self.vm.did_reach_stack_space_limit() {
             return self
                 .vm
-                .throw_completion(ErrorKind::InternalError, ErrorType::CallStackSizeExceeded, &[]);
+                .throw_completion(ErrorKind::RangeError, ErrorType::CallStackSizeExceeded, &[]);
         }
 
         self.position += 1;
@@ -830,7 +830,7 @@ impl<'a, 'vm, C: CodeUnit> Parser<'a, 'vm, C> {
         if self.vm.did_reach_stack_space_limit() {
             return self
                 .vm
-                .throw_completion(ErrorKind::InternalError, ErrorType::CallStackSizeExceeded, &[]);
+                .throw_completion(ErrorKind::RangeError, ErrorType::CallStackSizeExceeded, &[]);
         }
 
         self.position += 1;

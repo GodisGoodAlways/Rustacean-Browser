@@ -2957,6 +2957,8 @@ void Application::resolve_external_url_handler(URL::URL const& url, WebView::Ext
     Ladybird::resolve_external_url_handler(url, ak_string_from_qstring(QGuiApplication::desktopFileName()), move(callback));
 #elif defined(AK_OS_MACOS)
     Ladybird::resolve_external_url_handler(url, move(callback));
+#elif defined(AK_OS_WINDOWS)
+    Ladybird::resolve_external_url_handler(url, move(callback));
 #else
     (void)url;
     callback(nullptr);

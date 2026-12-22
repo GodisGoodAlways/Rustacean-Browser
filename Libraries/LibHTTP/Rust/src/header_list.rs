@@ -261,6 +261,67 @@ pub fn combine_header_values(first: &[u8], second: &[u8]) -> Vec<u8> {
     combined
 }
 
+/// The position of the first header whose name matches `name` without ASCII case.
+pub fn header_position(headers: &(impl HeaderListView + ?Sized), name: &[u8]) -> Option<usize> {
+    headers
+        .header_pairs()
+        .position(|(header_name, _)| header_name.eq_ignore_ascii_case(name))
+}
+
+/// Calls `on_match` with the position of each header whose name matches `name` without ASCII case.
+pub fn for_each_header_with_name(
+    headers: &(impl HeaderListView + ?Sized),
+    name: &[u8],
+    mut on_match: impl FnMut(usize),
+) {
+    for (index, (header_name, _)) in headers.header_pairs().enumerate() {
+        if header_name.eq_ignore_ascii_case(name) {
+            on_match(index);
+        }
+    }
+}
+
+/// Calls `on_remove` with the position of each header after `position` whose name matches `name` without ASCII case.
+pub fn for_each_header_removed_by_set(
+    headers: &(impl HeaderListView + ?Sized),
+    name: &[u8],
+    position: usize,
+    mut on_remove: impl FnMut(usize),
+) {
+    for (index, (header_name, _)) in headers.header_pairs().enumerate().skip(position + 1) {
+        if header_name.eq_ignore_ascii_case(name) {
+            on_remove(index);
+        }
+    }
+}
+
+/// The position and combined value for the first header whose name matches `name`, if one exists.
+pub fn combined_header_value(
+    headers: &(impl HeaderListView + ?Sized),
+    name: &[u8],
+    value: &[u8],
+) -> Option<(usize, Vec<u8>)> {
+    let (position, (_, first_value)) = headers
+        .header_pairs()
+        .enumerate()
+        .find(|(_, (header_name, _))| header_name.eq_ignore_ascii_case(name))?;
+    Some((position, combine_header_values(first_value, value)))
+}
+
+/// Calls `on_header` with every header after normalizing its value, and returns whether any value changed.
+pub fn for_each_normalized_header(
+    headers: &(impl HeaderListView + ?Sized),
+    mut on_header: impl FnMut(&[u8], &[u8]),
+) -> bool {
+    if headers.header_pairs().all(|(_, value)| is_header_value(value)) {
+        return false;
+    }
+    for (name, value) in headers.header_pairs() {
+        on_header(name, normalize_header_value(value));
+    }
+    true
+}
+
 // https://fetch.spec.whatwg.org/#concept-header-list
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct HeaderList {
@@ -303,9 +364,7 @@ impl HeaderList {
     }
 
     fn position(&self, name: &[u8]) -> Option<usize> {
-        self.headers
-            .iter()
-            .position(|header| header.name.eq_ignore_ascii_case(name))
+        header_position(self, name)
     }
 
     // https://fetch.spec.whatwg.org/#concept-header-list-append
@@ -330,7 +389,11 @@ impl HeaderList {
     pub fn delete(&mut self, name: &[u8]) {
         // To delete a header name name from a header list list, remove all headers whose name is a byte-case-insensitive
         // match for name from list.
-        self.headers.retain(|header| !header.name.eq_ignore_ascii_case(name));
+        let mut removed = Vec::new();
+        for_each_header_with_name(self, name, |index| removed.push(index));
+        for index in removed.into_iter().rev() {
+            self.headers.remove(index);
+        }
     }
 
     pub fn delete_all_matching(&mut self, mut predicate: impl FnMut(&Header) -> bool) {
@@ -340,18 +403,17 @@ impl HeaderList {
     // https://fetch.spec.whatwg.org/#concept-header-list-set
     pub fn set(&mut self, header: Header) {
         // 1. If list contains name, then set the value of the first such header to value and remove the others.
-        if let Some(position) = self.position(&header.name) {
-            self.headers[position].value = header.value;
-            let mut index = 0;
-            self.headers.retain(|existing_header| {
-                let is_later_header = index > position;
-                index += 1;
-                !(is_later_header && existing_header.name.eq_ignore_ascii_case(&header.name))
-            });
-        }
-        // 2. Otherwise, append header (name, value) to list.
-        else {
+        let Some(position) = self.position(&header.name) else {
+            // 2. Otherwise, append header (name, value) to list.
             self.headers.push(header);
+            return;
+        };
+
+        let mut removed = Vec::new();
+        for_each_header_removed_by_set(self, &header.name, position, |index| removed.push(index));
+        self.headers[position].value = header.value;
+        for index in removed.into_iter().rev() {
+            self.headers.remove(index);
         }
     }
 
@@ -359,10 +421,8 @@ impl HeaderList {
     pub fn combine(&mut self, header: Header) {
         // 1. If list contains name, then set the value of the first such header to its value, followed by 0x2C 0x20,
         //    followed by value.
-        if let Some(position) = self.position(&header.name) {
-            let value = &mut self.headers[position].value;
-            value.extend_from_slice(b", ");
-            value.extend_from_slice(&header.value);
+        if let Some((position, combined)) = combined_header_value(self, &header.name, &header.value) {
+            self.headers[position].value = combined;
         }
         // 2. Otherwise, append (name, value) to list.
         else {
@@ -372,16 +432,13 @@ impl HeaderList {
 
     /// The list with each value that is not a header value normalized.
     pub fn with_normalized_values(&self) -> std::borrow::Cow<'_, HeaderList> {
-        if self.headers.iter().all(|header| is_header_value(&header.value)) {
+        let mut headers = Vec::new();
+        if !for_each_normalized_header(self, |name, value| {
+            headers.push(Header::new(name.to_vec(), value.to_vec()));
+        }) {
             return std::borrow::Cow::Borrowed(self);
         }
-        std::borrow::Cow::Owned(
-            self.headers
-                .iter()
-                .map(|header| Header::new(header.name.clone(), normalize_header_value(&header.value)))
-                .collect::<Vec<_>>()
-                .into(),
-        )
+        std::borrow::Cow::Owned(headers.into())
     }
 }
 

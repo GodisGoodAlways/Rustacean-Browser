@@ -55,5 +55,5 @@ test("reviver that inserts a deeply nested value throws instead of exhausting th
             if (key === "0") this[1] = replacement;
             return value;
         });
-    }).toThrowWithMessage(InternalError, "Call stack size limit exceeded");
+    }).toThrowWithMessage(RangeError, "Maximum call stack size exceeded");
 });

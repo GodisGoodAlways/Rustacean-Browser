@@ -36,7 +36,9 @@ public:
     bool exposes_experimental_interface(StringView name) const;
 
 private:
+    friend class SiteCompatibilityData;
     SiteCompatibilityRule(Vector<URL::Site> sites, Vector<UserAgentTransformation> transformations, Vector<String> exposed_interfaces);
+    static SiteCompatibilityRule from_parsed_parts(Vector<String> serialized_sites, Vector<String> serialized_origins, Vector<UserAgentTransformation> transformations, Vector<String> exposed_interfaces, Vector<String> hide_selectors, Optional<u32> max_chromium_major_version);
 
     Vector<URL::Site> m_sites;
     Vector<URL::Origin> m_origins;

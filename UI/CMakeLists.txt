@@ -194,6 +194,11 @@ function(create_ladybird_bundle target_name)
     copy_resources_to_build(${resource_base_dir} ${target_name})
 endfunction()
 
+if (ANDROID)
+    add_subdirectory("${LADYBIRD_SOURCE_DIR}/../android/engine" "${CMAKE_BINARY_DIR}/android-engine")
+    return()
+endif()
+
 add_subdirectory("Qt")
 
 if (NOT TARGET ladybird)

@@ -1,0 +1,7 @@
+// https://w3c.github.io/keyboard-map/#keyboard-interface
+[Exposed=Window, SecureContext, ImplementedIn=Rust]
+interface Keyboard {
+    [CreatesPromise] Promise<KeyboardLayoutMap> getLayoutMap();
+    [CreatesPromise] Promise<undefined> lock(optional sequence<DOMString> keyCodes = []);
+    [CreatesPromise] Promise<undefined> unlock();
+};

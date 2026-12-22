@@ -285,6 +285,13 @@ endif()
 vcpkg_find_acquire_program(PYTHON3)
 vcpkg_replace_string("${SOURCE_PATH}/.gn" "script_executable = \"python3\"" "script_executable = \"${PYTHON3}\"")
 vcpkg_replace_string("${SOURCE_PATH}/gn/toolchain/BUILD.gn" "python3 " "\\\"${PYTHON3}\\\" ")
+if(VCPKG_TARGET_IS_ANDROID)
+    # The GN toolchain uses POSIX backticks to expand the archive response file, and cmd.exe misparses the quoted
+    # Python command with &&. Use a plain cmd.exe line and LLVM's llvm-ar @response-file support instead.
+    vcpkg_replace_string("${SOURCE_PATH}/gn/toolchain/BUILD.gn"
+        "command = \"$shell \\\"${PYTHON3}\\\" \\\"$rm_py\\\" \\\"{{output}}\\\" && $ar rcs {{output}} `cat $rspfile`\""
+        "command = \"cmd.exe /c del /f /q {{output}} & $ar rcs {{output}} @$rspfile\"\n        not_needed([ \"rm_py\" ])")
+endif()
 
 vcpkg_cmake_get_vars(cmake_vars_file)
 include("${cmake_vars_file}")

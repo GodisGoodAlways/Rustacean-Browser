@@ -1227,7 +1227,7 @@ fn parse_simdjson_value(
 ) -> ThrowCompletionOr<Value> {
     // NB: Deeply nested texts would otherwise run out of stack.
     if vm.did_reach_stack_space_limit() {
-        return vm.throw_completion(ErrorKind::InternalError, ErrorType::CallStackSizeExceeded, &[]);
+        return vm.throw_completion(ErrorKind::RangeError, ErrorType::CallStackSizeExceeded, &[]);
     }
 
     // NB: raw_json_token() must be captured before the value is consumed by the get_* calls below.
@@ -1837,7 +1837,7 @@ impl JSONObject {
         if vm.did_reach_stack_space_limit() {
             // NB: A cycle that was not looked for yet is what the stack ran out for.
             Self::check_pending_cycles(vm, state)?;
-            return vm.throw_completion(ErrorKind::InternalError, ErrorType::CallStackSizeExceeded, &[]);
+            return vm.throw_completion(ErrorKind::RangeError, ErrorType::CallStackSizeExceeded, &[]);
         }
 
         if state.object_stack.push_without_cycle_check(object, state.builder.len()) {
@@ -1894,7 +1894,7 @@ impl JSONObject {
         if vm.did_reach_stack_space_limit() {
             // NB: A cycle that was not looked for yet is what the stack ran out for.
             Self::check_pending_cycles(vm, state)?;
-            return vm.throw_completion(ErrorKind::InternalError, ErrorType::CallStackSizeExceeded, &[]);
+            return vm.throw_completion(ErrorKind::RangeError, ErrorType::CallStackSizeExceeded, &[]);
         }
 
         Self::check_pending_cycles(vm, state)?;
@@ -1956,7 +1956,7 @@ impl JSONObject {
         if vm.did_reach_stack_space_limit() {
             // NB: A cycle that was not looked for yet is what the stack ran out for.
             Self::check_pending_cycles(vm, state)?;
-            return vm.throw_completion(ErrorKind::InternalError, ErrorType::CallStackSizeExceeded, &[]);
+            return vm.throw_completion(ErrorKind::RangeError, ErrorType::CallStackSizeExceeded, &[]);
         }
 
         // OPTIMIZATION: Packed arrays have no holes or indexed accessors, so their length and
@@ -2177,7 +2177,7 @@ impl JSONObject {
         // NB: A reviver can replace a value with an arbitrarily deep object graph, which would otherwise run out of
         //     stack.
         if vm.did_reach_stack_space_limit() {
-            return vm.throw_completion(ErrorKind::InternalError, ErrorType::CallStackSizeExceeded, &[]);
+            return vm.throw_completion(ErrorKind::RangeError, ErrorType::CallStackSizeExceeded, &[]);
         }
 
         let realm = vm.current_realm().expect("JSON is parsed in a realm");

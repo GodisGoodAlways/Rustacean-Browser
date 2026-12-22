@@ -1,0 +1,17 @@
+// https://gpuweb.github.io/gpuweb/#gpu-interface
+// WebGPU is not implemented yet: requestAdapter() resolves with null, as Chrome does when no GPU adapter is available.
+enum GPUPowerPreference {
+    "low-power",
+    "high-performance"
+};
+
+dictionary GPURequestAdapterOptions {
+    GPUPowerPreference powerPreference;
+    boolean forceFallbackAdapter = false;
+    boolean xrCompatible = false;
+};
+
+[Exposed=(Window,Worker), SecureContext, ImplementedIn=Rust]
+interface GPU {
+    [CreatesPromise] Promise<any> requestAdapter(optional GPURequestAdapterOptions options = {});
+};

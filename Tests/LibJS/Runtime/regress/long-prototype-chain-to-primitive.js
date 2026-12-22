@@ -25,5 +25,5 @@ test("converting an object with a very deep chain of proxy prototypes does not c
 
     expect(() => {
         Number(object);
-    }).toThrowWithMessage(InternalError, "Call stack size limit exceeded");
+    }).toThrowWithMessage(RangeError, "Maximum call stack size exceeded");
 });

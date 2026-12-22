@@ -68,12 +68,8 @@ pub fn codec_implied_by_file_container(mime_type: ContainerMimeType) -> Option<P
             }))
         }
         ContainerID::FLAC => Some(ParsedCodec::new(CodecID::FLAC)),
-        ContainerID::MPEGAudio
-        | ContainerID::ISOBMFF
-        | ContainerID::Matroska
-        | ContainerID::Ogg
-        | ContainerID::WAV
-        | ContainerID::WebM => None,
+        ContainerID::MPEGAudio => Some(ParsedCodec::new(CodecID::MP3)),
+        ContainerID::ISOBMFF | ContainerID::Matroska | ContainerID::Ogg | ContainerID::WAV | ContainerID::WebM => None,
     }
 }
 

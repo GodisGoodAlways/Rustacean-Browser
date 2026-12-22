@@ -12,10 +12,23 @@ use ak::Span;
 
 use crate::ffi::FfiHeader;
 use crate::header::build_content_range;
-use crate::header_list::{HeaderListView, canonical_header_name, combine_header_values};
+use crate::header_list::{
+    HeaderListView, canonical_header_name, combined_header_value, for_each_header_removed_by_set,
+    for_each_header_with_name, for_each_normalized_header, header_position,
+};
 use crate::rust_panic::abort_on_panic;
 
 type OnBytes = unsafe extern "C" fn(ctx: *mut c_void, bytes: Span<'_, u8>);
+type OnHeader = unsafe extern "C" fn(ctx: *mut c_void, name: Span<'_, u8>, value: Span<'_, u8>);
+type OnIndex = unsafe extern "C" fn(ctx: *mut c_void, index: usize);
+
+/// The position of a header in a header list, if one with the name exists.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct FfiHeaderListPosition {
+    pub found: bool,
+    pub position: usize,
+}
 
 /// # Safety
 ///
@@ -130,21 +143,97 @@ pub unsafe extern "C" fn http_header_list_append_name(
     })
 }
 
-/// Calls `on_bytes` with the combined value of two header values.
+/// Calls `on_header` with every header after normalizing its value, and returns whether any value changed.
+///
+/// # Safety
+///
+/// `on_header` must be safe to call with `ctx`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn http_header_list_with_normalized_values(
+    headers: Span<'_, FfiHeader<'_>>,
+    ctx: *mut c_void,
+    on_header: OnHeader,
+) -> bool {
+    abort_on_panic(|| {
+        for_each_normalized_header(headers.as_slice(), |name, value| {
+            // SAFETY: The caller passes a callback for `ctx`.
+            unsafe { on_header(ctx, Span::new(name), Span::new(value)) };
+        })
+    })
+}
+
+/// Calls `on_remove` with the position of each header whose name matches `name` without ASCII case.
+///
+/// # Safety
+///
+/// `on_remove` must be safe to call with `ctx`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn http_header_list_delete(
+    headers: Span<'_, FfiHeader<'_>>,
+    name: Span<'_, u8>,
+    ctx: *mut c_void,
+    on_remove: OnIndex,
+) {
+    abort_on_panic(|| {
+        for_each_header_with_name(headers.as_slice(), name.as_slice(), |index| {
+            // SAFETY: The caller passes a callback for `ctx`.
+            unsafe { on_remove(ctx, index) };
+        });
+    });
+}
+
+/// Returns the position of the first header whose name matches `name`, and calls `on_remove` with the position of each
+/// later header with that name.
+///
+/// # Safety
+///
+/// `on_remove` must be safe to call with `ctx`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn http_header_list_set(
+    headers: Span<'_, FfiHeader<'_>>,
+    name: Span<'_, u8>,
+    ctx: *mut c_void,
+    on_remove: OnIndex,
+) -> FfiHeaderListPosition {
+    abort_on_panic(|| {
+        let Some(position) = header_position(headers.as_slice(), name.as_slice()) else {
+            return FfiHeaderListPosition {
+                found: false,
+                position: 0,
+            };
+        };
+        for_each_header_removed_by_set(headers.as_slice(), name.as_slice(), position, |index| {
+            // SAFETY: The caller passes a callback for `ctx`.
+            unsafe { on_remove(ctx, index) };
+        });
+        FfiHeaderListPosition { found: true, position }
+    })
+}
+
+/// Returns the position of the first header whose name matches `name`, and calls `on_bytes` with its value followed
+/// by `, ` and `value`.
 ///
 /// # Safety
 ///
 /// `on_bytes` must be safe to call with `ctx`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn http_header_list_combine_value(
-    first: Span<'_, u8>,
-    second: Span<'_, u8>,
+pub unsafe extern "C" fn http_header_list_combine(
+    headers: Span<'_, FfiHeader<'_>>,
+    name: Span<'_, u8>,
+    value: Span<'_, u8>,
     ctx: *mut c_void,
     on_bytes: OnBytes,
-) {
+) -> FfiHeaderListPosition {
     abort_on_panic(|| {
-        let combined = combine_header_values(first.as_slice(), second.as_slice());
+        let Some((position, combined)) = combined_header_value(headers.as_slice(), name.as_slice(), value.as_slice())
+        else {
+            return FfiHeaderListPosition {
+                found: false,
+                position: 0,
+            };
+        };
         // SAFETY: The caller passes a callback for `ctx`.
         unsafe { on_bytes(ctx, Span::new(&combined)) };
-    });
+        FfiHeaderListPosition { found: true, position }
+    })
 }

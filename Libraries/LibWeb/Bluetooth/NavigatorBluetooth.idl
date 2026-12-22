@@ -1,0 +1,4 @@
+// https://webbluetoothcg.github.io/web-bluetooth/#navigator-extensions
+interface mixin NavigatorBluetooth {
+    [SameObject, SecureContext, ImplementedIn=Rust] readonly attribute Bluetooth bluetooth;
+};

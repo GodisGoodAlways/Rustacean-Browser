@@ -10,85 +10,28 @@
 #include <LibIPC/Encoder.h>
 #include <LibURL/Parser.h>
 #include <LibWebCommon/PermissionsPolicy/PermissionsPolicy.h>
+#include <LibWebCommon/RustFFI.h>
 
 namespace Web::PermissionsPolicy {
 
 StringView policy_controlled_feature_token(PolicyControlledFeature feature)
 {
-    switch (feature) {
-    case PolicyControlledFeature::Autoplay:
-        return "autoplay"sv;
-    case PolicyControlledFeature::Camera:
-        return "camera"sv;
-    case PolicyControlledFeature::CrossOriginIsolated:
-        return "cross-origin-isolated"sv;
-    case PolicyControlledFeature::EncryptedMedia:
-        return "encrypted-media"sv;
-    case PolicyControlledFeature::FocusWithoutUserActivation:
-        return "focus-without-user-activation"sv;
-    case PolicyControlledFeature::Fullscreen:
-        return "fullscreen"sv;
-    case PolicyControlledFeature::Gamepad:
-        return "gamepad"sv;
-    case PolicyControlledFeature::Geolocation:
-        return "geolocation"sv;
-    case PolicyControlledFeature::Microphone:
-        return "microphone"sv;
-    case PolicyControlledFeature::PictureInPicture:
-        return "picture-in-picture"sv;
-    case PolicyControlledFeature::PublickeyCredentialsCreate:
-        return "publickey-credentials-create"sv;
-    case PolicyControlledFeature::PublickeyCredentialsGet:
-        return "publickey-credentials-get"sv;
-    case PolicyControlledFeature::WindowManagement:
-        return "window-management"sv;
-    }
-    VERIFY_NOT_REACHED();
+    size_t length = 0;
+    auto const* token = FFI::web_common_policy_controlled_feature_token(to_underlying(feature), &length);
+    return { reinterpret_cast<char const*>(token), length };
 }
 
 Optional<PolicyControlledFeature> policy_controlled_feature_from_token(StringView token)
 {
-    for (size_t i = 0; i < supported_feature_count; i++) {
-        auto feature = static_cast<PolicyControlledFeature>(i);
-        if (policy_controlled_feature_token(feature) == token)
-            return feature;
-    }
-    return {};
+    auto feature = FFI::web_common_policy_controlled_feature_from_token(token.bytes());
+    if (feature < 0)
+        return {};
+    return static_cast<PolicyControlledFeature>(feature);
 }
 
 DefaultAllowlist default_allowlist(PolicyControlledFeature feature)
 {
-    switch (feature) {
-    // https://html.spec.whatwg.org/multipage/infrastructure.html#autoplay-feature
-    case PolicyControlledFeature::Autoplay:
-    // https://w3c.github.io/mediacapture-main/#permissions-policy-integration
-    case PolicyControlledFeature::Camera:
-    // https://html.spec.whatwg.org/multipage/infrastructure.html#cross-origin-isolated-feature
-    case PolicyControlledFeature::CrossOriginIsolated:
-    // https://w3c.github.io/encrypted-media/#permissions-policy-integration
-    case PolicyControlledFeature::EncryptedMedia:
-    // https://fullscreen.spec.whatwg.org/#permissions-policy-integration
-    case PolicyControlledFeature::Fullscreen:
-    // https://w3c.github.io/geolocation/#permissions-policy
-    case PolicyControlledFeature::Geolocation:
-    // https://w3c.github.io/mediacapture-main/#permissions-policy-integration
-    case PolicyControlledFeature::Microphone:
-    // https://w3c.github.io/webauthn/#sctn-permissions-policy
-    case PolicyControlledFeature::PublickeyCredentialsCreate:
-    case PolicyControlledFeature::PublickeyCredentialsGet:
-    // https://w3c.github.io/window-management/#api-permission-policy-integration
-    case PolicyControlledFeature::WindowManagement:
-        return DefaultAllowlist::Self;
-    // https://html.spec.whatwg.org/multipage/infrastructure.html#focus-without-user-activation-feature
-    // AD-HOC: Allow cross-origin script focus as in Chromium and Firefox; the specification's default is "self".
-    case PolicyControlledFeature::FocusWithoutUserActivation:
-    // https://w3c.github.io/gamepad/#permission-policy
-    case PolicyControlledFeature::Gamepad:
-    // https://w3c.github.io/picture-in-picture/#permissions-policy
-    case PolicyControlledFeature::PictureInPicture:
-        return DefaultAllowlist::Star;
-    }
-    VERIFY_NOT_REACHED();
+    return static_cast<DefaultAllowlist>(FFI::web_common_default_allowlist(to_underlying(feature)));
 }
 
 // https://w3c.github.io/webappsec-permissions-policy/#matches
@@ -137,87 +80,45 @@ PermissionsPolicy PermissionsPolicy::empty_permissions_policy()
     return policy;
 }
 
+struct ParsePolicyDirectiveContext {
+    StringView value;
+    URL::Origin const& container_origin;
+    Optional<URL::Origin> const& target_origin;
+    PolicyDirective* directive;
+};
+
+static void add_policy_directive_entry(void* ctx_ptr, FFI::FfiPolicyDirectiveEntry const* ffi_entry)
+{
+    auto& ctx = *static_cast<ParsePolicyDirectiveContext*>(ctx_ptr);
+    VERIFY(ffi_entry->feature < supported_feature_count);
+    auto feature = static_cast<PolicyControlledFeature>(ffi_entry->feature);
+
+    Allowlist allowlist;
+    if (ffi_entry->is_the_special_value_star) {
+        allowlist.is_the_special_value_star = true;
+    } else {
+        if (ffi_entry->self_origin)
+            allowlist.self_origin = ctx.container_origin;
+        if (ffi_entry->src_origin)
+            allowlist.src_origin = ctx.target_origin;
+        for (auto const& expression : ffi_entry->expressions) {
+            auto result = URL::Parser::basic_parse(ctx.value.substring_view(expression.offset, expression.length));
+            if (result.has_value()) {
+                auto target = result->origin();
+                if (!target.is_opaque())
+                    allowlist.expressions.append(target.serialize());
+            }
+        }
+    }
+    ctx.directive->set(feature, move(allowlist));
+}
+
 // https://w3c.github.io/webappsec-permissions-policy/#algo-parse-policy-directive
 PolicyDirective parse_policy_directive(StringView value, URL::Origin const& container_origin, Optional<URL::Origin> const& target_origin)
 {
-    // 1. Let directive be an empty ordered map.
     PolicyDirective directive;
-
-    // 2. For each serialized-declaration returned by strictly splitting value on the delimiter U+003B (;):
-    for (auto serialized_declaration : value.split_view(';', SplitBehavior::KeepEmpty)) {
-        // 1. Let tokens be the result of splitting serialized-declaration on ASCII whitespace.
-        auto tokens = serialized_declaration.split_view_if(is_ascii_space);
-
-        // 2. If tokens is an empty list, then continue.
-        if (tokens.is_empty())
-            continue;
-
-        // 3. Let feature-name be the first element of tokens.
-        auto feature_name = tokens.first();
-
-        // 4. If feature-name does not identify any recognized policy-controlled feature, then continue.
-        // 5. Let feature be the policy-controlled feature identified by feature-name.
-        auto feature = policy_controlled_feature_from_token(feature_name);
-        if (!feature.has_value())
-            continue;
-
-        // 6. Let targetlist be the remaining elements, if any, of tokens.
-        auto targetlist = tokens.span().slice(1);
-
-        // 7. Let allowlist be a new allowlist.
-        Allowlist allowlist;
-
-        // 8. If any element of targetlist is the string "*", set allowlist to the special value *.
-        if (any_of(targetlist, [](auto element) { return element == "*"sv; })) {
-            allowlist.is_the_special_value_star = true;
-        }
-        // 9. Otherwise:
-        else {
-            // 1. If targetlist is empty and target origin is given, let allowlist's src-origin be target origin.
-            if (targetlist.is_empty() && target_origin.has_value())
-                allowlist.src_origin = target_origin;
-
-            // 2. For each element in targetlist:
-            for (auto element : targetlist) {
-                // 1. If element is an ASCII case-insensitive match for "'self'":
-                if (element.equals_ignoring_ascii_case("'self'"sv)) {
-                    // 1. Let allowlist's self-origin be container origin.
-                    allowlist.self_origin = container_origin;
-
-                    // 2. Continue to the next element.
-                    continue;
-                }
-
-                // 2. If target origin is given, and element is an ASCII case-insensitive match for "'src'":
-                if (target_origin.has_value() && element.equals_ignoring_ascii_case("'src'"sv)) {
-                    // 1. Let allowlist's src-origin be target origin.
-                    allowlist.src_origin = target_origin;
-
-                    // 2. Continue to the next element.
-                    continue;
-                }
-
-                // 3. Let result be the result of executing the URL parser on element.
-                auto result = URL::Parser::basic_parse(element);
-
-                // 4. If result is not failure:
-                if (result.has_value()) {
-                    // 1. Let target be the origin of result.
-                    auto target = result->origin();
-
-                    // 2. If target is not an opaque origin, append the serialization of target to allowlist's
-                    //    expressions.
-                    if (!target.is_opaque())
-                        allowlist.expressions.append(target.serialize());
-                }
-            }
-        }
-
-        // 10. Set directive[feature] to allowlist.
-        directive.set(*feature, move(allowlist));
-    }
-
-    // 3. Return directive
+    ParsePolicyDirectiveContext ctx { value, container_origin, target_origin, &directive };
+    FFI::web_common_parse_policy_directive(value.bytes(), target_origin.has_value(), &ctx, add_policy_directive_entry);
     return directive;
 }
 

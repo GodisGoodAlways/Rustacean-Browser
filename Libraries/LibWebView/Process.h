@@ -35,6 +35,9 @@ class WEBVIEW_API Process {
 public:
     Process(ProcessType type, RefPtr<IPC::ConnectionBase> connection, Core::Process process);
     static Process for_browser();
+#if defined(AK_OS_ANDROID)
+    static Process for_android_service(ProcessType type, RefPtr<IPC::ConnectionBase> connection);
+#endif
     ~Process();
 
     template<typename ClientType>

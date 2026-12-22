@@ -336,7 +336,7 @@ impl NativeFunction {
 
         // 9. Push calleeContext onto the execution context stack; calleeContext is now the running execution context.
         if vm.did_reach_stack_space_limit() && !methods.ignores_stack_space_limit {
-            return vm.throw_completion(ErrorKind::InternalError, ErrorType::CallStackSizeExceeded, &[]);
+            return vm.throw_completion(ErrorKind::RangeError, ErrorType::CallStackSizeExceeded, &[]);
         }
         // NB: The realm of the context is F.[[Realm]] (see step 6).
         vm.push_execution_context_in_realm(NonNull::from(callee_context), Some(function.realm()));
@@ -402,7 +402,7 @@ impl NativeFunction {
 
         // 9. Push calleeContext onto the execution context stack; calleeContext is now the running execution context.
         if vm.did_reach_stack_space_limit() {
-            return vm.throw_completion(ErrorKind::InternalError, ErrorType::CallStackSizeExceeded, &[]);
+            return vm.throw_completion(ErrorKind::RangeError, ErrorType::CallStackSizeExceeded, &[]);
         }
         // NB: The realm of the context is F.[[Realm]] (see step 6).
         vm.push_execution_context_in_realm(NonNull::from(callee_context), Some(function.realm()));

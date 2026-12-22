@@ -285,6 +285,6 @@ pub(crate) fn define_chrome_property(realm: Gc<Realm>) {
         vm,
         const { &PropertyKey::from_constant_string("chrome") },
         Value::from_object(chrome),
-        PropertyAttributes::new(Attribute::WRITABLE | Attribute::ENUMERABLE),
+        PropertyAttributes::new(Attribute::WRITABLE | Attribute::ENUMERABLE | Attribute::CONFIGURABLE),
     );
 }

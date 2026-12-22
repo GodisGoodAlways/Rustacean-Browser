@@ -1,0 +1,28 @@
+// https://wicg.github.io/ua-client-hints/#interface
+[Exposed=(Window,Worker), SecureContext, ImplementedIn=Rust]
+interface NavigatorUAData {
+    [SameObject, ReturnsJSValue] readonly attribute FrozenArray<NavigatorUABrandVersion> brands;
+    readonly attribute boolean mobile;
+    readonly attribute DOMString platform;
+    [CreatesPromise] Promise<UADataValues> getHighEntropyValues(sequence<DOMString> hints);
+    [Default] object toJSON();
+};
+
+dictionary NavigatorUABrandVersion {
+    DOMString brand;
+    DOMString version;
+};
+
+dictionary UADataValues {
+    FrozenArray<NavigatorUABrandVersion> brands;
+    boolean mobile;
+    DOMString platform;
+    FrozenArray<NavigatorUABrandVersion> fullVersionList;
+    DOMString architecture;
+    DOMString bitness;
+    sequence<DOMString> formFactors;
+    DOMString model;
+    DOMString platformVersion;
+    DOMString uaFullVersion;
+    boolean wow64;
+};

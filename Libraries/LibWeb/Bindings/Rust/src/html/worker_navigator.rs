@@ -23,10 +23,13 @@ use crate::bindings::global_object::CppWorkerGlobalScope;
 use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::world::BrandedCallContext;
 use crate::html::navigator_mixins;
+use crate::html::navigator_ua_data::NavigatorUAData;
 use crate::media_capabilities_api::media_capabilities::{self, MediaCapabilities};
+use crate::network_information::network_information::NetworkInformation;
 use crate::permissions_api::permissions::Permissions;
 use crate::service_worker::service_worker_container::ServiceWorkerContainer;
 use crate::storage_api::storage_manager::StorageManager;
+use crate::web_gpu::gpu::GPU;
 use crate::web_locks::lock_manager::LockManager;
 
 // https://html.spec.whatwg.org/multipage/workers.html#workernavigator
@@ -39,6 +42,15 @@ pub(crate) struct WorkerNavigator {
 
     // https://w3c.github.io/permissions/#navigator-and-workernavigator-extension
     permissions: OnceCell<Ref<Permissions>>,
+
+    // https://wicg.github.io/ua-client-hints/#dom-navigator-useragentdata
+    user_agent_data: OnceCell<Ref<NavigatorUAData>>,
+
+    // https://wicg.github.io/netinfo/#dom-navigator-connection
+    connection: OnceCell<Ref<NetworkInformation>>,
+
+    // https://gpuweb.github.io/gpuweb/#dom-navigator-gpu
+    gpu: OnceCell<Ref<GPU>>,
 }
 
 impl Wrappable for WorkerNavigator {}
@@ -65,6 +77,22 @@ impl WorkerNavigator {
 
     pub(crate) fn permissions(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<Ref<Permissions>> {
         Ok(*self.permissions.get_or_init(|| allocate(cx.vm(), |_| Permissions)))
+    }
+
+    pub(crate) fn user_agent_data(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<Ref<NavigatorUAData>> {
+        Ok(*self
+            .user_agent_data
+            .get_or_init(|| NavigatorUAData::create(cx.vm(), cx.realm())))
+    }
+
+    pub(crate) fn connection(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<Ref<NetworkInformation>> {
+        Ok(*self
+            .connection
+            .get_or_init(|| NetworkInformation::create(cx.vm(), cx.realm())))
+    }
+
+    pub(crate) fn gpu(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<Ref<GPU>> {
+        Ok(*self.gpu.get_or_init(|| GPU::create(cx.vm())))
     }
 
     pub(crate) fn app_code_name(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
@@ -151,6 +179,9 @@ impl WorkerNavigator {
             global_scope,
             media_capabilities: OnceCell::new(),
             permissions: OnceCell::new(),
+            user_agent_data: OnceCell::new(),
+            connection: OnceCell::new(),
+            gpu: OnceCell::new(),
         })
     }
 }

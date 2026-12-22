@@ -108,10 +108,9 @@ CacheLifetimeStatus cache_lifetime_status(HeaderList const& request_headers, Hea
 // https://httpwg.org/specs/rfc9111.html#storing.fields
 void store_header_and_trailer_fields(HeaderList& stored_headers, HeaderList const& response_headers)
 {
-    for (auto const& header : response_headers) {
-        if (!FFI::http_is_header_exempted_from_storage(header.name.bytes()))
-            stored_headers.append(header);
-    }
+    FFI::http_store_header_and_trailer_fields(lend_to_ffi(response_headers).span(), &stored_headers, [](void* ctx, ReadonlyBytes name, ReadonlyBytes value) {
+        static_cast<HeaderList*>(ctx)->append({ ByteString { name }, ByteString { value } });
+    });
 }
 
 // https://httpwg.org/specs/rfc9111.html#freshening.responses

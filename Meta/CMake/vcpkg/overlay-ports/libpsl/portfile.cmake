@@ -7,6 +7,13 @@ vcpkg_from_github(
     HEAD_REF master
 )
 
+if(VCPKG_TARGET_IS_ANDROID)
+    # vcpkg disables the build-machine compiler in meson cross builds, so libpsl must not run a native helper at configure time.
+    vcpkg_replace_string("${SOURCE_PATH}/meson.build" "build_cc = meson.get_compiler('c', native : true)" "build_cc = cc")
+    vcpkg_replace_string("${SOURCE_PATH}/meson.build" "copyright_cmd = build_cc.run(copyright_prog)" "copyright_cmd = ''")
+    vcpkg_replace_string("${SOURCE_PATH}/meson.build" "copyright_date = copyright_cmd.stdout().strip()" "copyright_date = 'January 2026'")
+endif()
+
 set(list_ref bfd12e081959c7ae143c05eb99c95513686f90f4)
 string(SUBSTRING "${list_ref}" 0 6 short_hash)
 vcpkg_download_distfile(

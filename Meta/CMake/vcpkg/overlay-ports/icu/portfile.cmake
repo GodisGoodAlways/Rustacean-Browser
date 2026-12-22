@@ -27,7 +27,10 @@ set(ENV{PYTHON} "${PYTHON3}")
 vcpkg_list(SET CONFIGURE_OPTIONS)
 vcpkg_list(SET BUILD_OPTIONS)
 
-if(VCPKG_TARGET_IS_EMSCRIPTEN)
+if(VCPKG_TARGET_IS_ANDROID)
+    # The cross-build host tools write Windows-style paths into pkgdata's command lines, which break the extras (uconv) on Windows hosts.
+    vcpkg_list(APPEND CONFIGURE_OPTIONS --disable-extras)
+elseif(VCPKG_TARGET_IS_EMSCRIPTEN)
     vcpkg_list(APPEND CONFIGURE_OPTIONS --disable-extras icu_cv_host_frag=mh-linux)
     vcpkg_list(APPEND BUILD_OPTIONS "\"PKGDATA_OPTS=--without-assembly -O ../data/icupkg.inc\"")
 elseif(VCPKG_TARGET_IS_UWP)
@@ -76,7 +79,16 @@ vcpkg_make_configure(
         --enable-debug
         --disable-release
 )
-vcpkg_make_install(OPTIONS ${BUILD_OPTIONS})
+if(VCPKG_TARGET_IS_ANDROID)
+    # The cross-compiling host tools were built for Windows, whose pkgdata installs both the .a and a .lib of the data library.
+    # Build first so libicudata.a exists, then give pkgdata a placeholder .lib to copy during install.
+    vcpkg_make_install(TARGETS all OPTIONS ${BUILD_OPTIONS})
+    file(COPY_FILE "${CURRENT_BUILDTREES_DIR}/${TARGET_TRIPLET}-rel/lib/libicudata.a" "${CURRENT_BUILDTREES_DIR}/${TARGET_TRIPLET}-rel/lib/libicudata.lib")
+    vcpkg_make_install(TARGETS install OPTIONS ${BUILD_OPTIONS})
+    file(REMOVE "${CURRENT_PACKAGES_DIR}/lib/libicudata.lib")
+else()
+    vcpkg_make_install(OPTIONS ${BUILD_OPTIONS})
+endif()
 
 file(REMOVE_RECURSE
     "${CURRENT_PACKAGES_DIR}/share"

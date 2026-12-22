@@ -23,6 +23,7 @@
 #include <LibSandbox/ConnectBroker.h>
 #include <LibSandbox/Sandbox.h>
 #include <LibURL/Parser.h>
+#include <LibWebView/AndroidServiceBridge.h>
 #include <LibWebView/Application.h>
 #include <LibWebView/AudioServerControlClient.h>
 #include <LibWebView/CameraDaemonSocket.h>
@@ -353,6 +354,32 @@ static ErrorOr<ChildIdentity> launch_helper_process(StringView server_name, Vect
     VERIFY_NOT_REACHED();
 }
 
+#if defined(AK_OS_ANDROID)
+template<typename ClientType, typename... ClientArguments>
+static ErrorOr<NonnullRefPtr<ClientType>> launch_android_helper_process(AndroidServiceKind kind, ProcessType type, Vector<ByteString> arguments, IsPrivate is_private, Optional<Utf16String> const& site, u64 owner_child_id, ClientArguments&&... client_arguments)
+{
+    auto sockets = TRY(Core::System::socketpair(AF_LOCAL, SOCK_STREAM, 0));
+    auto service_fd = sockets[1].release();
+    if (auto result = WebView::bind_android_service(kind, service_fd, arguments); result.is_error())
+        return result.release_error();
+
+    auto transport = TRY(IPC::Transport::adopt_socket(move(sockets[0])));
+    auto client = TRY(adopt_nonnull_ref_or_enomem(new (nothrow) ClientType { move(transport), forward<ClientArguments>(client_arguments)... }));
+
+    auto process = Process::for_android_service(type, *client);
+    process.set_is_private(is_private);
+    if (owner_child_id != 0)
+        process.set_owner_child_id(owner_child_id);
+    if (site.has_value())
+        process.set_site_url(URL::Parser::basic_parse(*site));
+
+    auto identity = WebView::Application::the().add_child_process(move(process));
+    if constexpr (requires { client->set_child_identity(ChildIdentity {}); })
+        client->set_child_identity(identity);
+    return client;
+}
+#endif
+
 template<typename ClientType, typename... ClientArguments>
 static ErrorOr<NonnullRefPtr<ClientType>> launch_server_process(
     StringView server_name,
@@ -447,7 +474,11 @@ ErrorOr<NonnullRefPtr<WebView::WebContentClient>> launch_web_content_process(Bro
     if (web_content_options.proxy_autoconfig_url.has_value())
         arguments.append(ByteString::formatted("--proxy-autoconfig-url={}", *web_content_options.proxy_autoconfig_url));
 
+#if defined(AK_OS_ANDROID)
+    auto client = TRY(launch_android_helper_process<WebView::WebContentClient>(AndroidServiceKind::WebContent, ProcessType::WebContent, move(arguments), session.is_private(), Optional<Utf16String> {}, 0, session, initial_page_id, root_navigable_id));
+#else
     auto client = TRY(launch_server_process<WebView::WebContentClient>("rustacean-render"sv, move(arguments), RendererSandbox::sandbox_policy(s_ladybird_resource_root), session.is_private(), session, initial_page_id, root_navigable_id));
+#endif
     TRY(connect_to_font_service(*client));
 
     // The test-only messages live on their own endpoint pair, over a transport that only exists in test mode.
@@ -464,7 +495,11 @@ ErrorOr<NonnullRefPtr<WebView::WebContentClient>> launch_web_content_process(Bro
 
 ErrorOr<NonnullRefPtr<ImageDecoderControlClient>> launch_image_decoder_process(u64 owner_child_id, IsPrivate is_private, Optional<Utf16String> const& site)
 {
+#if defined(AK_OS_ANDROID)
+    return launch_android_helper_process<ImageDecoderControlClient>(AndroidServiceKind::ImageDecoder, ProcessType::ImageDecoder, {}, is_private, site, owner_child_id);
+#else
     return launch_server_process_for<ImageDecoderControlClient>(owner_child_id, is_private, "rustacean-image"sv, {}, ImageDecoder::sandbox_policy(), site);
+#endif
 }
 
 ErrorOr<IPC::TransportHandle> launch_webrtc_client_process(WebContentClient& client)
@@ -625,7 +660,11 @@ ErrorOr<NonnullRefPtr<WebView::CompositorClient>> launch_compositor_process(Byte
         arguments.append(builder.to_byte_string());
     }
 
+#if defined(AK_OS_ANDROID)
+    auto client = TRY(launch_android_helper_process<WebView::CompositorClient>(AndroidServiceKind::Compositor, ProcessType::Compositor, move(arguments), IsPrivate::No, Optional<Utf16String> {}, 0));
+#else
     auto client = TRY(launch_server_process<WebView::CompositorClient>("rustacean-gpu"sv, move(arguments), Compositor::sandbox_policy(s_ladybird_resource_root), IsPrivate::No));
+#endif
     TRY(connect_to_font_service(*client));
     return client;
 }
@@ -726,6 +765,9 @@ ErrorOr<NonnullRefPtr<Requests::RequestControlClient>> launch_request_server_pro
     auto sandbox_policy = RequestServer::sandbox_policy(request_server_options.certificates, substituted_files, disk_cache_directory.map([](auto const& directory) -> StringView { return directory; }));
 
     RefPtr<Requests::RequestControlClient> client;
+#if defined(AK_OS_ANDROID)
+    client = TRY(launch_android_helper_process<Requests::RequestControlClient>(AndroidServiceKind::RequestServer, ProcessType::RequestServer, move(arguments), is_private, site, 0));
+#else
     TRY(launch_helper_process("rustacean-net"sv, move(arguments), sandbox_policy, is_private, [&](Core::ProcessSpawnOptions const& options, bool capture_output) -> ErrorOr<Process> {
         auto [process, new_client] = TRY(Process::spawn<Requests::RequestControlClient>(ProcessType::RequestServer, options, capture_output));
         if (site.has_value())
@@ -733,6 +775,7 @@ ErrorOr<NonnullRefPtr<Requests::RequestControlClient>> launch_request_server_pro
         client = move(new_client);
         return move(process);
     }));
+#endif
 
     if (site.has_value())
         client->async_set_top_level_site(*site);

@@ -696,6 +696,19 @@ impl Server {
                     websocket.notify_stored_cookies(stored.store_request_id);
                 }
             }
+            Message::RemovedHttpCookies(removed) => {
+                let Some(client) = self.clients.borrow().get(&removed.client_id).cloned() else {
+                    return;
+                };
+                let request = client.requests.borrow().get(&removed.request_id).cloned();
+                if let Some(request) = request
+                    && !request
+                        .borrow_mut()
+                        .notify_removed_http_cookies(removed.cookie_request_id)
+                {
+                    self.control_did_misbehave("Duplicate or unexpected HTTP cookie removal response");
+                }
+            }
             Message::SetProxyConfiguration(message) => {
                 let to_proxy = |proxy: HTTP_Proxy| Proxy {
                     kind: match proxy.kind {

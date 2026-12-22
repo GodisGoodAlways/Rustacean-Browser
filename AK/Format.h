@@ -640,6 +640,7 @@ enum class LogLevel {
 };
 
 void vout(LogLevel, StringView fmtstr, TypeErasedFormatParams&, bool newline = false);
+void set_log_tag_name(StringView);
 
 template<typename... Parameters>
 void out(CheckedFormatString<Parameters...>&& fmtstr, Parameters const&... parameters)

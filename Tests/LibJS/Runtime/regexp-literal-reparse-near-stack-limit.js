@@ -9,7 +9,7 @@ test("regular expression literals reparsed near the call stack size limit", () =
         }
         recurse();
     }
-    expect(recurse).toThrowWithMessage(InternalError, "Call stack size limit exceeded");
+    expect(recurse).toThrowWithMessage(RangeError, "Maximum call stack size exceeded");
 });
 
 test("regular expression literals at the deepest nesting that the stack allows", () => {

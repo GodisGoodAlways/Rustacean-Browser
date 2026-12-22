@@ -30,9 +30,9 @@ namespace Sandbox {
 // confine it.
 [[nodiscard]] ErrorOr<RefPtr<Core::ProcessLaunchSandbox>> prepare_launch(Policy const&);
 
-#if !defined(AK_OS_LINUX) && !defined(AK_OS_MACOS)
+#if (!defined(AK_OS_LINUX) || defined(AK_OS_ANDROID)) && !defined(AK_OS_MACOS)
 // On Linux and macOS, a helper enters through the apply_sandbox() of its own, which adds what only that system and
-// that helper need.
+// that helper need. Android enters through enter(), which does nothing.
 [[nodiscard]] ErrorOr<void> enter(Policy const&);
 #endif
 
@@ -59,7 +59,7 @@ struct SeatbeltProfile {
 // can log it.
 [[nodiscard]] bool sandbox_debugging_is_enabled();
 
-#if defined(AK_OS_LINUX)
+#if defined(AK_OS_LINUX) && !defined(AK_OS_ANDROID)
 [[nodiscard]] ErrorOr<void> add_path_if_exists(Vector<PathRule>& paths, StringView path, PathRule::Access);
 [[nodiscard]] ErrorOr<void> add_loaded_library_directories(Vector<PathRule>& paths, Optional<StringView> root = {});
 [[nodiscard]] ErrorOr<void> restrict_filesystem(ReadonlySpan<PathRule> = {});

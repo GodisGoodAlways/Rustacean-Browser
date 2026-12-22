@@ -1024,7 +1024,12 @@ ErrorOr<void> Formatter<Error>::format(FormatBuilder& builder, Error const& erro
 }
 
 #ifdef AK_OS_ANDROID
-static char const* s_log_tag_name = "Serenity";
+static ByteString s_log_tag_name { "Serenity"sv };
+
+void set_log_tag_name(StringView name)
+{
+    s_log_tag_name = name;
+}
 
 void vout(LogLevel log_level, StringView fmtstr, TypeErasedFormatParams& params, bool newline)
 {
@@ -1050,7 +1055,7 @@ void vout(LogLevel log_level, StringView fmtstr, TypeErasedFormatParams& params,
         break;
     }
 
-    __android_log_write(ndk_log_level, s_log_tag_name, string.characters_without_null_termination());
+    __android_log_write(ndk_log_level, s_log_tag_name.characters(), string.characters_without_null_termination());
 }
 
 #endif
@@ -1226,7 +1231,7 @@ void vdbg(StringView fmtstr, TypeErasedFormatParams& params, bool newline)
     auto const string = builder.string_view();
 
 #ifdef AK_OS_ANDROID
-    __android_log_write(ANDROID_LOG_DEBUG, s_log_tag_name, string.characters_without_null_termination());
+    __android_log_write(ANDROID_LOG_DEBUG, s_log_tag_name.characters(), string.characters_without_null_termination());
 #elif defined(AK_OS_WINDOWS)
     [[maybe_unused]] auto rc = _write(_fileno(stderr), string.characters_without_null_termination(), string.length());
 #else

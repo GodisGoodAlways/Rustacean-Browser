@@ -34,6 +34,7 @@ use crate::bindings::world::{self, BrandedCallContext, StoredPromise, StoredValu
 use crate::bindings::wrapper::main_world_wrapper;
 use crate::bindings::wrapper::wrap_rust_interface_object;
 use crate::bindings::{Exception, WebIdlResult};
+use crate::bluetooth::bluetooth::Bluetooth;
 use crate::clipboard::clipboard::Clipboard;
 use crate::cookie_store::cookie_store::CookieStore;
 use crate::credential_management::credentials_container::CredentialsContainer;
@@ -49,6 +50,7 @@ use crate::html::external::External;
 use crate::html::message_port::StructuredSerializeOptions;
 use crate::html::microtask_queue;
 use crate::html::mime_type_array::MimeTypeArray;
+use crate::html::navigator_ua_data::NavigatorUAData;
 use crate::html::plugin_array::PluginArray;
 use crate::html::structured_serialize::transfer_record::TransferRecord;
 use crate::html::structured_serialize::{
@@ -62,7 +64,9 @@ use crate::html::user_activation::UserActivation;
 use crate::html::worker_location::WorkerLocation;
 use crate::html::worker_navigator::WorkerNavigator;
 use crate::indexed_db::idb_factory::IDBFactory;
+use crate::keyboard::keyboard::Keyboard;
 use crate::media_capabilities_api::media_capabilities::MediaCapabilities;
+use crate::network_information::network_information::NetworkInformation;
 use crate::performance_timeline::performance_timeline::PerformanceTimeline;
 use crate::permissions_api::permissions::Permissions;
 use crate::service_worker::cache_storage::CacheStorage;
@@ -72,6 +76,7 @@ use crate::storage_api::storage_manager::StorageManager;
 use crate::trusted_types::trusted_script::TrustedScript;
 use crate::trusted_types::trusted_type_policy_factory::TrustedTypePolicyFactory;
 use crate::web_audio::audio_worklet_global_scope::AudioWorkletGlobalScope;
+use crate::web_gpu::gpu::GPU;
 use crate::web_locks::lock_manager::LockManager;
 
 // https://html.spec.whatwg.org/multipage/structured-data.html#dom-structuredclone
@@ -133,6 +138,16 @@ pub(crate) struct GlobalScopeObjects {
     pub(crate) plugins: Cell<Option<Ref<PluginArray>>>,
     /// https://html.spec.whatwg.org/multipage/system-state.html#dom-navigator-mimetypes
     pub(crate) mime_types: Cell<Option<Ref<MimeTypeArray>>>,
+    /// https://wicg.github.io/ua-client-hints/#dom-navigator-useragentdata
+    pub(crate) user_agent_data: Cell<Option<Ref<NavigatorUAData>>>,
+    /// https://wicg.github.io/netinfo/#dom-navigator-connection
+    pub(crate) network_information: Cell<Option<Ref<NetworkInformation>>>,
+    /// https://gpuweb.github.io/gpuweb/#dom-navigator-gpu
+    pub(crate) gpu: Cell<Option<Ref<GPU>>>,
+    /// https://webbluetoothcg.github.io/web-bluetooth/#dom-navigator-bluetooth
+    pub(crate) bluetooth: Cell<Option<Ref<Bluetooth>>>,
+    /// https://w3c.github.io/keyboard-map/#dom-navigator-keyboard
+    pub(crate) keyboard: Cell<Option<Ref<Keyboard>>>,
     /// https://w3c.github.io/clipboard-apis/#dom-navigator-clipboard
     pub(crate) clipboard: Cell<Option<Ref<Clipboard>>>,
     /// https://w3c.github.io/geolocation/#navigator_interface

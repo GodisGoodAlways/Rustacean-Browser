@@ -4189,6 +4189,12 @@ void ViewImplementation::set_device_pixel_ratio_for_testing(WebContentPage& page
     page.async_set_viewport(viewport_size(), m_device_pixel_ratio, m_is_fullscreen);
 }
 
+void ViewImplementation::set_device_pixel_ratio(double device_pixel_ratio)
+{
+    m_device_pixel_ratio = device_pixel_ratio;
+    handle_resize();
+}
+
 Gfx::IntRect ViewImplementation::rect_fitting_frame(Gfx::IntSize frame_size, Gfx::IntSize target_size)
 {
     return Compositing::rect_fitting_frame(frame_size, target_size);

@@ -68,7 +68,7 @@ impl Drop for RecursionDepthUpdater {
 fn limit_proxy_recursion_depth(vm: &Vm) -> ThrowCompletionOr<RecursionDepthUpdater> {
     let recursion_depth_updater = RecursionDepthUpdater::new();
     if RECURSION_DEPTH.with(Cell::get) >= MAX_PROXY_RECURSION_DEPTH {
-        return vm.throw_completion(ErrorKind::InternalError, ErrorType::CallStackSizeExceeded, &[]);
+        return vm.throw_completion(ErrorKind::RangeError, ErrorType::CallStackSizeExceeded, &[]);
     }
     Ok(recursion_depth_updater)
 }
@@ -733,7 +733,7 @@ impl ProxyObject {
         //
         // In JS code: `const proxy = new Proxy({}, {}); proxy.__proto__ = Object.create(proxy); "foo" in proxy;`
         if vm.did_reach_stack_space_limit() {
-            return vm.throw_completion(ErrorKind::InternalError, ErrorType::CallStackSizeExceeded, &[]);
+            return vm.throw_completion(ErrorKind::RangeError, ErrorType::CallStackSizeExceeded, &[]);
         }
 
         // 5. Let trap be ? GetMethod(handler, "has").
@@ -820,7 +820,7 @@ impl ProxyObject {
         //
         // In JS code: `h = {}; p = new Proxy({}, h); h.__proto__ = p; p.foo // or h.foo`
         if vm.did_reach_stack_space_limit() {
-            return vm.throw_completion(ErrorKind::InternalError, ErrorType::CallStackSizeExceeded, &[]);
+            return vm.throw_completion(ErrorKind::RangeError, ErrorType::CallStackSizeExceeded, &[]);
         }
 
         // 5. Let trap be ? GetMethod(handler, "get").
@@ -911,7 +911,7 @@ impl ProxyObject {
         //
         // In JS code: `const proxy = new Proxy({}, {}); proxy.__proto__ = Object.create(proxy); proxy["foo"] = "bar";`
         if vm.did_reach_stack_space_limit() {
-            return vm.throw_completion(ErrorKind::InternalError, ErrorType::CallStackSizeExceeded, &[]);
+            return vm.throw_completion(ErrorKind::RangeError, ErrorType::CallStackSizeExceeded, &[]);
         }
 
         // 5. Let trap be ? GetMethod(handler, "set").

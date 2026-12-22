@@ -22,7 +22,7 @@
 
 #include <fcntl.h>
 
-#if defined(AK_OS_LINUX)
+#if defined(AK_OS_LINUX) && !defined(AK_OS_ANDROID)
 #    include <LibCore/Zygote.h>
 #endif
 
@@ -59,6 +59,18 @@ Process Process::for_browser()
 {
     return Process { ProcessType::Browser, Core::System::getpid() };
 }
+
+#if defined(AK_OS_ANDROID)
+Process Process::for_android_service(ProcessType type, RefPtr<IPC::ConnectionBase> connection)
+{
+    // NB: Android services live in their own processes launched by the system, so there is no Core::Process to hold.
+    //     ProcessManager keys children by pid, so each service gets a distinct synthetic negative pid.
+    static pid_t s_next_pid { -100000 };
+    auto process = Process { type, s_next_pid-- };
+    process.m_connection = move(connection);
+    return process;
+}
+#endif
 
 void Process::did_register(Badge<ProcessManager>, u64 child_id)
 {
@@ -368,7 +380,7 @@ ErrorOr<Core::Process> Process::spawn_without_transport(ProcessType type, Core::
     return process;
 }
 
-#if defined(AK_OS_LINUX)
+#if defined(AK_OS_LINUX) && !defined(AK_OS_ANDROID)
 // Makes a renderer as a copy of the zygote, which is started for the first one. Returns nothing for a process that the
 // zygote does not make, which is then spawned from its executable.
 static Optional<Core::Process> fork_from_zygote(ProcessType type, Core::ProcessSpawnOptions const& options)
@@ -485,7 +497,7 @@ ErrorOr<Process::ProcessAndIPCTransport> Process::spawn_and_connect_to_process(P
     // Only the helper's end reaches the helper, and only this helper.
     spawn_options.inherited_handles.append({ "ipc"sv, sockets[1] });
 
-#    if defined(AK_OS_LINUX)
+#    if defined(AK_OS_LINUX) && !defined(AK_OS_ANDROID)
     process = fork_from_zygote(type, spawn_options);
     if (!process.has_value())
 #    endif

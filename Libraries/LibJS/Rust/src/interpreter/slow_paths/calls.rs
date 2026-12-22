@@ -125,7 +125,7 @@ fn argument_count_of(count: usize) -> u32 {
 }
 
 pub fn stack_overflow(vm: &Vm, pc: u32) -> SlowPathControl {
-    throw_error(vm, pc, ErrorKind::InternalError, ErrorType::CallStackSizeExceeded, &[])
+    throw_error(vm, pc, ErrorKind::RangeError, ErrorType::CallStackSizeExceeded, &[])
 }
 
 pub fn get_super_constructor(vm: &Vm, pc: u32, values: &mut op::GetSuperConstructorValues) -> SlowPathControl {
@@ -277,7 +277,7 @@ fn with_callee_context<T>(
         stack_frame_info.constant_count,
         argument_count.max(stack_frame_info.argument_count),
     ) else {
-        return vm.throw_completion(ErrorKind::InternalError, ErrorType::CallStackSizeExceeded, &[]);
+        return vm.throw_completion(ErrorKind::RangeError, ErrorType::CallStackSizeExceeded, &[]);
     };
     let _deallocate_guard = ScopeGuard::new(|| {
         if stack.top.get() > stack_mark {
@@ -627,7 +627,7 @@ fn enter_inline_constructor(
         Some(function_object_as_object(new_target)),
         true,
     ) else {
-        return throw_error(vm, pc, ErrorKind::InternalError, ErrorType::CallStackSizeExceeded, &[]);
+        return throw_error(vm, pc, ErrorKind::RangeError, ErrorType::CallStackSizeExceeded, &[]);
     };
     // SAFETY: This is the newly pushed frame, before the constructor starts running.
     let context = unsafe { context.as_ref() };

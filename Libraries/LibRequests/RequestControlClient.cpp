@@ -83,6 +83,14 @@ void RequestControlClient::retrieve_http_cookie(int client_id, u64 request_id, R
     async_retrieved_http_cookie(client_id, request_id, request_type, cookie_request_id, cookie);
 }
 
+void RequestControlClient::remove_http_cookies(int client_id, u64 request_id, u64 cookie_request_id, URL::URL url, Optional<HTTP::Cookie::PartitionContext> partition_context, Vector<ByteString> names)
+{
+    if (on_remove_http_cookies)
+        on_remove_http_cookies(client_id, url, partition_context, names);
+
+    async_removed_http_cookies(client_id, request_id, cookie_request_id);
+}
+
 RequestControlClient::DecideWebRequest RequestControlClient::decide_web_request(u64 web_request_id)
 {
     return [weak_this = make_weak_ptr<RequestControlClient>(), web_request_id](WebRequestDecision decision) {

@@ -6,4 +6,5 @@
 
 //! High Resolution Time, https://w3c.github.io/hr-time/
 
+pub(crate) mod memory_info;
 pub(crate) mod performance;

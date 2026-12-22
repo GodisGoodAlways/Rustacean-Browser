@@ -7,6 +7,7 @@
 
 #include <AK/LexicalPath.h>
 #include <AK/Platform.h>
+#include <LibCore/Environment.h>
 #include <LibCore/Process.h>
 #include <LibCore/Resource.h>
 #include <LibCore/ResourceImplementationFile.h>
@@ -74,6 +75,15 @@ void platform_init(Optional<ByteString> ladybird_binary_path)
 {
     s_ladybird_binary_path = move(ladybird_binary_path);
 
+#if defined(AK_OS_ANDROID)
+    // Android has no executable-relative resource directory. The embedding app sets LADYBIRD_RESOURCE_ROOT.
+    if (s_ladybird_resource_root.is_empty()) {
+        if (auto env_root = Core::Environment::get("LADYBIRD_RESOURCE_ROOT"sv); env_root.has_value())
+            s_ladybird_resource_root = env_root->to_byte_string();
+        else
+            s_ladybird_resource_root = ByteString { "/data/local/tmp/ladybird" };
+    }
+#else
     s_ladybird_resource_root = [] {
         auto app_dir = MUST(application_directory());
 #ifdef AK_OS_MACOS
@@ -82,6 +92,7 @@ void platform_init(Optional<ByteString> ladybird_binary_path)
         return find_prefix(LexicalPath(app_dir)).append("share/Lagom"sv).string();
 #endif
     }();
+#endif
 
     Core::ResourceImplementation::install(make<Core::ResourceImplementationFile>(MUST(String::from_byte_string(s_ladybird_resource_root))));
 }

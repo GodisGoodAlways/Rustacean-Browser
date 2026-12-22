@@ -16,9 +16,13 @@ mod rust_panic;
 #[cfg(test)]
 mod ffi_test_stubs;
 
+pub mod content_security_policy;
+pub mod download_filename;
 pub mod fetch;
 pub mod html;
 pub mod indexed_db;
 pub mod infra;
 pub mod mime_sniff;
+pub mod permissions_policy;
+pub mod site_compatibility;
 pub mod web_extensions;

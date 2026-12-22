@@ -23,6 +23,7 @@ use crate::bindings::world::BrandedCallContext;
 use crate::bindings::world::with_call_context;
 use crate::bindings::{Exception, WebIdlResult};
 use crate::event_timing::event_counts::EventCounts;
+use crate::high_resolution_time::memory_info::MemoryInfo;
 use crate::html::window_or_worker_global_scope::structured_clone;
 use crate::navigation_timing::performance_navigation::PerformanceNavigation;
 use crate::navigation_timing::performance_timing::{PerformanceTiming, is_performance_timing_attribute};
@@ -50,6 +51,7 @@ pub(crate) struct Performance {
     realm: Gc<Realm>,
     timing: Cell<Option<Ref<PerformanceTiming>>>,
     navigation: Cell<Option<Ref<PerformanceNavigation>>>,
+    memory: Cell<Option<Ref<MemoryInfo>>>,
 }
 
 impl Wrappable for Performance {
@@ -75,6 +77,7 @@ impl Performance {
             realm,
             timing: Cell::new(None),
             navigation: Cell::new(None),
+            memory: Cell::new(None),
         });
         performance.event_target.set_owner(performance);
         performance
@@ -130,6 +133,16 @@ impl Performance {
         // The interactionCount attribute's getter returns this's relevant global object's interactionCount.
         let window = self.window().expect("only a Window has an interactionCount");
         Ok(window.event_timing_state(cx.vm()).interaction_count())
+    }
+
+    // Chrome extension: https://source.chromium.org/chromium/chromium/src/+/main:third_party/blink/renderer/core/timing/memory_info.idl
+    pub(crate) fn memory(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<Ref<MemoryInfo>> {
+        if let Some(memory) = self.memory.get() {
+            return Ok(memory);
+        }
+        let memory = MemoryInfo::create(cx.vm());
+        self.memory.set(Some(memory));
+        Ok(memory)
     }
 
     // https://w3c.github.io/hr-time/#timeorigin-attribute

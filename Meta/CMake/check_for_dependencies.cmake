@@ -79,7 +79,7 @@ if (NOT APPLE AND NOT ANDROID AND NOT WIN32)
     add_cxx_compile_definitions(USE_FONTCONFIG=1)
 endif()
 
-if (NOT APPLE AND NOT WIN32)
+if (NOT APPLE AND NOT ANDROID AND NOT WIN32)
     find_package(VulkanHeaders CONFIG QUIET)
     find_package(Vulkan QUIET)
     find_program(GLSLANG_VALIDATOR glslangValidator)

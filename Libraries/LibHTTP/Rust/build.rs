@@ -24,13 +24,16 @@ fn main() -> Result<(), Box<dyn Error>> {
 
     let ffi_sources = [
         "src/ffi.rs",
+        "src/ffi_cache.rs",
         "src/ffi_content_disposition.rs",
         "src/ffi_cookie.rs",
         "src/ffi_headers.rs",
+        "src/ffi_hsts.rs",
         "src/ffi_hsts_preload.rs",
         "src/ffi_http_request.rs",
         "src/ffi_metadata.rs",
         "src/ffi_proxy.rs",
+        "src/ffi_structured_fields.rs",
     ];
     let ffi_paths = ffi_sources.iter().map(|source| manifest_dir.join(source)).collect::<Vec<_>>();
     for source in ffi_sources {

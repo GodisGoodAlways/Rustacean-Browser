@@ -31,21 +31,23 @@ target_link_libraries(webcontentservice PUBLIC LibCompositing LibCore LibCrypto 
 target_link_libraries(webcontentservice PRIVATE OpenSSL::Crypto OpenSSL::SSL)
 target_compile_options(webcontentservice PRIVATE $<$<COMPILE_LANG_AND_ID:CXX,Clang,AppleClang>:-Wexit-time-destructors>)
 
-add_executable(WebContent main.cpp)
+if (NOT ANDROID)
+    add_executable(WebContent main.cpp)
 
-if (LINUX)
-    target_sources(WebContent PRIVATE ../RendererSandboxLinux.cpp)
-elseif (APPLE)
-    target_sources(WebContent PRIVATE ../RendererSandboxMacOS.cpp)
-elseif (WIN32)
-    target_sources(WebContent PRIVATE ../RendererSandboxWindows.cpp)
-endif()
+    if (LINUX)
+        target_sources(WebContent PRIVATE ../RendererSandboxLinux.cpp)
+    elseif (APPLE)
+        target_sources(WebContent PRIVATE ../RendererSandboxMacOS.cpp)
+    elseif (WIN32)
+        target_sources(WebContent PRIVATE ../RendererSandboxWindows.cpp)
+    endif()
 
-target_link_libraries(WebContent PRIVATE webcontentservice LibSandbox LibURL)
-target_compile_options(WebContent PRIVATE $<$<COMPILE_LANG_AND_ID:CXX,Clang,AppleClang>:-Wexit-time-destructors>)
+    target_link_libraries(WebContent PRIVATE webcontentservice LibSandbox LibURL)
+    target_compile_options(WebContent PRIVATE $<$<COMPILE_LANG_AND_ID:CXX,Clang,AppleClang>:-Wexit-time-destructors>)
 
-if(WIN32)
-    ladybird_windows_bin(WebContent CONSOLE)
+    if(WIN32)
+        ladybird_windows_bin(WebContent CONSOLE)
+    endif()
 endif()
 
 
@@ -60,5 +62,7 @@ target_sources(webcontentservice PUBLIC FILE_SET server TYPE HEADERS
           WebDriverConnection.h
 )
 
-set_target_properties(WebContent PROPERTIES OUTPUT_NAME rustacean-render)
-ladybird_sign_helper_process(WebContent ALLOW_JIT)
+if (NOT ANDROID)
+    set_target_properties(WebContent PROPERTIES OUTPUT_NAME rustacean-render)
+    ladybird_sign_helper_process(WebContent ALLOW_JIT)
+endif()

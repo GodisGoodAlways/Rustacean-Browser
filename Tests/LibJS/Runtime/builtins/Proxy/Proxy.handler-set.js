@@ -119,7 +119,7 @@ test("Proxy handler that has the Proxy itself as its prototype", () => {
     handler.__proto__ = proxy;
     expect(() => {
         proxy["foo"] = "bar";
-    }).toThrowWithMessage(InternalError, "Call stack size limit exceeded");
+    }).toThrowWithMessage(RangeError, "Maximum call stack size exceeded");
 });
 
 test("Proxy that has the Proxy itself as its prototype", () => {
@@ -127,5 +127,5 @@ test("Proxy that has the Proxy itself as its prototype", () => {
     proxy.__proto__ = Object.create(proxy);
     expect(() => {
         proxy["foo"] = "bar";
-    }).toThrowWithMessage(InternalError, "Call stack size limit exceeded");
+    }).toThrowWithMessage(RangeError, "Maximum call stack size exceeded");
 });

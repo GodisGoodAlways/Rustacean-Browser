@@ -392,6 +392,7 @@ public:
     double zoom_level() const { return m_zoom_level; }
 
     void set_device_pixel_ratio_for_testing(WebContentPage&, double device_pixel_ratio);
+    void set_device_pixel_ratio(double device_pixel_ratio);
     double device_pixel_ratio() const { return m_device_pixel_ratio; }
 
     Optional<u64> display_id() const { return m_display_id; }

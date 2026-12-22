@@ -12,7 +12,10 @@
 #include <AK/Mutex.h>
 #include <AK/Utf16String.h>
 #include <LibAudio/Forward.h>
+#include <LibCore/Timer.h>
 #include <LibMedia/Forward.h>
+#include <LibMediaCodecs/FFmpeg/FFmpegAudioConverter.h>
+#include <LibMediaCodecs/FFmpeg/FFmpegAudioEncoder.h>
 #include <LibWeb/Bindings/Forward.h>
 #include <LibWeb/Bindings/MediaStreamTrack.h>
 #include <LibWeb/Bindings/RTCPeerConnection.h>
@@ -21,10 +24,13 @@
 #include <LibWeb/DOM/EventTarget.h>
 #include <LibWeb/Forward.h>
 #include <LibWeb/MediaCapture/MediaStreamTrack.h>
+#include <LibWeb/MediaCapture/TrackMedia.h>
+#include <LibWeb/MediaCapture/VideoTrackEncoder.h>
 #include <LibWeb/MediaClient/AudioDecoder.h>
 #include <LibWeb/MediaClient/StreamFormatTracker.h>
 #include <LibWeb/WebIDL/Promise.h>
 #include <LibWeb/WebRTC/EncodedFrame.h>
+#include <WebRTCClient/WebRTCClientClientEndpoint.h>
 
 namespace WebRTCClient {
 

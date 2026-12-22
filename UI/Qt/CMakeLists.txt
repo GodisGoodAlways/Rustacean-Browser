@@ -307,7 +307,7 @@ if (HAS_DIRECTX)
 endif()
 
 if (WIN32)
-    target_sources(ladybird_impl PRIVATE CaptureAuthorizerWindows.cpp DefaultBrowserWindows.cpp SpellCheckerWindows.cpp TouchpadGesturesWindows.cpp)
+    target_sources(ladybird_impl PRIVATE CaptureAuthorizerWindows.cpp DefaultBrowserWindows.cpp ExternalURLHandlerWindows.cpp SpellCheckerWindows.cpp TouchpadGesturesWindows.cpp)
     target_link_libraries(ladybird_impl PRIVATE dwmapi runtimeobject shlwapi)
 endif()
 

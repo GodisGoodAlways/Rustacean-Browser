@@ -22,6 +22,14 @@ if (LADYBIRD_ENABLE_LTO AND LAGOM_USE_LINKER STREQUAL "lld" AND CMAKE_CXX_COMPIL
         list(APPEND RUSTC_TARGET_FLAGS -Clinker-features=-lld)
     endif()
 endif()
+if (ANDROID)
+    # The NDK clang driver picks the target from its name or from --target, and rustc invokes it as plain clang.
+    string(REGEX REPLACE "^android-" "" android_api_level "${ANDROID_PLATFORM}")
+    list(APPEND RUSTC_TARGET_FLAGS "-Clink-arg=--target=${RUST_TARGET_TRIPLE}${android_api_level}")
+    # The crates have cfg-gated code for Android that is not exercised yet, and its unused-item warnings would stop
+    # the cross build. Errors still stop it.
+    list(REMOVE_ITEM RUSTC_TARGET_FLAGS -Dwarnings)
+endif()
 list(JOIN RUSTC_TARGET_FLAGS " " RUSTC_TARGET_FLAGS)
 
 # import_rust_crate(MANIFEST_PATH path/to/Cargo.toml CRATE_NAME name [PANIC_UNWIND] [NO_DEFAULT_FEATURES]
@@ -134,7 +142,7 @@ function(import_rust_crate)
         # Each staticlib carries its own copy of the Rust standard library and of the crates it shares with others.
         if (MSVC)
             target_link_options(${ARG_CRATE_NAME} INTERFACE LINKER:/FORCE:MULTIPLE)
-        elseif (LINUX OR BSD)
+        elseif (LINUX OR BSD OR ANDROID)
             target_link_options(${ARG_CRATE_NAME} INTERFACE LINKER:--allow-multiple-definition)
         endif()
     endif()

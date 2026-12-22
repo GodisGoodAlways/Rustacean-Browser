@@ -66,6 +66,7 @@ set(SOURCES
     Loader/FileResponseHeaders.cpp
     Loader/LoaderConfigSnapshot.cpp
     Loader/SiteCompatibility.cpp
+    Loader/UserAgent.cpp
     MediaSession/MediaSessionState.cpp
     MimeSniff/MimeType.cpp
     MimeSniff/Resource.cpp
@@ -200,7 +201,7 @@ import_rust_crate(MANIFEST_PATH Rust/Cargo.toml CRATE_NAME libwebcommon_rust FEA
 target_link_libraries(LibWebCommon PRIVATE libwebcommon_rust)
 target_link_libraries(libwebcommon_rust INTERFACE LibUnicode LibRegex)
 get_target_property(_libwebcommon_rust_lib libwebcommon_rust IMPORTED_LOCATION)
-set_property(SOURCE Fetch/Infrastructure/DataURL.cpp Fetch/Infrastructure/HTTP/CORS.cpp IndexedDB/Backend.cpp MimeSniff/MimeType.cpp MimeSniff/Resource.cpp WebExtensions/MatchPatternSet.cpp APPEND PROPERTY OBJECT_DEPENDS ${_libwebcommon_rust_lib})
+set_property(SOURCE ContentSecurityPolicy/Directives/SourceExpression.cpp Fetch/Infrastructure/DataURL.cpp Fetch/Infrastructure/HTTP/CORS.cpp IndexedDB/Backend.cpp Loader/DownloadFilename.cpp Loader/SiteCompatibility.cpp MimeSniff/MimeType.cpp MimeSniff/Resource.cpp PermissionsPolicy/PermissionsPolicy.cpp WebExtensions/MatchPatternSet.cpp APPEND PROPERTY OBJECT_DEPENDS ${_libwebcommon_rust_lib})
 test_rust_crate(MANIFEST_PATH Rust/Cargo.toml CRATE_NAME libwebcommon_rust)
 
 if (ENABLE_INSTALL_HEADERS)

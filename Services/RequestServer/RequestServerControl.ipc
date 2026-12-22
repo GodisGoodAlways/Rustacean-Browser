@@ -83,6 +83,7 @@ endpoint RequestServerControl
     disconnect_response_body_filter(u64 filter_id) =|
 
     retrieved_http_cookie(int client_id, u64 request_id, ::RequestServer::RequestType request_type, u64 cookie_request_id, String cookie) =|
+    removed_http_cookies(int client_id, u64 request_id, u64 cookie_request_id) =|
     looked_up_known_hsts_host(int client_id, u64 lookup_id, bool is_known) =|
     stored_response_cookies_and_hsts_policy(int client_id, u64 request_id, u64 store_request_id) =|
     // The addresses that the system resolver found for a name, or nothing if the lookup failed.

@@ -14,6 +14,7 @@ set(TEST_SOURCES
     TestRemoteViolationDirective.cpp
     TestServiceWorkerTypes.cpp
     TestSiteCompatibility.cpp
+    TestSourceExpression.cpp
     TestStorageEndpoint.cpp
     TestStorageKey.cpp
     TestStrings.cpp

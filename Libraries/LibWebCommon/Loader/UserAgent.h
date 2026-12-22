@@ -7,11 +7,13 @@
 
 #pragma once
 
+#include <AK/ByteString.h>
 #include <AK/Platform.h>
 #include <AK/String.h>
 #include <AK/StringView.h>
 #include <AK/Vector.h>
 #include <LibCore/BrowserVersion.h>
+#include <LibWebCommon/Export.h>
 #include <LibWebCommon/Loader/NavigatorCompatibilityMode.h>
 
 namespace Web {
@@ -85,7 +87,24 @@ namespace Web {
 #    define UA_PLATFORM_STRING "X11; Linux x86_64"
 #endif
 
-constexpr auto default_user_agent = "Mozilla/5.0 (" UA_PLATFORM_STRING ") " ENGINE_NAME "/" BROWSER_VERSION " " SAD_COMPATIBILITY_HACK ""sv;
+// Rustacean: send the same User-Agent string as Chrome. The Ladybird token made some sites
+// (e.g. eBay search) treat the browser as a bot.
+constexpr auto default_user_agent = "Mozilla/5.0 (" UA_PLATFORM_STRING ") " SAD_COMPATIBILITY_HACK ""sv;
+
+// Rustacean: Chrome reports its full build version in Sec-CH-UA-Full-Version(-List) and through
+// navigator.userAgentData, even though the reduced User-Agent string only carries the major version.
+constexpr u32 chrome_major_version = 159;
+constexpr auto chrome_full_version = "159.0.8154.110"sv;
+
+inline StringView chrome_full_version_for_major(u32 major)
+{
+    if (major == chrome_major_version)
+        return chrome_full_version;
+    return {};
+}
+
+// The platform version Chrome reports in Sec-CH-UA-Platform-Version and navigator.userAgentData.
+WEBCOMMON_API ByteString chrome_platform_version_for_client_hints();
 // https://html.spec.whatwg.org/multipage/system-state.html#dom-navigator-platform
 // "Must return either the empty string or a string representing the platform on which the browser is executing, e.g.
 // "MacIntel", "Win32", "Linux x86_64", "Linux armv81"."

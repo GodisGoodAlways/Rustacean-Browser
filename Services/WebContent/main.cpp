@@ -20,7 +20,7 @@
 #include <LibCore/StatsLog.h>
 #include <LibCore/System.h>
 #include <LibCore/TimeZone.h>
-#if defined(AK_OS_LINUX)
+#if defined(AK_OS_LINUX) && !defined(AK_OS_ANDROID)
 #    include <LibCore/Zygote.h>
 #endif
 #include <LibCrypto/OpenSSL.h>
@@ -320,7 +320,7 @@ NEVER_INLINE NO_STACK_PROTECTOR static ErrorOr<ProcessState> initialize_process(
     // Everything up to here is the same in every renderer of this Browser, and starts no thread. A zygote now waits to
     // be asked for renderers, and each one carries on from here as a copy of it, which shares the memory of that work.
     // What follows belongs to one renderer.
-#if defined(AK_OS_LINUX)
+#if defined(AK_OS_LINUX) && !defined(AK_OS_ANDROID)
     auto started_from = Core::Zygote::serve_if_started_as_zygote([] {
         Web::CSS::StyleScope::prepare_user_agent_rules_before_any_document();
     });
@@ -345,8 +345,10 @@ NEVER_INLINE NO_STACK_PROTECTOR static ErrorOr<ProcessState> initialize_process(
 
     Core::CrashHandler::refresh_loaded_images();
 
+#if !defined(AK_OS_ANDROID)
     if (!disable_sandbox)
         TRY(RendererSandbox::apply_sandbox(mach_server_name));
+#endif
 
     auto webcontent_client = TRY(IPC::take_over_accepted_client_from_system_server<WebContent::ConnectionFromClient>(mach_server_name, enable_test_mode));
 

@@ -90,7 +90,7 @@ fn wave_codecs_parameters_are_format_tags_in_hexadecimal() {
 }
 
 #[test]
-fn only_aac_and_flac_files_imply_their_codec() {
+fn containers_that_name_their_codec_imply_it() {
     let mime_type = |container_id| ContainerMimeType {
         container_id,
         media_type: ContainerMediaType::Audio,
@@ -106,8 +106,11 @@ fn only_aac_and_flac_files_imply_their_codec() {
         codec_implied_by_file_container(mime_type(ContainerID::FLAC)),
         Some(ParsedCodec::new(CodecID::FLAC))
     );
+    assert_eq!(
+        codec_implied_by_file_container(mime_type(ContainerID::MPEGAudio)),
+        Some(ParsedCodec::new(CodecID::MP3))
+    );
     for container_id in [
-        ContainerID::MPEGAudio,
         ContainerID::ISOBMFF,
         ContainerID::Matroska,
         ContainerID::Ogg,

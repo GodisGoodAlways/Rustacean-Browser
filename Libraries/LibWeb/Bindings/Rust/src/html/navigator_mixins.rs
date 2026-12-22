@@ -36,6 +36,8 @@ unsafe extern "C" {
     );
     /// The platform that the user agent reports, as the bytes that LibWeb lends for the call.
     fn web_html_default_platform(context: *mut c_void, on_value: unsafe extern "C" fn(*mut c_void, ak::Span<'_, u8>));
+    /// The platform version that the user agent reports for Client Hints, as the bytes that LibWeb lends for the call.
+    fn web_html_platform_version(context: *mut c_void, on_value: unsafe extern "C" fn(*mut c_void, ak::Span<'_, u8>));
     /// The preferred languages of the user, each as the bytes that LibWeb lends for the call.
     fn web_html_preferred_languages(
         context: *mut c_void,
@@ -57,11 +59,19 @@ unsafe extern "C" fn on_language(languages: *mut c_void, language: ak::Span<'_, 
 }
 
 /// The environment default `User-Agent` value of the settings object, as UTF-8 bytes.
-fn environment_default_user_agent_value(settings: &CppEnvironmentSettingsObject) -> Vec<u8> {
+pub(crate) fn environment_default_user_agent_value(settings: &CppEnvironmentSettingsObject) -> Vec<u8> {
     let mut value = Vec::new();
     // SAFETY: The settings object is live, and the value outlives the call.
     unsafe { web_html_environment_default_user_agent_value(settings.as_ptr(), (&raw mut value).cast(), on_bytes) };
     value
+}
+
+/// The platform version for Client Hints, as UTF-8 text.
+pub(crate) fn platform_version() -> String {
+    let mut value = Vec::new();
+    // SAFETY: The value outlives the call.
+    unsafe { web_html_platform_version((&raw mut value).cast(), on_bytes) };
+    String::from_utf8_lossy(&value).into_owned()
 }
 
 // https://html.spec.whatwg.org/multipage/system-state.html#dom-navigator-appcodename
@@ -284,7 +294,8 @@ pub(crate) fn device_memory() -> f64 {
     let memory_in_gib = rounded_memory_in_mib as f64 / 1024.0;
 
     // An upper bound and a lower bound should be set on the list of values.
-    memory_in_gib.clamp(1.0, 4.0)
+    // Chrome reports up to 32 GiB; a cap of 8 gave this browser away on large machines.
+    memory_in_gib.clamp(1.0, 32.0)
 }
 
 // https://storage.spec.whatwg.org/#dom-navigatorstorage-storage

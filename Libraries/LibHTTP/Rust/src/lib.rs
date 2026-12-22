@@ -24,11 +24,15 @@ pub mod disk_cache;
 #[cfg(feature = "cpp")]
 pub mod ffi;
 #[cfg(feature = "cpp")]
+pub mod ffi_cache;
+#[cfg(feature = "cpp")]
 pub mod ffi_content_disposition;
 #[cfg(feature = "cpp")]
 pub mod ffi_cookie;
 #[cfg(feature = "cpp")]
 pub mod ffi_headers;
+#[cfg(feature = "cpp")]
+pub mod ffi_hsts;
 #[cfg(feature = "cpp")]
 pub mod ffi_hsts_preload;
 #[cfg(feature = "cpp")]
@@ -37,6 +41,8 @@ pub mod ffi_http_request;
 pub mod ffi_metadata;
 #[cfg(feature = "cpp")]
 pub mod ffi_proxy;
+#[cfg(feature = "cpp")]
+pub mod ffi_structured_fields;
 pub mod header;
 pub mod header_list;
 pub mod hsts;
@@ -49,3 +55,4 @@ pub mod link_header;
 pub mod port;
 pub mod proxy;
 pub mod status;
+pub mod structured_fields;

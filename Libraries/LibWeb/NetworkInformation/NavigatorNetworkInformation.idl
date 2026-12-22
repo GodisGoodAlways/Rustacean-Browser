@@ -1,0 +1,4 @@
+// https://wicg.github.io/netinfo/#navigator-network-information
+interface mixin NavigatorNetworkInformation {
+    [SecureContext, SameObject, ImplementedIn=Rust] readonly attribute NetworkInformation connection;
+};

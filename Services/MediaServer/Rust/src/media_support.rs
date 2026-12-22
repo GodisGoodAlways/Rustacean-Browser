@@ -28,7 +28,13 @@ pub fn file_media_support(mime_type: &MimeTypeView<'_>) -> MediaSupportInfo {
     // "Generally, a user agent should never return "probably" for a type that allows the codecs parameter if that
     //  parameter is not present."
     let implied_codec = codec_implied_by_file_container(container);
-    let Some(codecs) = mime_type.parameters.get("codecs") else {
+    let is_mpeg_audio = container.container_id == ContainerID::MPEGAudio;
+    // Chrome treats an empty codecs parameter on audio/mpeg as absent, and accepts audio/mpeg with the mp3 codec.
+    let codecs = mime_type
+        .parameters
+        .get("codecs")
+        .filter(|codecs| !is_mpeg_audio || !codecs.is_empty());
+    let Some(codecs) = codecs else {
         let Some(implied_codec) = implied_codec else {
             return MediaSupportInfo {
                 support: MediaSupport::Maybe,
@@ -45,7 +51,7 @@ pub fn file_media_support(mime_type: &MimeTypeView<'_>) -> MediaSupportInfo {
         };
     };
 
-    if implied_codec.is_some() {
+    if implied_codec.is_some() && !is_mpeg_audio {
         return MediaSupportInfo::default();
     }
 

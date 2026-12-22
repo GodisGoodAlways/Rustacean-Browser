@@ -1,0 +1,16 @@
+// https://wicg.github.io/netinfo/#networkinformation-interface
+enum ConnectionType {
+    "slow-2g",
+    "2g",
+    "3g",
+    "4g"
+};
+
+[Exposed=(Window,Worker), ImplementedIn=Rust]
+interface NetworkInformation : EventTarget {
+    readonly attribute ConnectionType effectiveType;
+    readonly attribute unsigned long long rtt;
+    readonly attribute double downlink;
+    readonly attribute boolean saveData;
+    attribute EventHandler onchange;
+};

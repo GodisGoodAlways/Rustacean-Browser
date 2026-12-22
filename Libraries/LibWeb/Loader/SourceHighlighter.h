@@ -11,6 +11,7 @@
 #include <AK/String.h>
 #include <AK/StringView.h>
 #include <LibSyntax/Document.h>
+#include <LibSyntax/Highlighter.h>
 #include <LibSyntax/HighlighterClient.h>
 #include <LibSyntax/Language.h>
 #include <LibURL/Forward.h>

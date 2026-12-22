@@ -79,7 +79,7 @@ impl JitCallSite {
 }
 
 fn throw_call_stack_size_exceeded(vm: &Vm, pc: u32) -> SlowPathControl {
-    throw_error(vm, pc, ErrorKind::InternalError, ErrorType::CallStackSizeExceeded, &[])
+    throw_error(vm, pc, ErrorKind::RangeError, ErrorType::CallStackSizeExceeded, &[])
 }
 
 /// Finishes a call from JIT code after the interpreter (or the callee's JIT code) is done with the callee frame: either

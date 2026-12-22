@@ -6,18 +6,18 @@ test("infinite recursion", () => {
     try {
         infiniteRecursion();
     } catch (e) {
-        expect(e).toBeInstanceOf(InternalError);
-        expect(e.name).toBe("InternalError");
-        expect(e.message).toBe("Call stack size limit exceeded");
+        expect(e).toBeInstanceOf(RangeError);
+        expect(e.name).toBe("RangeError");
+        expect(e.message).toBe("Maximum call stack size exceeded");
     }
 
     expect(() => {
         JSON.stringify({}, () => ({ foo: "bar" }));
-    }).toThrowWithMessage(InternalError, "Call stack size limit exceeded");
+    }).toThrowWithMessage(RangeError, "Maximum call stack size exceeded");
 
     expect(() => {
         new Proxy({}, { get: (_, __, p) => p.foo }).foo;
-    }).toThrowWithMessage(InternalError, "Call stack size limit exceeded");
+    }).toThrowWithMessage(RangeError, "Maximum call stack size exceeded");
 
     expect(() => {
         function outer() {
@@ -29,7 +29,7 @@ test("infinite recursion", () => {
         }
 
         outer();
-    }).toThrowWithMessage(InternalError, "Call stack size limit exceeded");
+    }).toThrowWithMessage(RangeError, "Maximum call stack size exceeded");
 });
 
 test("async-from-sync iterators created at the call stack size limit", () => {

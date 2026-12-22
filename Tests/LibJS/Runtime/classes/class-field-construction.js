@@ -473,8 +473,8 @@ describe("initializers", () => {
         class B extends Object {
             x = new B();
         }
-        expect(() => new A()).toThrowWithMessage(InternalError, "Call stack size limit exceeded");
-        expect(() => new B()).toThrowWithMessage(InternalError, "Call stack size limit exceeded");
+        expect(() => new A()).toThrowWithMessage(RangeError, "Maximum call stack size exceeded");
+        expect(() => new B()).toThrowWithMessage(RangeError, "Maximum call stack size exceeded");
     });
 });
 

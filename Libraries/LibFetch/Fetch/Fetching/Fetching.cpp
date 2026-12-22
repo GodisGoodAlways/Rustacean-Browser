@@ -70,6 +70,8 @@ void Web::Fetch::RustFFI::fetch_immutable_bytes_destroy(void* bytes)
 
 namespace Web::Fetch::Fetching {
 
+static void append_google_browser_headers_for_request(Infrastructure::Request&);
+
 static Atomic<bool, AK::MemoryOrder::memory_order_relaxed> g_http_memory_cache_enabled { false };
 
 // In test mode, RequestServer's disk cache stores only the responses to requests that ask for it with a header, which a
@@ -2229,6 +2231,7 @@ NonnullRefPtr<PendingResponse> http_network_or_cache_fetch(Infrastructure::Fetch
             http_request->header_list()->append({ "Sec-GPC"sv, "1"sv });
 
         append_user_agent_client_hints_for_request(*http_request);
+        append_google_browser_headers_for_request(*http_request);
 
         // 21. If includeCredentials is true, then:
         if (include_credentials == HTTP::Cookie::IncludeCredentials::Yes) {
@@ -3187,6 +3190,24 @@ void set_sec_fetch_user_header(Infrastructure::Request& request)
     request.header_list()->append({ "Sec-Fetch-User"sv, value });
 }
 
+static Optional<StringView> product_full_version(StringView user_agent, StringView product)
+{
+    auto index = user_agent.find(product);
+    if (!index.has_value())
+        return {};
+
+    auto version = user_agent.substring_view(*index + product.length());
+    size_t length = 0;
+    while (length < version.length() && (is_ascii_digit(version[length]) || version[length] == '.'))
+        ++length;
+    while (length > 0 && version[length - 1] == '.')
+        --length;
+    if (length == 0 || !is_ascii_digit(version[0]))
+        return {};
+
+    return version.substring_view(0, length);
+}
+
 static Optional<StringView> product_major_version(StringView user_agent, StringView product)
 {
     auto index = user_agent.find(product);
@@ -3207,15 +3228,23 @@ static Optional<StringView> product_major_version(StringView user_agent, StringV
 // punctuation and the version fall out of the major version alone. Blink GetGreasedUserAgentBrandVersion in
 // components/embedder_support/user_agent_utils.cc.
 // https://wicg.github.io/ua-client-hints/#create-arbitrary-brands-section
-static ByteString greased_brand_version(u32 seed)
+static ByteString greased_brand(u32 seed)
 {
     static constexpr Array greasey_chars { " "sv, "("sv, ":"sv, "-"sv, "."sv, "/"sv, ")"sv, ";"sv, "="sv, "?"sv, "_"sv };
-    static constexpr Array greased_versions { "8"sv, "99"sv, "24"sv };
-
-    return ByteString::formatted("\"Not{}A{}Brand\";v=\"{}\"",
+    return ByteString::formatted("Not{}A{}Brand",
         greasey_chars[seed % greasey_chars.size()],
-        greasey_chars[(seed + 1) % greasey_chars.size()],
-        greased_versions[seed % greased_versions.size()]);
+        greasey_chars[(seed + 1) % greasey_chars.size()]);
+}
+
+static StringView greased_version(u32 seed)
+{
+    static constexpr Array greased_versions { "8"sv, "99"sv, "24"sv };
+    return greased_versions[seed % greased_versions.size()];
+}
+
+static ByteString greased_brand_version(u32 seed)
+{
+    return ByteString::formatted("\"{}\";v=\"{}\"", greased_brand(seed), greased_version(seed));
 }
 
 // Where each brand lands once the list is permuted by the major version, so the GREASE entry doesn't sit in a
@@ -3263,11 +3292,11 @@ void append_user_agent_client_hints_for_request(Infrastructure::Request& request
 
     // A Chromium-based browser at this major version sends exactly this list, in this order, so a server that
     // checks the GREASE entry against the version it claims sees what it expects.
+    // Rustacean: report the Google Chrome brand like Chrome does. A "Ladybird" brand is a bot-detection signal.
     Vector<ByteString> brand_list;
     brand_list.append(greased_brand_version(*seed));
     brand_list.append(ByteString::formatted("\"Chromium\";v=\"{}\"", *chrome_version));
-    if (auto version = product_major_version(*user_agent, ENGINE_NAME "/"sv); version.has_value())
-        brand_list.append(ByteString::formatted("\"{}\";v=\"{}\"", ENGINE_NAME, *version));
+    brand_list.append(ByteString::formatted("\"Google Chrome\";v=\"{}\"", *chrome_version));
 
     StringBuilder brands;
     bool first = true;
@@ -3299,6 +3328,92 @@ void append_user_agent_client_hints_for_request(Infrastructure::Request& request
         headers.append({ "Sec-CH-UA-Mobile"sv, user_agent->contains("Mobile"sv) ? "?1"sv : "?0"sv });
     if (!headers.contains("Sec-CH-UA-Platform"sv))
         headers.append({ "Sec-CH-UA-Platform"sv, ByteString::formatted("\"{}\"", platform) });
+
+    // AD-HOC: Send the high-entropy hints with every request instead of remembering Accept-CH per origin. LibFetch
+    // runs main-frame requests in one process and page script requests in another, so a cache here misses the hints
+    // a navigation response accepted. The values agree with navigator.userAgentData in the page.
+
+    auto known_full_version = Web::chrome_full_version_for_major(*seed);
+    auto parsed_full_version = product_full_version(*user_agent, "Chrome/"sv);
+    auto full_version_string = !known_full_version.is_empty()
+        ? ByteString { known_full_version }
+        : parsed_full_version.has_value()
+        ? ByteString::formatted("{}", *parsed_full_version)
+        : ByteString::formatted("{}.0.0.0", *chrome_version);
+
+    auto quoted = [](StringView value) {
+        return ByteString::formatted("\"{}\"", value);
+    };
+
+#if defined(__x86_64__) || defined(_M_X64)
+    auto architecture = "x86"sv;
+    auto bitness = "64"sv;
+#elif defined(__aarch64__) || defined(_M_ARM64)
+    auto architecture = "arm"sv;
+    auto bitness = "64"sv;
+#elif defined(__i386__) || defined(_M_IX86)
+    auto architecture = "x86"sv;
+    auto bitness = "32"sv;
+#else
+    auto architecture = ""sv;
+    auto bitness = ""sv;
+#endif
+
+    auto platform_version = Web::chrome_platform_version_for_client_hints();
+
+    Vector<ByteString> full_version_brands;
+    full_version_brands.append(ByteString::formatted("\"{}\";v=\"{}.0.0.0\"", greased_brand(*seed), greased_version(*seed)));
+    full_version_brands.append(ByteString::formatted("\"Chromium\";v=\"{}\"", full_version_string.view()));
+    full_version_brands.append(ByteString::formatted("\"Google Chrome\";v=\"{}\"", full_version_string.view()));
+    StringBuilder full_version_list;
+    first = true;
+    for (auto index : brand_list_order(*seed, full_version_brands.size())) {
+        if (!first)
+            full_version_list.append(", "sv);
+        full_version_list.append(full_version_brands[index]);
+        first = false;
+    }
+
+    if (!headers.contains("Sec-CH-UA-Full-Version-List"sv))
+        headers.append({ "Sec-CH-UA-Full-Version-List"sv, full_version_list.to_byte_string() });
+    if (!headers.contains("Sec-CH-UA-Arch"sv))
+        headers.append({ "Sec-CH-UA-Arch"sv, quoted(architecture) });
+    if (!headers.contains("Sec-CH-UA-Bitness"sv))
+        headers.append({ "Sec-CH-UA-Bitness"sv, quoted(bitness) });
+    if (!headers.contains("Sec-CH-UA-Full-Version"sv))
+        headers.append({ "Sec-CH-UA-Full-Version"sv, quoted(full_version_string.view()) });
+    if (!headers.contains("Sec-CH-UA-Form-Factors"sv))
+        headers.append({ "Sec-CH-UA-Form-Factors"sv, quoted(user_agent->contains("Mobile"sv) ? "Mobile"sv : "Desktop"sv) });
+    if (!headers.contains("Sec-CH-UA-Model"sv))
+        headers.append({ "Sec-CH-UA-Model"sv, "\"\""sv });
+    if (!headers.contains("Sec-CH-UA-Platform-Version"sv))
+        headers.append({ "Sec-CH-UA-Platform-Version"sv, quoted(platform_version.view()) });
+    if (!headers.contains("Sec-CH-UA-WoW64"sv))
+        headers.append({ "Sec-CH-UA-WoW64"sv, "?0"sv });
+}
+
+// Rustacean: Chrome adds these headers to requests to Google services. Google sign-in's bot checks expect them from a
+// browser that claims to be Chrome.
+static void append_google_browser_headers_for_request(Infrastructure::Request& request)
+{
+    auto const& url = request.current_url();
+    if (url.scheme() != "https"sv || !url.host().has_value() || !url.host()->is_domain())
+        return;
+
+    auto host = url.host()->get<String>();
+    auto host_view = host.bytes_as_string_view();
+    auto is_google_host = host_view == "google.com"sv || host_view.ends_with(".google.com"sv)
+        || host_view == "youtube.com"sv || host_view.ends_with(".youtube.com"sv);
+    if (!is_google_host)
+        return;
+
+    auto& headers = *request.header_list();
+    if (!headers.contains("x-browser-channel"sv))
+        headers.append({ "x-browser-channel"sv, "stable"sv });
+    if (!headers.contains("x-browser-copyright"sv))
+        headers.append({ "x-browser-copyright"sv, "Copyright 2026 Google LLC. All Rights Reserved."sv });
+    if (!headers.contains("x-browser-year"sv))
+        headers.append({ "x-browser-year"sv, "2026"sv });
 }
 
 // https://w3c.github.io/webappsec-fetch-metadata/#abstract-opdef-append-the-fetch-metadata-headers-for-a-request
@@ -3319,6 +3434,21 @@ void append_fetch_metadata_headers_for_request(Infrastructure::Request& request)
 
     // 5. Set the Sec-Fetch-User header for r.
     set_sec_fetch_user_header(request);
+
+    // Rustacean: Chrome sends `priority: u=0, i` with top-level navigations.
+    // Some bot checks (e.g. eBay) expect it.
+    if (!request.header_list()->contains("priority"sv) && request.method() == "GET"sv
+        && request.destination().has_value()) {
+        switch (*request.destination()) {
+        case Infrastructure::Request::Destination::Document:
+        case Infrastructure::Request::Destination::Frame:
+        case Infrastructure::Request::Destination::IFrame:
+            request.header_list()->set({ "priority"sv, "u=0, i"sv });
+            break;
+        default:
+            break;
+        }
+    }
 }
 
 void set_http_memory_cache_enabled(bool const enabled)

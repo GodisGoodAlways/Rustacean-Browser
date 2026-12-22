@@ -257,7 +257,7 @@ impl SyntheticModule {
         let stack = vm.interpreter_stack();
         let stack_mark = stack.top.get();
         let Some(module_context) = stack.allocate(0, 0, 0) else {
-            return vm.throw_completion(ErrorKind::InternalError, ErrorType::CallStackSizeExceeded, &[]);
+            return vm.throw_completion(ErrorKind::RangeError, ErrorType::CallStackSizeExceeded, &[]);
         };
         let _deallocate_guard = ScopeGuard::new(|| stack.deallocate(stack_mark));
         // SAFETY: The context was just allocated and stays allocated until the guard frees it.

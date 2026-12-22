@@ -51,6 +51,33 @@ use crate::ipc_types::{
     Requests_ExportedRequest, Requests_ExportedRequestBody, Requests_NetworkError, Requests_RequestTimingInfo, URL_URL,
     file_to_send, request_client, request_server_control_client,
 };
+
+/// The sensor cookies that eBay sets from its bot-detection pages. A stale one makes eBay serve its error page.
+const EBAY_SENSOR_COOKIE_NAMES: [&[u8]; 3] = [b"bm_s", b"bm_so", b"bm_lso"];
+
+/// Whether a response is the bot-detection error page that eBay serves when a request carries a `bm_s` sensor cookie
+/// that no longer matches the browser. The cookie came from an earlier visit or from the error page itself. A request
+/// without the sensor cookies gets the regular challenge instead.
+pub(crate) fn is_ebay_stale_cookie_error_page(
+    status_code: u32,
+    host: &str,
+    response_headers: &HeaderList,
+    request_headers: &HeaderList,
+) -> bool {
+    if status_code != 403 || (host != "ebay.com" && !host.ends_with(".ebay.com")) {
+        return false;
+    }
+    if !response_headers.contains(b"x-akamai-transformed") {
+        return false;
+    }
+    request_headers.get(b"Cookie").is_some_and(|cookie| {
+        cookie.split(|byte| *byte == b';' || *byte == b' ').any(|pair| {
+            EBAY_SENSOR_COOKIE_NAMES
+                .iter()
+                .any(|name| pair.strip_prefix(*name).is_some_and(|rest| rest.starts_with(b"=")))
+        })
+    })
+}
 use crate::pipe::{self, PipeEnd, Received, UnwatchedPipeEnd};
 use crate::response_body_filter::{self, FilterFailure, ResponseBodyFilter};
 use crate::server::{Server, Transfer};
@@ -107,6 +134,8 @@ enum State {
     DnsLookup,
     /// Retrieve cookies from the UI process.
     RetrieveCookie,
+    /// Wait for the UI process to remove stale cookies of a site before the request is sent again.
+    RemoveCookies,
     /// Issue a network request to connect to the URL.
     Connect,
     /// Issue a network request to fetch the URL.
@@ -131,6 +160,7 @@ impl State {
             Self::WaitForAia => "WaitForAIA",
             Self::DnsLookup => "DNSLookup",
             Self::RetrieveCookie => "RetrieveCookie",
+            Self::RemoveCookies => "RemoveCookies",
             Self::Connect => "Connect",
             Self::Fetch => "Fetch",
             Self::Complete => "Complete",
@@ -422,6 +452,8 @@ pub struct Request {
     cache_validator_headers: Vec<Header>,
     cookie_request_id: Option<u64>,
     appended_cookie_header: bool,
+    stale_cookie_removal_done: bool,
+    stale_cookie_removal_request_id: Option<u64>,
     /// The Set-Cookie and Strict-Transport-Security headers of a 304 that freshened the stored response, which the
     /// stored response that the client sees carries, as the cache keeps no such headers.
     not_modified_storage_headers: Vec<Header>,
@@ -632,6 +664,44 @@ pub struct WebRequestInterception {
     pub before_send_headers: bool,
     pub headers_received: bool,
     pub finished: bool,
+}
+
+/// The order in which Chrome sends the headers this server passes through or adds, so requests match Chrome on the wire.
+/// Headers that are not named here keep their order after these.
+const CHROME_HEADER_ORDER: &[&[u8]] = &[
+    b"Sec-CH-UA",
+    b"Sec-CH-UA-Mobile",
+    b"Sec-CH-UA-Platform",
+    b"Upgrade-Insecure-Requests",
+    b"User-Agent",
+    b"Accept",
+    b"Sec-Fetch-Site",
+    b"Sec-Fetch-Mode",
+    b"Sec-Fetch-User",
+    b"Sec-Fetch-Dest",
+    b"Sec-Fetch-Storage-Access",
+    b"Referer",
+    b"Accept-Encoding",
+    b"Accept-Language",
+    b"Priority",
+    b"Cookie",
+];
+
+/// The names of the request headers in Chrome's order, with an explicit Accept-Encoding in place of the one curl adds.
+fn chrome_header_names(headers: &HeaderList) -> Vec<Vec<u8>> {
+    let mut names = headers.unique_names();
+    if !headers.contains(b"Accept-Encoding") {
+        names.push(b"Accept-Encoding".to_vec());
+    }
+
+    let mut ordered = Vec::with_capacity(names.len());
+    for wanted in CHROME_HEADER_ORDER {
+        if let Some(index) = names.iter().position(|name| name.eq_ignore_ascii_case(wanted)) {
+            ordered.push(names.remove(index));
+        }
+    }
+    ordered.extend(names);
+    ordered
 }
 
 /// The value of the one Cookie header that goes out for all Cookie headers of the list.
@@ -863,7 +933,7 @@ unsafe extern "C" fn on_header_received(
         }
 
         let mut parts = header_line.splitn(3, |&byte| byte == b' ');
-        if let (Some(http_version), Some(_status_code)) = (parts.next(), parts.next()) {
+        if let (Some(http_version), Some(_)) = (parts.next(), parts.next()) {
             // NB: Observers need the HTTP version before the response body finishes.
             request.http_version = http_version.to_ascii_lowercase();
             if request.http_version == b"http/2" {
@@ -928,6 +998,13 @@ unsafe extern "C" fn on_data_received(buffer: *mut c_char, size: usize, count: u
 
     // libcurl delivers the same data again once the transfer is unpaused.
     if request.defer_until_response_cookies_and_hsts_policy_are_stored(ResponseStorageContinuation::UnpauseTransfer) {
+        return CURL_WRITEFUNC_PAUSE;
+    }
+
+    // Drop the bot-detection error page that stale cookies caused, and send the request again without those cookies.
+    if request.should_retry_without_stale_site_cookies() {
+        request.stale_cookie_removal_done = true;
+        request.schedule_stale_cookie_removal();
         return CURL_WRITEFUNC_PAUSE;
     }
 
@@ -1052,6 +1129,8 @@ impl Request {
                 web_request_redirect: None,
                 cookie_request_id: None,
                 appended_cookie_header: false,
+                stale_cookie_removal_done: false,
+                stale_cookie_removal_request_id: None,
                 not_modified_storage_headers: Vec::new(),
                 cache_validator_headers: Vec::new(),
                 response_storage_state: ResponseStorageState::NotStarted,
@@ -1977,6 +2056,12 @@ impl Request {
         if result_code == CURLE_OK && self.defer_until_response_cookies_and_hsts_policy_are_stored(continuation) {
             return;
         }
+        // Drop the bot-detection error page that stale cookies caused, and send the request again without those cookies.
+        if result_code == CURLE_OK && self.should_retry_without_stale_site_cookies() {
+            self.stale_cookie_removal_done = true;
+            self.begin_stale_cookie_removal();
+            return;
+        }
 
         if matches!(self.kind, RequestType::Fetch | RequestType::BackgroundRevalidation) {
             wire_log::log_network_activity(
@@ -2356,6 +2441,7 @@ impl Request {
             State::WaitForAia => {}
             State::DnsLookup => self.handle_dns_lookup_state(),
             State::RetrieveCookie => self.handle_retrieve_cookie_state(),
+            State::RemoveCookies => {}
             State::Connect => self.handle_connect_state(),
             State::Fetch => self.handle_fetch_state(),
             State::Complete => self.handle_complete_state(),
@@ -3003,6 +3089,99 @@ impl Request {
         self.response_buffer.consume(buffered);
         self.reset_for_retry();
         self.transition_to_state(State::RetrieveCookie);
+    }
+
+    /// Whether the response is the bot-detection error page of eBay that stale sensor cookies caused, and the request
+    /// is one to send again without those cookies.
+    fn should_retry_without_stale_site_cookies(&self) -> bool {
+        !self.stale_cookie_removal_done
+            && self.kind == RequestType::Fetch
+            && self.include_credentials == HTTP_Cookie_IncludeCredentials::Yes
+            && is_ebay_stale_cookie_error_page(
+                self.acquire_status_code(),
+                self.url.serialized_host().unwrap_or_default(),
+                &self.response_headers,
+                &self.request_headers,
+            )
+    }
+
+    /// Starts the removal of the stale sensor cookies once libcurl returns from the callback that paused the
+    /// transfer, as its handle cannot be freed inside the callback.
+    fn schedule_stale_cookie_removal(&self) {
+        let Some(easy) = self.easy.as_ref().map(Rc::downgrade) else {
+            return;
+        };
+        let (this, multi) = (self.this.clone(), self.multi.clone());
+        tokio::task::spawn_local(async move {
+            let Some(this) = this.upgrade() else {
+                return;
+            };
+            let Some(easy) = easy.upgrade() else {
+                return;
+            };
+            let has_same_handle = this
+                .borrow()
+                .easy
+                .as_ref()
+                .is_some_and(|current| Rc::ptr_eq(current, &easy));
+            if !has_same_handle {
+                return;
+            }
+            this.borrow_mut().begin_stale_cookie_removal();
+            drop(easy);
+            drop(this);
+            multi.after_libcurl_ran();
+        });
+    }
+
+    /// Drops the error page, of which the client learns nothing, and asks the UI process to remove the sensor
+    /// cookies before the request is sent again. The request then gets its cookies from the UI process once more, so
+    /// it leaves with the cookies that are left.
+    fn begin_stale_cookie_removal(&mut self) {
+        self.free_curl_structs();
+        // NB: The error page is not stored in the cache.
+        self.close_disk_cache_entry(DiskCacheEntryOutcome::Incomplete);
+        self.set_cache_entry_reader(None);
+        self.cache_status = CacheStatus::NotCached;
+        let buffered = self.response_buffer.len();
+        self.response_buffer.consume(buffered);
+        self.reset_for_retry();
+
+        let cookie_request_id = self.server.allocate_cookie_request_id();
+        self.stale_cookie_removal_request_id = Some(cookie_request_id);
+        let is_sent = self
+            .server
+            .post_to_control(request_server_control_client::messages::RemoveHttpCookies {
+                client_id: self.client.id,
+                request_id: self.request_id,
+                cookie_request_id,
+                url: self.wire_url.clone(),
+                partition_context: self.cookie_partition_context(),
+                names: EBAY_SENSOR_COOKIE_NAMES
+                    .iter()
+                    .map(|name| ByteString(name.to_vec()))
+                    .collect(),
+            });
+        if !is_sent {
+            self.network_error = Some(Requests_NetworkError::RequestServerDied);
+            self.transition_to_state(State::Error);
+            return;
+        }
+        self.transition_to_state(State::RemoveCookies);
+    }
+
+    /// Takes the answer of the UI process that it removed the cookies. Returns false if the request does not wait
+    /// for that answer.
+    pub fn notify_removed_http_cookies(&mut self, cookie_request_id: u64) -> bool {
+        if self.stale_cookie_removal_request_id != Some(cookie_request_id) {
+            return true;
+        }
+        if self.state != State::RemoveCookies {
+            return false;
+        }
+        self.stale_cookie_removal_request_id = None;
+        self.transition_to_state(State::RetrieveCookie);
+        true
     }
 
     /// Asks the UI process what the webRequest listeners of extensions make of the headers of the response, once,
@@ -3710,9 +3889,13 @@ impl Request {
         // NB: Send each header name once, with the combined value of all headers of that name. The values of Cookie
         //     headers, which a webRequest listener may give separately, are cookie pairs that "; " separates.
         // https://httpwg.org/specs/rfc6265.html#rfc.section.5.4
-        for name in request_headers.unique_names() {
+        for name in chrome_header_names(request_headers) {
             let value = if name.eq_ignore_ascii_case(b"Cookie") {
                 cookie_header_value(request_headers)
+            } else if name.eq_ignore_ascii_case(b"Accept-Encoding") {
+                request_headers
+                    .get(&name)
+                    .unwrap_or_else(|| b"gzip, deflate, br, zstd".to_vec())
             } else {
                 request_headers.get(&name).unwrap_or_default()
             };
@@ -4310,6 +4493,13 @@ impl Request {
             self.handle_retrieve_cookie_state();
         }
 
+        // NB: A pending cookie removal names the previous client and request IDs too. Send the request again with the
+        //     cookies that are left.
+        if self.state == State::RemoveCookies {
+            self.stale_cookie_removal_request_id = None;
+            self.transition_to_state(State::RetrieveCookie);
+        }
+
         // NB: Likewise, the decision of the webRequest listeners that the request waits for finds it by its client and
         //     request IDs.
         let waits = [
@@ -4721,5 +4911,63 @@ impl Drop for Request {
 
         // A finished response has closed its entry by now.
         self.close_disk_cache_entry(DiskCacheEntryOutcome::Incomplete);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn headers(pairs: &[(&str, &str)]) -> HeaderList {
+        let mut list = HeaderList::new();
+        for (name, value) in pairs {
+            list.append(Header {
+                name: name.as_bytes().to_vec(),
+                value: value.as_bytes().to_vec(),
+            });
+        }
+        list
+    }
+
+    fn is_error_page(status_code: u32, host: &str, response: &[(&str, &str)], request: &[(&str, &str)]) -> bool {
+        is_ebay_stale_cookie_error_page(status_code, host, &headers(response), &headers(request))
+    }
+
+    const AKAMAI_HEADER: &[(&str, &str)] = &[("x-akamai-transformed", "9 - 0 - 0 - 0 - 0")];
+
+    #[test]
+    fn ebay_error_page_with_each_sensor_cookie_is_recognized() {
+        for cookie in ["bm_s=abc", "bm_so=abc", "bm_lso=abc", "_ga=1; bm_s=abc; lang=en"] {
+            assert!(is_error_page(403, "www.ebay.com", AKAMAI_HEADER, &[("Cookie", cookie)]));
+            assert!(is_error_page(403, "ebay.com", AKAMAI_HEADER, &[("Cookie", cookie)]));
+        }
+    }
+
+    #[test]
+    fn ebay_response_that_is_not_the_error_page_is_ignored() {
+        let cookie = &[("Cookie", "bm_s=abc")];
+        assert!(!is_error_page(200, "www.ebay.com", AKAMAI_HEADER, cookie));
+        assert!(!is_error_page(403, "www.ebay.com", &[], cookie));
+        assert!(!is_error_page(403, "www.ebay.com", AKAMAI_HEADER, &[]));
+        assert!(!is_error_page(
+            403,
+            "www.ebay.com",
+            AKAMAI_HEADER,
+            &[("Cookie", "bm_s_extra=abc")]
+        ));
+        assert!(!is_error_page(
+            403,
+            "www.ebay.com",
+            AKAMAI_HEADER,
+            &[("Cookie", "session=1")]
+        ));
+    }
+
+    #[test]
+    fn ebay_error_page_of_other_hosts_is_ignored() {
+        let cookie = &[("Cookie", "bm_s=abc")];
+        assert!(!is_error_page(403, "example.com", AKAMAI_HEADER, cookie));
+        assert!(!is_error_page(403, "notebay.com", AKAMAI_HEADER, cookie));
+        assert!(!is_error_page(403, "ebay.co.uk", AKAMAI_HEADER, cookie));
     }
 }

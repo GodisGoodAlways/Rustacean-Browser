@@ -1,0 +1,5 @@
+// https://w3c.github.io/keyboard-map/#keyboardlayoutmap-interface
+[Exposed=Window, SecureContext, ImplementedIn=Rust]
+interface KeyboardLayoutMap {
+    readonly maplike<DOMString, DOMString>;
+};

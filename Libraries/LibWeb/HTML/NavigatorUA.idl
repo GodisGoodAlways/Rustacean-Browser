@@ -1,0 +1,4 @@
+// https://wicg.github.io/ua-client-hints/#navigatorua
+interface mixin NavigatorUA {
+    [SecureContext, SameObject, NavigatorCompatibilityMode=Chrome, ImplementedIn=Rust] readonly attribute NavigatorUAData userAgentData;
+};

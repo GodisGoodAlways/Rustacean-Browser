@@ -6,6 +6,7 @@
 
 use crate::gfx::IntSize;
 use crate::subsampling::Subsampling;
+#[cfg(any(target_os = "macos", target_os = "linux", windows))]
 use ak::error::ErrorOr;
 use libipc_rust::wire::{Decode, DecodeError, Decoder, Encode, EncodeError, Encoder};
 

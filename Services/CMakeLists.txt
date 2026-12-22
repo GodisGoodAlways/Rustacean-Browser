@@ -1,3 +1,11 @@
+if (ANDROID)
+    add_subdirectory(Compositor)
+    add_subdirectory(ImageDecoder)
+    add_subdirectory(RequestServer)
+    add_subdirectory(WebContent)
+    return()
+endif()
+
 add_subdirectory(AudioServer)
 add_subdirectory(CameraServer)
 add_subdirectory(Compositor)

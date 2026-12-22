@@ -29,6 +29,14 @@
         ]
     },
     {
+        "origins": [
+            "https://accounts.google.com"
+        ],
+        "user_agent": [
+            "hide_Chromium"
+        ]
+    },
+    {
         "sites": [
             "https://kde.org"
         ],

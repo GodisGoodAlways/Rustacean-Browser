@@ -530,7 +530,7 @@ describe("errors", () => {
 
         expect(() => {
             JSON.stringify(deepArray);
-        }).toThrow(InternalError, "Call stack size limit exceeded");
+        }).toThrow(RangeError, "Maximum call stack size exceeded");
 
         const deepObject = {};
         current = deepObject;
@@ -541,6 +541,6 @@ describe("errors", () => {
 
         expect(() => {
             JSON.stringify(deepObject);
-        }).toThrow(InternalError, "Call stack size limit exceeded");
+        }).toThrow(RangeError, "Maximum call stack size exceeded");
     });
 });

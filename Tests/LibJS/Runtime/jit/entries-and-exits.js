@@ -182,7 +182,7 @@ describe("entering and leaving JIT code", () => {
         for (let i = 0; i < iterations; ++i) expect(depth(i)).toBe(i);
         expect(() => {
             depth(1e6);
-        }).toThrowWithMessage(InternalError, "Call stack size limit exceeded");
+        }).toThrowWithMessage(RangeError, "Maximum call stack size exceeded");
         expect(depth(100)).toBe(100);
     });
 

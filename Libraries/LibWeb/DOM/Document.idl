@@ -104,6 +104,8 @@ partial interface Document {
     [ImplementedIn=Rust] DOMString queryCommandValue(DOMString commandId);
     [ImplementedIn=Rust] readonly attribute boolean hidden;
     [ImplementedIn=Rust] readonly attribute DocumentVisibilityState visibilityState;
+    [ImplementedIn=Rust] readonly attribute boolean prerendering;
+    [ImplementedIn=Rust] readonly attribute boolean wasDiscarded;
 
     // special event handler IDL attributes that only apply to Document objects
     [LegacyLenientThis] attribute EventHandler onreadystatechange;

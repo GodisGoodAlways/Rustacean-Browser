@@ -1,0 +1,7 @@
+// Chrome extension to Performance: https://source.chromium.org/chromium/chromium/src/+/main:third_party/blink/renderer/core/timing/memory_info.idl
+[Exposed=(Window,Worker), ImplementedIn=Rust]
+interface MemoryInfo {
+    readonly attribute unsigned long long totalJSHeapSize;
+    readonly attribute unsigned long long usedJSHeapSize;
+    readonly attribute unsigned long long jsHeapSizeLimit;
+};

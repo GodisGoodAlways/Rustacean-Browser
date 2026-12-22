@@ -2730,7 +2730,7 @@ impl Object {
             }
             // AD-HOC: Avoid a native stack overflow when walking a pathologically-deep prototype chain.
             if vm.did_reach_stack_space_limit() {
-                return vm.throw_completion(ErrorKind::InternalError, ErrorType::CallStackSizeExceeded, &[]);
+                return vm.throw_completion(ErrorKind::RangeError, ErrorType::CallStackSizeExceeded, &[]);
             }
             return parent.internal_has_property(vm, property_key);
         }
@@ -2800,7 +2800,7 @@ impl Object {
                 continue;
             }
             if vm.did_reach_stack_space_limit() {
-                return vm.throw_completion(ErrorKind::InternalError, ErrorType::CallStackSizeExceeded, &[]);
+                return vm.throw_completion(ErrorKind::RangeError, ErrorType::CallStackSizeExceeded, &[]);
             }
             return parent.internal_get(vm, property_key, receiver, cacheable_metadata, phase);
         };
@@ -3028,7 +3028,7 @@ impl Object {
                     // i. Return ? parent.[[Set]](P, V, Receiver).
                     // AD-HOC: Avoid a native stack overflow when walking a pathologically-deep prototype chain.
                     if vm.did_reach_stack_space_limit() {
-                        return vm.throw_completion(ErrorKind::InternalError, ErrorType::CallStackSizeExceeded, &[]);
+                        return vm.throw_completion(ErrorKind::RangeError, ErrorType::CallStackSizeExceeded, &[]);
                     }
                     return parent.internal_set(
                         vm,

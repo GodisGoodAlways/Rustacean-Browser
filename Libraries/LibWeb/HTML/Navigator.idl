@@ -12,6 +12,9 @@ interface Navigator {
     // https://w3c.github.io/pointerevents/#extensions-to-the-navigator-interface
     [ImplementedIn=Rust] readonly attribute long maxTouchPoints;
 
+    // Legacy NavigatorID.doNotTrack, which Chrome exposes as null.
+    [ImplementedIn=Rust] readonly attribute DOMString? doNotTrack;
+
     // https://html.spec.whatwg.org/multipage/interaction.html#useractivation
     [SameObject, ImplementedIn=Rust] readonly attribute UserActivation userActivation;
 
@@ -73,6 +76,11 @@ Navigator includes GlobalPrivacyControl;
 Navigator includes NavigatorID;
 Navigator includes NavigatorLanguage;
 Navigator includes NavigatorOnLine;
+Navigator includes NavigatorNetworkInformation;
+Navigator includes NavigatorUA;
+Navigator includes NavigatorGPU;
+Navigator includes NavigatorBluetooth;
+Navigator includes NavigatorKeyboard;
 Navigator includes NavigatorContentUtils;
 Navigator includes NavigatorCookies;
 Navigator includes NavigatorPlugins;

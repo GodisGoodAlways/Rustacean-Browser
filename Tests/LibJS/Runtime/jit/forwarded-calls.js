@@ -218,6 +218,6 @@ test("stack overflow unwinds bound calls", () => {
         return f(f);
     }
     const bound = bounce.bind({});
-    expect(() => bounce(bound)).toThrowWithMessage(InternalError, "Call stack size limit exceeded");
+    expect(() => bounce(bound)).toThrowWithMessage(RangeError, "Maximum call stack size exceeded");
     expect(bounce(() => 42)).toBe(42);
 });

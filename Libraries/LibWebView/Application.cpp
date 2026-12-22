@@ -862,11 +862,6 @@ ErrorOr<void> Application::initialize(Main::Arguments const& arguments)
     m_content_blocker_lists_directory = LexicalPath::join(profile().paths().data, "ContentBlocking/Lists"sv).string();
     rebuild_content_blocker_list_paths();
 
-    if (m_browser_options.raw_urls.is_empty() && !m_settings->first_run_complete() && !m_browser_options.headless_mode.has_value()
-        && !m_browser_options.webdriver_browser_endpoint.has_value() && m_browser_options.new_window != NewWindow::Private) {
-        m_browser_options.urls = { URL::about_welcome() };
-    }
-
     m_font_service = FontService::create(m_browser_options.additional_font_directories);
 
     // Test mode implies experimental interfaces and internals object are exposed and the Skia CPU backend is used.
@@ -3067,6 +3062,12 @@ static ErrorOr<void> write_cached_system_facts(ByteString const& path, SystemFac
 
 Application::CompositorLaunch Application::prepare_platform_features()
 {
+#if defined(AK_OS_ANDROID)
+    // Android has no SystemProbe helper service, so paint on the CPU until a GPU backend is wired up.
+    m_feature_overrides.disabled.set(PlatformFeatures::Feature::GpuPainting);
+    reevaluate_platform_features();
+    return CompositorLaunch::Now;
+#endif
     // Test results must not depend on the machine's GPU, and test mode paints on the CPU regardless of what it has.
     if (m_web_content_options.is_test_mode == IsTestMode::Yes) {
         reevaluate_platform_features();
@@ -3601,6 +3602,23 @@ void Application::configure_request_server_control_client(Requests::RequestContr
                 url, elapsed_ms, cookie.bytes().size());
         }
         return cookie;
+    };
+
+    control_client.on_remove_http_cookies = [](int client_id, URL::URL const& url, Optional<HTTP::Cookie::PartitionContext> const& partition_context, Vector<ByteString> const& names) {
+        auto session = the().session_for_request_server_client(client_id);
+        if (!session)
+            return;
+        if (!the().request_server_client_may_use_cookies_in(client_id, partition_context))
+            return;
+        auto& cookie_jar = *session->cookie_jar;
+        for (auto const& cookie : cookie_jar.get_all_cookies_webdriver(url, partition_context)) {
+            for (auto const& name : names) {
+                if (cookie.name == StringView { name }) {
+                    cookie_jar.delete_cookie({ cookie.name, cookie.domain, cookie.host_only, cookie.path, cookie.partition_key });
+                    break;
+                }
+            }
+        }
     };
 
     control_client.on_web_request_will_start = [request_server_id](int client_id, Optional<u64> page_id, u64 web_request_id, u64 web_request_chain_id, URL::URL const& url, ByteString const& method, ByteString const& resource_type, Optional<URL::URL> const& document_url, Optional<u64> document_namespace_id, Optional<u64> document_local_id, Optional<Vector<ByteString>> request_body_form_data, Optional<ByteBuffer> request_body_bytes, u64 request_body_size, Optional<ByteString> request_body_error, Requests::RequestControlClient::DecideWebRequest decide) {
@@ -4253,6 +4271,15 @@ void Application::set_shows_compositor_layers(bool shows)
 void Application::dump_cookies() const
 {
     m_default_session->cookie_jar->dump_cookies();
+}
+
+void Application::clear_cookies() const
+{
+    if (!m_default_session || !m_default_session->cookie_jar)
+        return;
+    auto& jar = *m_default_session->cookie_jar;
+    for (auto const& cookie : jar.get_all_cookies())
+        jar.delete_cookie({ cookie.name, cookie.domain, cookie.host_only, cookie.path, cookie.partition_key });
 }
 
 // The options every page hosting the tab's document runs with.

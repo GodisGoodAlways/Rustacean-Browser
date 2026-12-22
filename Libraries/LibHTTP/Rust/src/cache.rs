@@ -923,15 +923,26 @@ impl RevalidationAttributes {
 }
 
 // https://httpwg.org/specs/rfc9111.html#storing.fields
+/// Calls `on_header` with each header of the response that is not exempted from storage.
+pub fn for_each_stored_header_field(
+    response_headers: &(impl HeaderListView + ?Sized),
+    mut on_header: impl FnMut(&[u8], &[u8]),
+) {
+    for (name, value) in response_headers.header_pairs() {
+        if !is_header_exempted_from_storage(name) {
+            on_header(name, value);
+        }
+    }
+}
+
+// https://httpwg.org/specs/rfc9111.html#storing.fields
 pub fn store_header_and_trailer_fields(
     stored_headers: &mut HeaderList,
     response_headers: &(impl HeaderListView + ?Sized),
 ) {
-    for (name, value) in response_headers.header_pairs() {
-        if !is_header_exempted_from_storage(name) {
-            stored_headers.append(Header::new(name, value));
-        }
-    }
+    for_each_stored_header_field(response_headers, |name, value| {
+        stored_headers.append(Header::new(name, value));
+    });
 }
 
 // https://httpwg.org/specs/rfc9110.html#field.etag

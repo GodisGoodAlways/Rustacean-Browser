@@ -47,7 +47,7 @@ define_error_types! {
     BufferOutOfBounds => "{} contains a property which references a value at an index not contained within its buffer's bounds",
     ByteLengthExceedsMaxByteLength => "ArrayBuffer byte length of {} exceeds the max byte length of {}",
     ByteLengthLessThanPreviousByteLength => "SharedArrayBuffer byte length of {} is less than the previous byte length of {}",
-    CallStackSizeExceeded => "Call stack size limit exceeded",
+    CallStackSizeExceeded => "Maximum call stack size exceeded",
     CannotBeHeldWeakly => "{} cannot be held weakly",
     CannotDeclareGlobalFunction => "Cannot declare global function of name '{}'",
     CannotDeclareGlobalVariable => "Cannot declare global variable of name '{}'",

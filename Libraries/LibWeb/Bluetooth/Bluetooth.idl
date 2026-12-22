@@ -1,0 +1,7 @@
+// https://webbluetoothcg.github.io/web-bluetooth/#bluetooth
+// Web Bluetooth is not implemented yet: getAvailability() resolves with false, as Chrome does when no Bluetooth
+// adapter is available.
+[Exposed=Window, SecureContext, ImplementedIn=Rust]
+interface Bluetooth : EventTarget {
+    [CreatesPromise] Promise<boolean> getAvailability();
+};

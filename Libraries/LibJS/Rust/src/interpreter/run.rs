@@ -86,7 +86,7 @@ impl Vm {
                 .set(self.interrupt_exception());
         } else if self.interpreter_stack().is_exhausted() || self.did_reach_stack_space_limit() {
             let Err(throw) =
-                self.throw_completion::<()>(ErrorKind::InternalError, ErrorType::CallStackSizeExceeded, &[])
+                self.throw_completion::<()>(ErrorKind::RangeError, ErrorType::CallStackSizeExceeded, &[])
             else {
                 unreachable!("throw_completion always throws");
             };
@@ -305,7 +305,7 @@ impl Vm {
         let stack = vm.interpreter_stack();
         let stack_mark = stack.top.get();
         let Some(script_context) = stack.allocate(registers_and_locals_count, constant_count, 0) else {
-            return vm.throw_completion(ErrorKind::InternalError, ErrorType::CallStackSizeExceeded, &[]);
+            return vm.throw_completion(ErrorKind::RangeError, ErrorType::CallStackSizeExceeded, &[]);
         };
         let _deallocate_guard = ScopeGuard::new(|| stack.deallocate(stack_mark));
         // SAFETY: The context was just allocated and stays allocated until the guard frees it.

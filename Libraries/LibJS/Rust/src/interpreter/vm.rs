@@ -2549,7 +2549,7 @@ impl Vm {
     ) -> ThrowCompletionOr<()> {
         // Ensure we got some stack space left, so the next function call doesn't kill us.
         if self.did_reach_stack_space_limit() {
-            return self.throw_completion(ErrorKind::InternalError, ErrorType::CallStackSizeExceeded, &[]);
+            return self.throw_completion(ErrorKind::RangeError, ErrorType::CallStackSizeExceeded, &[]);
         }
         self.push_execution_context(context);
         Ok(())
@@ -2563,7 +2563,7 @@ impl Vm {
     ) -> ThrowCompletionOr<()> {
         // Ensure we got some stack space left, so the next function call doesn't kill us.
         if self.did_reach_stack_space_limit() {
-            return self.throw_completion(ErrorKind::InternalError, ErrorType::CallStackSizeExceeded, &[]);
+            return self.throw_completion(ErrorKind::RangeError, ErrorType::CallStackSizeExceeded, &[]);
         }
         // SAFETY: The caller passes a live context.
         let realm = unsafe { context.as_ref() }.realm_of_resumed_frame();

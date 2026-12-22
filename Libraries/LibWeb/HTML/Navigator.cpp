@@ -7,6 +7,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <AK/Math.h>
 #include <LibCore/System.h>
 #include <LibFetch/Loader/LoaderConfig.h>
 #include <LibGC/Heap.h>
@@ -24,6 +25,9 @@
 #include <LibWeb/WebIDL/CallbackType.h>
 #include <LibWeb/WebIDL/Promise.h>
 #include <LibWebCommon/Loader/UserAgent.h>
+#if defined(AK_OS_WINDOWS)
+#    include <AK/Windows.h>
+#endif
 
 namespace Web::HTML {
 
@@ -52,10 +56,12 @@ bool web_html_navigator_boolean(Navigator&, NavigatorBoolean);
 // Called by Bindings/Rust/src/html/navigator_mixins.rs.
 void web_html_environment_default_user_agent_value(EnvironmentSettingsObject*, void* context, void (*on_value)(void*, ReadonlyBytes));
 void web_html_default_platform(void* context, void (*on_value)(void*, ReadonlyBytes));
+void web_html_platform_version(void* context, void (*on_value)(void*, ReadonlyBytes));
 void web_html_preferred_languages(void* context, void (*on_language)(void*, ReadonlyBytes));
 bool web_html_global_privacy_control_enabled();
 u32 web_html_hardware_concurrency();
 u64 web_html_physical_memory_bytes();
+i32 web_html_max_touch_points();
 }
 
 GC_DEFINE_ALLOCATOR(Navigator);
@@ -172,6 +178,12 @@ void web_html_default_platform(void* context, void (*on_value)(void*, ReadonlyBy
     on_value(context, default_platform.bytes());
 }
 
+void web_html_platform_version(void* context, void (*on_value)(void*, ReadonlyBytes))
+{
+    auto platform_version = Web::chrome_platform_version_for_client_hints();
+    on_value(context, platform_version.bytes());
+}
+
 void web_html_preferred_languages(void* context, void (*on_language)(void*, ReadonlyBytes))
 {
     auto loader_config = current_loader_config();
@@ -192,6 +204,15 @@ u32 web_html_hardware_concurrency()
 u64 web_html_physical_memory_bytes()
 {
     return Core::System::physical_memory_bytes();
+}
+
+i32 web_html_max_touch_points()
+{
+#if defined(AK_OS_WINDOWS)
+    return AK::max(GetSystemMetrics(SM_MAXIMUMTOUCHES), 0);
+#else
+    return 0;
+#endif
 }
 
 }

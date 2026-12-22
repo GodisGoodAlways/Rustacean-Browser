@@ -1002,6 +1002,11 @@ void ConnectionFromUI::dump_cookies()
     Application::the().dump_cookies();
 }
 
+void ConnectionFromUI::clear_cookies()
+{
+    Application::the().clear_cookies();
+}
+
 void ConnectionFromUI::crash_compositor_process()
 {
     Application::the().crash_compositor_process();
@@ -1532,6 +1537,12 @@ void ConnectionFromUI::view_debug_request(u64 view_id, ByteString request, ByteS
 {
     if (auto* view = find_view(view_id))
         view->debug_request(request, argument);
+}
+
+void ConnectionFromUI::view_run_javascript(u64 view_id, String js_source)
+{
+    if (auto* view = find_view(view_id))
+        view->run_javascript(js_source);
 }
 
 void ConnectionFromUI::view_dump_gc_graph(u64 view_id)

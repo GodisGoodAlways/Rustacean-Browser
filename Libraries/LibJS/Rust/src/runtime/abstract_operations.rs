@@ -157,7 +157,7 @@ fn with_callee_context<T>(
                 .flatten()
         });
     let Some(callee_context) = callee_context else {
-        return vm.throw_completion(ErrorKind::InternalError, ErrorType::CallStackSizeExceeded, &[]);
+        return vm.throw_completion(ErrorKind::RangeError, ErrorType::CallStackSizeExceeded, &[]);
     };
     let _deallocate_guard = ScopeGuard::new(|| stack.deallocate(stack_mark));
 
@@ -316,7 +316,7 @@ pub fn create_argument_list_from_array_like(vm: &Vm, value: Value) -> ThrowCompl
 /// Throws where `argument_count` is more arguments than any call can pass.
 pub fn throw_if_too_many_arguments(vm: &Vm, argument_count: u64) -> ThrowCompletionOr<()> {
     if argument_count > crate::interpreter::interpreter_stack::MAXIMUM_ARGUMENT_COUNT {
-        return vm.throw_completion(ErrorKind::InternalError, ErrorType::CallStackSizeExceeded, &[]);
+        return vm.throw_completion(ErrorKind::RangeError, ErrorType::CallStackSizeExceeded, &[]);
     }
     Ok(())
 }
@@ -1291,7 +1291,7 @@ pub fn perform_eval(vm: &Vm, x: Value, strict_caller: CallerMode, direct: EvalMo
     let stack_mark = stack.top.get();
     let constant_count = u32::try_from(executable.constants().len()).expect("the constant count fits in u32");
     let Some(eval_context_pointer) = stack.allocate(executable.registers_and_locals_count(), constant_count, 0) else {
-        return vm.throw_completion(ErrorKind::InternalError, ErrorType::CallStackSizeExceeded, &[]);
+        return vm.throw_completion(ErrorKind::RangeError, ErrorType::CallStackSizeExceeded, &[]);
     };
     // SAFETY: The context was just allocated, and stays allocated until the pop guard below frees it.
     let eval_context = unsafe { eval_context_pointer.as_ref() };

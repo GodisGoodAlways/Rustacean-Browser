@@ -1,0 +1,4 @@
+// https://w3c.github.io/keyboard-map/#navigator-extension
+interface mixin NavigatorKeyboard {
+    [SecureContext, SameObject, ImplementedIn=Rust] readonly attribute Keyboard keyboard;
+};

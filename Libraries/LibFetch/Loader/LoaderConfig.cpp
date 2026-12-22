@@ -9,7 +9,6 @@
 #include <AK/RefPtr.h>
 #include <LibFetch/Loader/LoaderConfig.h>
 #include <LibWebCommon/Loader/UserAgent.h>
-
 namespace Web {
 
 static NonnullRefPtr<LoaderConfigSnapshot const> default_loader_config()

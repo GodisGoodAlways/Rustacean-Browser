@@ -99,7 +99,14 @@ def idl_type_is_json_type(idl_type: IDLType, context: GenerationContext) -> bool
             for operation in interface_in_chain.regular_operations
         )
 
-    # FIXME: * dictionary types where the types of all members declared on the dictionary and all its inherited dictionaries are JSON types,
+    # * dictionary types where the types of all members declared on the dictionary and all its inherited dictionaries are JSON types,
+    dictionary = context.dictionary(idl_type)
+    if dictionary is not None:
+        return all(
+            idl_type_is_json_type(member.type, context)
+            for dictionary_in_stack in context.dictionary_inheritance_stack(dictionary)
+            for member in dictionary_in_stack.members
+        )
 
     # * numeric types,
     # * boolean,

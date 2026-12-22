@@ -54,9 +54,33 @@ fn file_media_support_without_codecs() {
         info_of(MediaSupport::Maybe)
     );
     assert_eq!(
+        file_media_support_of("audio", "mpeg", None).support,
+        MediaSupport::Probably
+    );
+    assert_eq!(
         file_media_support_of("video", "unknown", None),
         MediaSupportInfo::default()
     );
+}
+
+#[test]
+fn mpeg_audio_support() {
+    let _installed_decoders = install_test_decoders();
+    for (subtype, codecs, expected) in [
+        ("mpeg", None, MediaSupport::Probably),
+        ("mpeg", Some(""), MediaSupport::Probably),
+        ("mpeg", Some("mp3"), MediaSupport::Probably),
+        ("mpeg", Some(" mp3 "), MediaSupport::Probably),
+        ("mpeg", Some("mp2"), MediaSupport::NotSupported),
+        ("mpeg", Some("mp4a.40.2"), MediaSupport::NotSupported),
+        ("mp3", None, MediaSupport::Probably),
+    ] {
+        assert_eq!(
+            file_media_support_of("audio", subtype, codecs).support,
+            expected,
+            "audio/{subtype} with codecs {codecs:?}"
+        );
+    }
 }
 
 #[test]

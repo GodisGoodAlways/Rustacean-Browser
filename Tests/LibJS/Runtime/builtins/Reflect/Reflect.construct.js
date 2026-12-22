@@ -37,7 +37,7 @@ describe("errors", () => {
             };
             expect(() => {
                 Reflect.construct(function () {}, arrayLike);
-            }).toThrowWithMessage(InternalError, "Call stack size limit exceeded");
+            }).toThrowWithMessage(RangeError, "Maximum call stack size exceeded");
         });
     });
 });

@@ -46,6 +46,7 @@ TEST_CASE(header_list_append_keeps_first_name_spelling_and_combine_adds_values)
     headers->combine({ "X-Test"sv, "three"sv });
     EXPECT_EQ(headers->headers().size(), 2u);
     EXPECT_EQ(headers->headers()[0].value, "one, three"sv);
+    EXPECT_EQ(headers->headers()[1].value, "two"sv);
 
     headers->combine({ "X-New"sv, "value"sv });
     EXPECT_EQ(headers->headers().size(), 3u);
@@ -71,6 +72,21 @@ TEST_CASE(header_list_set_delete_and_unique_names)
     headers->delete_("b"sv);
     EXPECT_EQ(headers->headers().size(), 1u);
     EXPECT(!headers->contains("B"sv));
+}
+
+TEST_CASE(header_list_with_normalized_values_uses_rust_rules)
+{
+    auto headers = HTTP::HeaderList::create();
+    headers->append({ "A"sv, "1"sv });
+    EXPECT_EQ(headers->with_normalized_values().ptr(), headers.ptr());
+
+    headers->append({ "B"sv, " 2 "sv });
+    auto normalized = headers->with_normalized_values();
+    EXPECT(normalized.ptr() != headers.ptr());
+    EXPECT_EQ(normalized->headers().size(), 2u);
+    EXPECT_EQ(normalized->headers()[0].value, "1"sv);
+    EXPECT_EQ(normalized->headers()[1].value, "2"sv);
+    EXPECT_EQ(headers->headers()[1].value, " 2 "sv);
 }
 
 TEST_CASE(header_list_sort_and_combine_keeps_set_cookies_separate)

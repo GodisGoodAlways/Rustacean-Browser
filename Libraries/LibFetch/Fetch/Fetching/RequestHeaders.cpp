@@ -12,7 +12,8 @@ namespace Web::Fetch::Fetching {
 
 // https://fetch.spec.whatwg.org/#document-accept-header-value
 // The document `Accept` header value is `text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8`.
-constexpr auto document_accept_header_value = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"sv;
+// Rustacean: send Chrome's exact document Accept value. Some bot checks (e.g. eBay) expect it.
+constexpr auto document_accept_header_value = "text/html,application/xhtml+xml,application/xml;q=0.9,image/jxl,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7"sv;
 
 // https://fetch.spec.whatwg.org/#concept-fetch
 void append_accept_header_if_missing(Infrastructure::Request& request)
@@ -76,8 +77,17 @@ void append_accept_header_if_missing(Infrastructure::Request& request)
 void append_accept_language_header_if_missing(Infrastructure::Request& request, LoaderConfig const& loader_config)
 {
     if (!request.header_list()->contains("Accept-Language"sv)) {
+        // Rustacean: add q-values like Chrome does (for example "en-US,en;q=0.9").
         StringBuilder accept_language;
-        accept_language.join(","sv, loader_config.preferred_languages);
+        bool first = true;
+        for (auto const& language : loader_config.preferred_languages) {
+            if (!first)
+                accept_language.append(',');
+            accept_language.append(language);
+            if (!first)
+                accept_language.append(";q=0.9"sv);
+            first = false;
+        }
 
         auto header = HTTP::Header::isomorphic_encode("Accept-Language"sv, accept_language.string_view());
         request.header_list()->append(move(header));

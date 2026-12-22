@@ -13,6 +13,9 @@ interface Performance : EventTarget {
     readonly attribute DOMHighResTimeStamp timeOrigin;
     [Default] object toJSON();
 
+    // Chrome extension: https://source.chromium.org/chromium/chromium/src/+/main:third_party/blink/renderer/core/timing/memory_info.idl
+    [SameObject] readonly attribute MemoryInfo memory;
+
     // https://w3c.github.io/user-timing/#extensions-performance-interface
     // "User Timing" extensions to the Performance interface
     PerformanceMark mark(DOMString markName, optional PerformanceMarkOptions markOptions = {});

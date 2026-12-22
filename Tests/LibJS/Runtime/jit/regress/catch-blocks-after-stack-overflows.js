@@ -24,5 +24,5 @@ test("stack overflows in compiled code are still RangeErrors", () => {
     function recurse(depth) {
         return recurse(depth + 1) + 1;
     }
-    expect(() => recurse(0)).toThrowWithMessage(InternalError, "Call stack size limit exceeded");
+    expect(() => recurse(0)).toThrowWithMessage(RangeError, "Maximum call stack size exceeded");
 });

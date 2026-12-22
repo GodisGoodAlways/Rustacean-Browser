@@ -120,7 +120,12 @@ static bool apply_sandbox(void* context, RequestServerBytes const* substituted_f
     auto const& sandbox = *static_cast<SandboxContext const*>(context);
     if (sandbox.is_disabled)
         return true;
-
+#if defined(AK_OS_ANDROID)
+    (void)substituted_files;
+    (void)substituted_file_count;
+    (void)disk_cache_directory;
+    return true;
+#else
     Vector<ByteString> files;
     files.ensure_capacity(substituted_file_count);
     for (size_t i = 0; i < substituted_file_count; ++i)
@@ -135,6 +140,7 @@ static bool apply_sandbox(void* context, RequestServerBytes const* substituted_f
         return false;
     }
     return true;
+#endif
 }
 
 ErrorOr<int> ladybird_main(Main::Arguments arguments)
@@ -190,7 +196,7 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
     if (auto result = Core::Platform::set_current_thread_qos(Core::Platform::ThreadQoS::UserInitiated); result.is_error())
         warnln("Could not set main thread QoS: {}", result.error());
 
-#if defined(AK_OS_LINUX)
+#if defined(AK_OS_LINUX) && !defined(AK_OS_ANDROID)
     // The sandbox grants access to the bundle, so it's found before the sandbox is applied.
     if (certificates.is_empty()) {
         if (auto bundle = RequestServer::find_system_certificate_bundle(); bundle.has_value())
