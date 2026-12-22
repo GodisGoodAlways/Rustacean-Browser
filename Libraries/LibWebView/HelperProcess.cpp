@@ -57,6 +57,9 @@
 #    include <signal.h>
 #    include <sys/socket.h>
 #    include <sys/wait.h>
+#elif defined(AK_OS_WINDOWS)
+#    include <AK/StdLibExtras.h>
+#    include <AK/Windows.h>
 #endif
 
 namespace WebView {
@@ -492,6 +495,10 @@ ErrorOr<NonnullRefPtr<WebView::WebContentClient>> launch_web_content_process(Bro
 
     if (auto system_font_family = WebView::Application::the().system_font_family(); system_font_family.has_value())
         client->async_set_system_font_family(system_font_family.release_value());
+#if defined(AK_OS_WINDOWS)
+    // The renderer runs in a sandbox that cannot load user32.dll, so ask for the touch points here.
+    client->async_set_max_touch_points(AK::max(GetSystemMetrics(SM_MAXIMUMTOUCHES), 0));
+#endif
     return client;
 }
 

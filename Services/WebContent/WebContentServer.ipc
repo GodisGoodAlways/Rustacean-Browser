@@ -387,6 +387,7 @@ endpoint WebContentServer routed by Web::PageId page_id
 
     system_time_zone_changed() =|
     set_system_font_family(String family) =|
+    set_max_touch_points(i32 max_touch_points) =|
 
     set_document_cookie_version_buffer(Web::PageId page_id, Core::AnonymousBuffer document_cookie_version_buffer) =|
     set_document_cookie_version_index(Web::PageId page_id, i64 document_id, Core::SharedVersionIndex document_index) =|

@@ -35,6 +35,9 @@ struct LoaderConfig {
     bool enable_global_privacy_control { false };
     // Whether speculative connections and lookups are made, as for preconnect, dns-prefetch and prefetch links.
     bool network_prediction_enabled { true };
+    // The maximum number of simultaneous touch contacts the device supports, which the browser process
+    // asks the system for, as a sandboxed renderer may not load user32.dll.
+    i32 max_touch_points { 0 };
 
     String user_agent_for(URL::Origin const& top_level_origin, URL::Origin const& origin) const { return site_compatibility->data.user_agent_for(top_level_origin, origin, user_agent); }
     bool exposes_experimental_interface(URL::Origin const& top_level_origin, URL::Origin const& origin, StringView name) const { return site_compatibility->data.exposes_experimental_interface(top_level_origin, origin, name); }

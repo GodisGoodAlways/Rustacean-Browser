@@ -400,6 +400,7 @@ private:
 
     virtual void system_time_zone_changed() override;
     virtual void set_system_font_family(String family) override;
+    virtual void set_max_touch_points(i32 max_touch_points) override;
 
     virtual void set_gamepad_state_buffer(Web::Gamepad::GamepadStateBuffer gamepad_state_buffer) override;
     virtual void gamepad_connected(Web::Gamepad::GamepadDescription description) override;

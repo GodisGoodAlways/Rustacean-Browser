@@ -14,9 +14,6 @@
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/Loader/ResourceLoader.h>
 #include <LibWebCommon/Loader/UserAgent.h>
-#if defined(AK_OS_WINDOWS)
-#    include <AK/Windows.h>
-#endif
 
 namespace Web::HTML {
 
@@ -74,11 +71,7 @@ u64 web_html_physical_memory_bytes()
 
 i32 web_html_max_touch_points()
 {
-#if defined(AK_OS_WINDOWS)
-    return AK::max(GetSystemMetrics(SM_MAXIMUMTOUCHES), 0);
-#else
-    return 0;
-#endif
+    return current_loader_config()->config.max_touch_points;
 }
 
 }

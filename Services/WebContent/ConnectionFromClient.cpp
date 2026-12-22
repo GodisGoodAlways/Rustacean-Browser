@@ -4297,6 +4297,11 @@ void ConnectionFromClient::set_system_font_family(String family)
     Web::Platform::FontPlugin::the().set_system_font_family(Utf16FlyString::from_utf8(family));
 }
 
+void ConnectionFromClient::set_max_touch_points(i32 max_touch_points)
+{
+    Web::update_loader_config([&](auto& config) { config.max_touch_points = max_touch_points; });
+}
+
 void ConnectionFromClient::set_gamepad_state_buffer(Web::Gamepad::GamepadStateBuffer gamepad_state_buffer)
 {
     Web::Gamepad::GamepadRegistry::the().set_shared_state_buffer(move(gamepad_state_buffer));
