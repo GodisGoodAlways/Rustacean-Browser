@@ -107,3 +107,30 @@ ViewportPaintable (Viewport<#document>) [0,0 800x600]
  
 )"sv);
 }
+
+TEST_CASE(test_format_unified_header_and_colored_hunk)
+{
+    auto header_stream = make<AllocatingMemoryStream>();
+    MUST(Diff::write_unified_header("old.txt"sv, "new.txt"sv, *header_stream));
+    auto header = MUST(header_stream->read_until_eof());
+    EXPECT_EQ(StringView { header }, "--- old.txt\n+++ new.txt\n"sv);
+
+    auto hunks = MUST(Diff::from_text("a\nb\n"sv, "a\nc\n"sv, 1));
+    EXPECT_EQ(hunks.size(), 1U);
+
+    auto plain_stream = make<AllocatingMemoryStream>();
+    MUST(Diff::write_unified(hunks[0], *plain_stream, Diff::ColorOutput::No));
+    auto plain = MUST(plain_stream->read_until_eof());
+    EXPECT_EQ(StringView { plain }, "@@ -1,2 +1,2 @@\n a\n-b\n+c\n"sv);
+
+    auto color_stream = make<AllocatingMemoryStream>();
+    MUST(Diff::write_unified(hunks[0], *color_stream, Diff::ColorOutput::Yes));
+    auto colored = MUST(color_stream->read_until_eof());
+    EXPECT_EQ(StringView { colored }, "@@ -1,2 +1,2 @@\n a\n\033[31;1m-b\033[0m\n\033[32;1m+c\033[0m\n"sv);
+}
+
+TEST_CASE(test_from_text_rejects_invalid_utf8)
+{
+    auto result = Diff::from_text(StringView { "\xFF", 1 }, ""sv, 0);
+    EXPECT(result.is_error());
+}
