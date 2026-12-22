@@ -97,6 +97,12 @@ serves its block page to reused profiles after repeated requests.
 
 ## Recording a new profile
 
+For the upstream benchmark workloads (Speedometer 3 and JetStream 3), `Meta/record-pgo-profile.py` records a
+profile with an instrumented build and the web-benchmarks checkout pinned in `.github/workflows/build-release.yml`.
+The script passes `--disable-sandbox` to the browser, stops a timed-out run with `taskkill` on Windows, and
+recognizes the MSVC-style C++ symbol names of `clang-cl`. The manual flow below records the Google, eBay and
+example.com workloads used by the current profile.
+
 The current profile uses the upstream three-step flow (see `Documentation/AdvancedBuildInstructions.md`,
 "Profile-guided optimization"):
 
