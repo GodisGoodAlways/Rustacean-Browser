@@ -13,7 +13,7 @@ interface Navigator {
     readonly attribute long maxTouchPoints;
 
     // Legacy NavigatorID.doNotTrack, which Chrome exposes as null.
-    [ImplementedIn=Rust] readonly attribute DOMString? doNotTrack;
+    readonly attribute DOMString? doNotTrack;
 
     // https://html.spec.whatwg.org/multipage/interaction.html#useractivation
     [SameObject] readonly attribute UserActivation userActivation;
