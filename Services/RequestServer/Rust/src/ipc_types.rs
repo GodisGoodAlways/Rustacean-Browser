@@ -285,6 +285,7 @@ pub struct HTTP_Cookie_ParsedCookie {
     pub secure_attribute_present: bool,
     pub http_only_attribute_present: bool,
     pub same_site_attribute: HTTP_Cookie_SameSite,
+    pub partitioned_attribute_present: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Encode, Decode)]

@@ -31,6 +31,7 @@ struct CookieStorageKey {
     bool host_only { false };
     String path;
     Utf16String partition_key;
+    bool partitioned { false };
 };
 
 // A change of a cookie of a jar: a cookie that the jar took or removed, and why.
@@ -168,7 +169,7 @@ private:
         WebDriver,
     };
 
-    Vector<HTTP::Cookie::Cookie> get_matching_cookies(URL::URL const& url, HTTP::Cookie::Source source, Utf16String const& partition_key, HTTP::Cookie::SameSiteContext, MatchingCookiesSpecMode mode = MatchingCookiesSpecMode::RFC6265);
+    Vector<HTTP::Cookie::Cookie> get_matching_cookies(URL::URL const& url, HTTP::Cookie::Source source, Optional<HTTP::Cookie::PartitionContext> const& context, HTTP::Cookie::SameSiteContext, MatchingCookiesSpecMode mode = MatchingCookiesSpecMode::RFC6265);
 
     Optional<PersistedStorage> m_persisted_storage;
     TransientStorage m_transient_storage;
@@ -186,6 +187,7 @@ struct AK::Traits<WebView::CookieStorageKey> : public AK::DefaultTraits<WebView:
         hash = pair_int_hash(hash, key.host_only);
         hash = pair_int_hash(hash, key.path.hash());
         hash = pair_int_hash(hash, key.partition_key.hash());
+        hash = pair_int_hash(hash, key.partitioned);
         return hash;
     }
 };

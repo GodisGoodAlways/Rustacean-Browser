@@ -39,6 +39,7 @@ static ParsedCookie parsed_cookie_from_ffi(FFI::FfiParsedCookie const& cookie)
         .path = optional_string_from_ffi(cookie.has_path, cookie.path),
         .secure_attribute_present = cookie.secure_attribute_present,
         .http_only_attribute_present = cookie.http_only_attribute_present,
+        .partitioned_attribute_present = cookie.partitioned_attribute_present,
     };
 }
 
@@ -75,6 +76,7 @@ ErrorOr<ParsedCookie> parse_cookie(Cookie const& cookie)
         .http_only = cookie.http_only,
         .host_only = cookie.host_only,
         .persistent = cookie.persistent,
+        .partitioned = cookie.partitioned,
     };
 
     Optional<ErrorOr<ParsedCookie>> result;
@@ -117,6 +119,7 @@ ErrorOr<void> IPC::encode(Encoder& encoder, HTTP::Cookie::ParsedCookie const& co
     TRY(encoder.encode(cookie.secure_attribute_present));
     TRY(encoder.encode(cookie.http_only_attribute_present));
     TRY(encoder.encode(cookie.same_site_attribute));
+    TRY(encoder.encode(cookie.partitioned_attribute_present));
 
     return {};
 }
@@ -133,6 +136,7 @@ ErrorOr<HTTP::Cookie::ParsedCookie> IPC::decode(Decoder& decoder)
     auto secure_attribute_present = TRY(decoder.decode<bool>());
     auto http_only_attribute_present = TRY(decoder.decode<bool>());
     auto same_site_attribute = TRY(decoder.decode<HTTP::Cookie::SameSite>());
+    auto partitioned_attribute_present = TRY(decoder.decode<bool>());
 
-    return HTTP::Cookie::ParsedCookie { move(name), move(value), same_site_attribute, move(expiry_time_from_expires_attribute), move(expiry_time_from_max_age_attribute), move(domain), move(path), secure_attribute_present, http_only_attribute_present };
+    return HTTP::Cookie::ParsedCookie { move(name), move(value), same_site_attribute, move(expiry_time_from_expires_attribute), move(expiry_time_from_max_age_attribute), move(domain), move(path), secure_attribute_present, http_only_attribute_present, partitioned_attribute_present };
 }

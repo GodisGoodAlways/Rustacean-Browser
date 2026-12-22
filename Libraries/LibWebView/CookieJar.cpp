@@ -30,10 +30,23 @@ static constexpr auto DATABASE_SYNCHRONIZATION_TIMER = AK::Duration::from_second
 static constexpr u32 COOKIES_SCHEMA_BASELINE_VERSION = 1u;
 static constexpr u32 COOKIES_SCHEMA_PARTITION_KEY_VERSION = 2u;
 static constexpr u32 COOKIES_SCHEMA_HOST_ONLY_KEY_VERSION = 3u;
+static constexpr u32 COOKIES_SCHEMA_PARTITIONED_KEY_VERSION = 4u;
 
 static CookieStorageKey storage_key_for_cookie(HTTP::Cookie::Cookie const& cookie)
 {
-    return { cookie.name, cookie.domain, cookie.host_only, cookie.path, cookie.partition_key };
+    return { cookie.name, cookie.domain, cookie.host_only, cookie.path, cookie.partition_key, cookie.partitioned };
+}
+
+static Optional<Utf16String> site_for_partitioning(URL::URL const& url)
+{
+    // NB: A WebSocket handshake is an HTTP request of the corresponding scheme.
+    auto http_url = url;
+    if (url.scheme() == "ws"sv)
+        http_url.set_scheme("http"_string);
+    else if (url.scheme() == "wss"sv)
+        http_url.set_scheme("https"_string);
+
+    return URL::Site::serialize_for_partitioning(http_url.origin());
 }
 
 // AD-HOC: The partition of the cookies that a context uses for url. See HTTP::Cookie::Cookie::partition_key.
@@ -42,17 +55,23 @@ static Utf16String partition_key_for(URL::URL const& url, Optional<HTTP::Cookie:
     if (!context.has_value())
         return {};
 
-    // NB: A WebSocket handshake is an HTTP request of the corresponding scheme.
-    auto http_url = url;
-    if (url.scheme() == "ws"sv)
-        http_url.set_scheme("http"_string);
-    else if (url.scheme() == "wss"sv)
-        http_url.set_scheme("https"_string);
-
     // NB: Like Chrome, a context with an ancestor of another site is third-party even under its own site.
-    if (!context->has_cross_site_ancestor && URL::Site::serialize_for_partitioning(http_url.origin()) == context->top_level_site)
+    auto site = site_for_partitioning(url);
+    if (!context->has_cross_site_ancestor && site.has_value() && *site == context->top_level_site)
         return {};
     return context->top_level_site;
+}
+
+// The top-level site that a cookie's partition key is for. A cookie set with Partitioned belongs to the top-level site of
+// the context that set it, or of its own URL when there is no context, and is not in the empty first-party partition.
+static Optional<Utf16String> partitioned_cookie_partition_key_for(URL::URL const& url, Optional<HTTP::Cookie::PartitionContext> const& context)
+{
+    if (context.has_value()) {
+        if (context->top_level_site.is_empty())
+            return {};
+        return context->top_level_site;
+    }
+    return site_for_partitioning(url);
 }
 
 ErrorOr<Database::MigrationOutcome> CookieJar::migrate_schema(Database::Database& database, Database::MigrationMode mode)
@@ -136,6 +155,35 @@ ErrorOr<Database::MigrationOutcome> CookieJar::migrate_schema(Database::Database
                 ALTER TABLE HostOnlyKeyedCookies RENAME TO Cookies;
             )#"sv,
         },
+        {
+            // A cookie set with Partitioned is distinct from an unpartitioned or automatically third-party-partitioned
+            // cookie with the same name, domain, host-only flag, and path, so the flag joins the primary key. Existing
+            // cookies were set without Partitioned.
+            .version = COOKIES_SCHEMA_PARTITIONED_KEY_VERSION,
+            .sql = R"#(
+                CREATE TABLE PartitionedKeyedCookies (
+                    name TEXT,
+                    value TEXT,
+                    same_site INTEGER CHECK (same_site >= 0 AND same_site <= 3),
+                    creation_time INTEGER,
+                    last_access_time INTEGER,
+                    expiry_time INTEGER,
+                    domain TEXT,
+                    path TEXT,
+                    secure BOOLEAN,
+                    http_only BOOLEAN,
+                    host_only BOOLEAN,
+                    persistent BOOLEAN,
+                    partition_key TEXT NOT NULL DEFAULT '',
+                    partitioned BOOLEAN NOT NULL DEFAULT 0,
+                    PRIMARY KEY(name, domain, host_only, path, partition_key, partitioned)
+                );
+                INSERT INTO PartitionedKeyedCookies (name, value, same_site, creation_time, last_access_time, expiry_time, domain, path, secure, http_only, host_only, persistent, partition_key, partitioned)
+                    SELECT name, value, same_site, creation_time, last_access_time, expiry_time, domain, path, secure, http_only, host_only, persistent, partition_key, 0 FROM Cookies;
+                DROP TABLE Cookies;
+                ALTER TABLE PartitionedKeyedCookies RENAME TO Cookies;
+            )#"sv,
+        },
     });
 
     return database.migrate("Cookies"sv, migrations, mode);
@@ -145,9 +193,9 @@ ErrorOr<NonnullOwnPtr<CookieJar>> CookieJar::create(Database::Database& database
 {
     Statements statements {};
 
-    statements.insert_cookie = TRY(database.prepare_statement("INSERT OR REPLACE INTO Cookies (name, value, same_site, creation_time, last_access_time, expiry_time, domain, path, secure, http_only, host_only, persistent, partition_key) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);"sv));
+    statements.insert_cookie = TRY(database.prepare_statement("INSERT OR REPLACE INTO Cookies (name, value, same_site, creation_time, last_access_time, expiry_time, domain, path, secure, http_only, host_only, persistent, partition_key, partitioned) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);"sv));
     statements.expire_cookie = TRY(database.prepare_statement("DELETE FROM Cookies WHERE (expiry_time < ?);"sv));
-    statements.select_cookies = TRY(database.prepare_statement("SELECT name, value, same_site, creation_time, last_access_time, expiry_time, domain, path, secure, http_only, host_only, persistent, partition_key FROM Cookies WHERE persistent OR ?;"sv));
+    statements.select_cookies = TRY(database.prepare_statement("SELECT name, value, same_site, creation_time, last_access_time, expiry_time, domain, path, secure, http_only, host_only, persistent, partition_key, partitioned FROM Cookies WHERE persistent OR ?;"sv));
 
     return adopt_own(*new CookieJar { PersistedStorage { database, statements, previous_session_cookies }, IsPrivate::No });
 }
@@ -213,7 +261,7 @@ String CookieJar::get_cookie(URL::URL const& url, HTTP::Cookie::Source source, O
 {
     m_transient_storage.purge_expired_cookies();
 
-    auto cookie_list = get_matching_cookies(url, source, partition_key_for(url, context), same_site_context);
+    auto cookie_list = get_matching_cookies(url, source, context, same_site_context);
 
     // 6. Serialize the cookie-list into a cookie-string by processing each cookie in the cookie-list in order:
     StringBuilder builder;
@@ -267,7 +315,6 @@ Optional<HTTP::Cookie::Cookie> CookieJar::set_cookie_and_return_it(URL::URL cons
     HTTP::Cookie::Cookie cookie { parsed_cookie.name, parsed_cookie.value };
     cookie.creation_time = UnixDateTime::now();
     cookie.last_access_time = cookie.creation_time;
-    cookie.partition_key = partition_key_for(url, context);
 
     // 6. If the cookie-attribute-list contains an attribute with an attribute-name of "Max-Age":
     if (parsed_cookie.expiry_time_from_max_age_attribute.has_value()) {
@@ -383,6 +430,23 @@ Optional<HTTP::Cookie::Cookie> CookieJar::set_cookie_and_return_it(URL::URL cons
     if (cookie.secure && !HTTP::Cookie::denotes_secure_connection(url))
         return {};
 
+    // AD-HOC: A cookie set with Partitioned must be Secure, and is stored under its top-level site. This keeps it apart
+    //         from an unpartitioned cookie of the same name, domain, host-only flag, and path, even in a first-party
+    //         context, where the unpartitioned cookie has an empty partition key.
+    if (parsed_cookie.partitioned_attribute_present) {
+        if (!cookie.secure)
+            return {};
+
+        auto partition_key = partitioned_cookie_partition_key_for(url, context);
+        if (!partition_key.has_value())
+            return {};
+
+        cookie.partitioned = true;
+        cookie.partition_key = partition_key.release_value();
+    } else {
+        cookie.partition_key = partition_key_for(url, context);
+    }
+
     // 14. If the cookie-attribute-list contains an attribute with an attribute-name of "HttpOnly", set the cookie's
     //     http-only-flag to true. Otherwise, set the cookie's http-only-flag to false.
     cookie.http_only = parsed_cookie.http_only_attribute_present;
@@ -400,7 +464,7 @@ Optional<HTTP::Cookie::Cookie> CookieJar::set_cookie_and_return_it(URL::URL cons
 
         m_transient_storage.for_each_cookie([&](HTTP::Cookie::Cookie const& old_cookie) {
             // NB: Cookies of other partitions are never sent along with this one, so it does not shadow them.
-            if (old_cookie.partition_key != cookie.partition_key)
+            if (old_cookie.partition_key != cookie.partition_key || old_cookie.partitioned != cookie.partitioned)
                 return IterationDecision::Continue;
 
             // 1. Their name matches the name of the newly-created cookie.
@@ -565,14 +629,15 @@ void CookieJar::update_cookie(HTTP::Cookie::Cookie cookie)
 
 ErrorOr<void> CookieJar::set_cookie_from_devtools(URL::URL const& url, Optional<CookieStorageKey> old_key, HTTP::Cookie::Cookie cookie)
 {
-    auto new_key = storage_key_for_cookie(cookie);
     auto parsed_cookie = TRY(HTTP::Cookie::parse_cookie(cookie));
     // NB: DevTools edits a cookie in its own partition.
+    Optional<HTTP::Cookie::Cookie> stored_cookie;
     if (cookie.partition_key.is_empty())
-        set_cookie(url, parsed_cookie, HTTP::Cookie::Source::Http, {}, HTTP::Cookie::SameSiteContext::same_site());
+        stored_cookie = set_cookie_and_return_it(url, parsed_cookie, HTTP::Cookie::Source::Http, {}, HTTP::Cookie::SameSiteContext::same_site());
     else
-        set_cookie(url, parsed_cookie, HTTP::Cookie::Source::Http, HTTP::Cookie::PartitionContext { cookie.partition_key, true }, HTTP::Cookie::SameSiteContext::same_site());
+        stored_cookie = set_cookie_and_return_it(url, parsed_cookie, HTTP::Cookie::Source::Http, HTTP::Cookie::PartitionContext { cookie.partition_key, true }, HTTP::Cookie::SameSiteContext::same_site());
 
+    auto new_key = storage_key_for_cookie(stored_cookie.has_value() ? *stored_cookie : cookie);
     if (old_key.has_value() && *old_key != new_key)
         delete_cookie(*old_key);
 
@@ -612,6 +677,7 @@ void CookieJar::dump_cookies()
         builder.appendff("\t{}Secure{} = {:s}\n", attribute_color, no_color, cookie.secure);
         builder.appendff("\t{}HttpOnly{} = {:s}\n", attribute_color, no_color, cookie.http_only);
         builder.appendff("\t{}HostOnly{} = {:s}\n", attribute_color, no_color, cookie.host_only);
+        builder.appendff("\t{}Partitioned{} = {:s}\n", attribute_color, no_color, cookie.partitioned);
         builder.appendff("\t{}Persistent{} = {:s}\n", attribute_color, no_color, cookie.persistent);
         builder.appendff("\t{}SameSite{} = {:s}\n", attribute_color, no_color, HTTP::Cookie::same_site_to_string(cookie.same_site));
     });
@@ -639,12 +705,12 @@ Vector<HTTP::Cookie::Cookie> CookieJar::get_all_cookies_webdriver(URL::URL const
 {
     // NB: WebDriver drives top-level documents, which use first-party cookies. Tests may look at cookies from the
     //     context of another top-level site.
-    return get_matching_cookies(url, HTTP::Cookie::Source::Http, partition_key_for(url, context), HTTP::Cookie::SameSiteContext::same_site(), MatchingCookiesSpecMode::WebDriver);
+    return get_matching_cookies(url, HTTP::Cookie::Source::Http, context, HTTP::Cookie::SameSiteContext::same_site(), MatchingCookiesSpecMode::WebDriver);
 }
 
 Vector<HTTP::Cookie::Cookie> CookieJar::get_all_cookies_cookiestore(URL::URL const& url, Optional<HTTP::Cookie::PartitionContext> const& context, HTTP::Cookie::SameSiteContext same_site_context)
 {
-    return get_matching_cookies(url, HTTP::Cookie::Source::NonHttp, partition_key_for(url, context), same_site_context);
+    return get_matching_cookies(url, HTTP::Cookie::Source::NonHttp, context, same_site_context);
 }
 
 Optional<HTTP::Cookie::Cookie> CookieJar::get_named_cookie(URL::URL const& url, StringView name)
@@ -683,9 +749,11 @@ Requests::CacheSizes CookieJar::estimate_storage_size_accessed_since(UnixDateTim
 }
 
 // https://datatracker.ietf.org/doc/html/draft-ietf-httpbis-rfc6265bis-22#section-5.8.3
-Vector<HTTP::Cookie::Cookie> CookieJar::get_matching_cookies(URL::URL const& url, HTTP::Cookie::Source source, Utf16String const& partition_key, HTTP::Cookie::SameSiteContext same_site_context, MatchingCookiesSpecMode mode)
+Vector<HTTP::Cookie::Cookie> CookieJar::get_matching_cookies(URL::URL const& url, HTTP::Cookie::Source source, Optional<HTTP::Cookie::PartitionContext> const& context, HTTP::Cookie::SameSiteContext same_site_context, MatchingCookiesSpecMode mode)
 {
     auto now = UnixDateTime::now();
+    auto partition_key = partition_key_for(url, context);
+    auto partitioned_partition_key = partitioned_cookie_partition_key_for(url, context);
 
     // 1. Let retrieval-host-canonical be the canonicalized host of the retrieval's URI.
     auto retrieval_host_canonical = HTTP::Cookie::canonicalize_domain(url);
@@ -698,8 +766,12 @@ Vector<HTTP::Cookie::Cookie> CookieJar::get_matching_cookies(URL::URL const& url
     Vector<HTTP::Cookie::Cookie> cookie_list;
 
     m_transient_storage.for_each_cookie([&](HTTP::Cookie::Cookie& cookie) {
-        if (cookie.partition_key != partition_key)
+        if (cookie.partitioned) {
+            if (!partitioned_partition_key.has_value() || cookie.partition_key != *partitioned_partition_key)
+                return;
+        } else if (cookie.partition_key != partition_key) {
             return;
+        }
         if (!HTTP::Cookie::cookie_matches_url(cookie, url, *retrieval_host_canonical, source, same_site_context))
             return;
 
@@ -881,6 +953,7 @@ void CookieJar::TransientStorage::send_cookie_changed_notifications(ReadonlySpan
         auto retrieval_host_canonical = HTTP::Cookie::canonicalize_domain(view.url());
         if (!retrieval_host_canonical.has_value())
             return IterationDecision::Continue;
+        auto view_site = site_for_partitioning(view.url());
 
         HashTable<String> changed_domains;
         Vector<HTTP::Cookie::Cookie> page_cookies;
@@ -891,8 +964,12 @@ void CookieJar::TransientStorage::send_cookie_changed_notifications(ReadonlySpan
                 changed_domains.set(cookie.value.domain);
 
             // NB: Changes go to the view's top-level document, a first-party context for its URL, which never sees the
-            //     cookies set in third-party contexts.
-            if (cookie.value.partition_key.is_empty() && HTTP::Cookie::cookie_matches_url(cookie.value, view.url(), *retrieval_host_canonical, HTTP::Cookie::Source::NonHttp, HTTP::Cookie::SameSiteContext::same_site()))
+            //     cookies set in third-party contexts. It sees unpartitioned cookies and Partitioned cookies of its own
+            //     top-level site.
+            auto visible_in_first_party = cookie.value.partitioned
+                ? view_site.has_value() && *view_site == cookie.value.partition_key
+                : cookie.value.partition_key.is_empty();
+            if (visible_in_first_party && HTTP::Cookie::cookie_matches_url(cookie.value, view.url(), *retrieval_host_canonical, HTTP::Cookie::Source::NonHttp, HTTP::Cookie::SameSiteContext::same_site()))
                 page_cookies.append(cookie.value);
 
             if (cookie.value.host_only) {
@@ -925,7 +1002,8 @@ ErrorOr<void> CookieJar::PersistedStorage::insert_cookie(HTTP::Cookie::Cookie co
         cookie.http_only,
         cookie.host_only,
         cookie.persistent,
-        cookie.partition_key);
+        cookie.partition_key,
+        cookie.partitioned);
 }
 
 static HTTP::Cookie::Cookie parse_cookie(Database::Database& database, Database::StatementID statement_id)
@@ -954,6 +1032,7 @@ static HTTP::Cookie::Cookie parse_cookie(Database::Database& database, Database:
     convert_bool(cookie.host_only);
     convert_bool(cookie.persistent);
     cookie.partition_key = database.result_column<Utf16String>(statement_id, column++);
+    convert_bool(cookie.partitioned);
 
     return cookie;
 }

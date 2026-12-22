@@ -35,6 +35,7 @@ struct ParsedCookieABI {
     ReadonlyBytes path;
     bool secure_attribute_present;
     HTTP::Cookie::SameSite same_site_attribute;
+    bool partitioned_attribute_present;
 };
 
 extern "C" {
@@ -90,6 +91,7 @@ void web_cookie_store_set_cookie(HTML::EnvironmentSettingsObject* settings_objec
     parsed_cookie.path = MUST(String::from_utf8(StringView { cookie->path }));
     parsed_cookie.secure_attribute_present = cookie->secure_attribute_present;
     parsed_cookie.same_site_attribute = cookie->same_site_attribute;
+    parsed_cookie.partitioned_attribute_present = cookie->partitioned_attribute_present;
 
     page_client(*settings_object).page_did_set_cookie(settings_object->id, url, parsed_cookie, HTTP::Cookie::Source::NonHttp);
 }

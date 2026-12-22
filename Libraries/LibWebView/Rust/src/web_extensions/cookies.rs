@@ -51,8 +51,10 @@ pub struct JarCookie {
     /// In milliseconds since the epoch, or none for a session cookie.
     pub expiry_ms: Option<f64>,
     pub creation_ms: f64,
-    /// The serialized top-level site of a cookie set in a third-party context, or empty.
+    /// The serialized top-level site of a partitioned cookie, or empty for an unpartitioned first-party cookie.
     pub partition_key: String,
+    /// Whether the cookie was set with the Partitioned attribute.
+    pub partitioned: bool,
     /// Whether the cookie is in the jar of the private session.
     pub is_private: bool,
 }
@@ -77,6 +79,7 @@ impl JarCookie {
             expiry_ms: json.get("expiry").and_then(Value::as_f64),
             creation_ms: json.get("creation").and_then(Value::as_f64)?,
             partition_key: string("partitionKey")?,
+            partitioned: boolean("partitioned").unwrap_or(false),
             is_private: boolean("private").unwrap_or(false),
         })
     }
@@ -100,23 +103,34 @@ impl JarCookie {
             "hostOnly": self.host_only,
             "path": self.path,
             "partitionKey": self.partition_key,
+            "partitioned": self.partitioned,
             "private": self.is_private,
         })
     }
 
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/cookies/PartitionKey
-    // NB: The jar keeps a cookie in the partition of a top-level site only if it was set in a context of another site,
-    //     or in one with an ancestor of another site, so a partitioned cookie always has a cross-site ancestor.
-    fn partition_key_json(&self) -> Value {
+    // NB: The jar keeps a cookie without Partitioned in the partition of a top-level site only if it was set in a
+    //     context of another site, or in one with an ancestor of another site, so it always has a cross-site ancestor.
+    //     A cookie with Partitioned may be in the partition of its own top-level site without one.
+    fn partition_key_json(&self, rules: &JarRules) -> Value {
         if self.partition_key.is_empty() {
             return Value::Null;
         }
-        json!({ "topLevelSite": self.partition_key, "hasCrossSiteAncestor": true })
+        let has_cross_site_ancestor = if self.partitioned {
+            let scheme = self
+                .partition_key
+                .split_once("://")
+                .map_or("https", |(scheme, _)| scheme);
+            (rules.site_of)(&format!("{scheme}://{}/", self.domain)).as_deref() != Some(self.partition_key.as_str())
+        } else {
+            true
+        };
+        json!({ "topLevelSite": self.partition_key, "hasCrossSiteAncestor": has_cross_site_ancestor })
     }
 
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/cookies/Cookie
     // NB: As other browsers do, the cookie is there with its value also if it is HttpOnly.
-    pub fn to_json(&self) -> Value {
+    pub fn to_json(&self, rules: &JarRules) -> Value {
         let mut object = Map::new();
         object.insert("name".to_owned(), json!(self.name));
         object.insert("value".to_owned(), json!(self.value));
@@ -134,7 +148,7 @@ impl JarCookie {
         object.insert("session".to_owned(), json!(self.expiry_ms.is_none()));
         // NB: The browser has no first-party isolation.
         object.insert("firstPartyDomain".to_owned(), json!(""));
-        object.insert("partitionKey".to_owned(), self.partition_key_json());
+        object.insert("partitionKey".to_owned(), self.partition_key_json(rules));
         if let Some(expiry) = self.expiry_ms {
             object.insert("expirationDate".to_owned(), json!(expiry / 1000.0));
         }
@@ -186,7 +200,7 @@ impl CookieAccess {
         if !self.sees(cookie, rules) || (cookie.is_private && !self.private_browsing_allowed) {
             return None;
         }
-        Some(json!([{ "removed": removed, "cookie": cookie.to_json(), "cause": cause }]).to_string())
+        Some(json!([{ "removed": removed, "cookie": cookie.to_json(rules), "cause": cause }]).to_string())
     }
 }
 
@@ -449,17 +463,19 @@ impl Query<'_> {
             return false;
         }
         match &self.partition {
-            None | Some(Partition::Unpartitioned) => cookie.partition_key.is_empty(),
+            None | Some(Partition::Unpartitioned) => cookie.partition_key.is_empty() && !cookie.partitioned,
             Some(Partition::Any) => true,
             Some(Partition::Site {
                 site,
                 has_cross_site_ancestor,
             }) => {
-                // NB: A partitioned cookie of the jar always has a cross-site ancestor. Its partition is that of its
-                //     URL's own site only for a context with a cross-site ancestor, so a query for that partition
-                //     without one finds nothing, while for a URL of another site, that it has one goes without saying.
+                // NB: An automatic third-party cookie of the jar always has a cross-site ancestor. Its partition is
+                //     that of its URL's own site only for a context with a cross-site ancestor, so a query for that
+                //     partition without one finds only a cookie set with Partitioned, as does a request to a URL of
+                //     another site, for which having one goes without saying.
                 let is_cross_site = self.url.as_ref().is_some_and(|url| url.site.as_ref() != Some(site));
-                *site == cookie.partition_key && (*has_cross_site_ancestor != Some(false) || is_cross_site)
+                *site == cookie.partition_key
+                    && (*has_cross_site_ancestor != Some(false) || is_cross_site || cookie.partitioned)
             }
         }
     }
@@ -558,7 +574,9 @@ fn get_all(
             "More than {MAX_GET_ALL_COOKIES} cookies match, which is more than getAll() gives"
         ));
     }
-    Ok(Value::Array(found.into_iter().map(JarCookie::to_json).collect()))
+    Ok(Value::Array(
+        found.into_iter().map(|cookie| cookie.to_json(rules)).collect(),
+    ))
 }
 
 /// Whether the name or value has a character that a Set-Cookie header cannot carry in it, or a space at either end,
@@ -718,7 +736,7 @@ pub fn handle(
             let query = query_of_one(access, details(arguments)?, stores, rules)?;
             let found = find(access, &query, cookies, rules);
             Ok(Outcome::Result(
-                found.first().map_or(Value::Null, |cookie| cookie.to_json()),
+                found.first().map_or(Value::Null, |cookie| cookie.to_json(rules)),
             ))
         }
         // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/cookies/getAll
@@ -740,7 +758,7 @@ pub fn handle(
                 "name": cookie.name,
                 "storeId": store_id(cookie.is_private),
                 "firstPartyDomain": "",
-                "partitionKey": cookie.partition_key_json(),
+                "partitionKey": cookie.partition_key_json(rules),
             });
             Ok(Outcome::Remove { cookie, result })
         }
@@ -786,7 +804,7 @@ pub fn set_result(
     if stored.expiry_ms.is_some_and(|expiry| expiry < now_ms) {
         return Ok(Value::Null);
     }
-    Ok(stored.to_json())
+    Ok(stored.to_json(rules))
 }
 
 #[cfg(test)]
@@ -1100,6 +1118,56 @@ mod tests {
         assert_eq!(
             call(&all, "getAllCookieStores", Value::Null, &cookies).map(|_| ()),
             Err("Wrong number of arguments".to_owned())
+        );
+    }
+
+    #[test]
+    fn first_party_partitioned_cookies_have_no_cross_site_ancestor() {
+        let all = access(&["<all_urls>"]);
+        let cookies = [
+            JarCookie {
+                partition_key: "https://top.org".to_owned(),
+                ..cookie("third-party", "a.example.com", true, "/")
+            },
+            JarCookie {
+                partition_key: "https://example.com".to_owned(),
+                partitioned: true,
+                ..cookie("chips", "a.example.com", true, "/")
+            },
+        ];
+        let Ok(Outcome::Result(found)) = call(
+            &all,
+            "getAll",
+            json!({
+                "url": "https://a.example.com/",
+                "partitionKey": { "topLevelSite": "https://example.com", "hasCrossSiteAncestor": false }
+            }),
+            &cookies,
+        ) else {
+            panic!("getAll() failed");
+        };
+        let found = found.as_array().unwrap();
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0]["name"], "chips");
+        assert_eq!(
+            found[0]["partitionKey"],
+            json!({ "topLevelSite": "https://example.com", "hasCrossSiteAncestor": false })
+        );
+        let Ok(Outcome::Result(found)) = call(
+            &all,
+            "get",
+            json!({
+                "url": "https://a.example.com/",
+                "name": "third-party",
+                "partitionKey": { "topLevelSite": "https://top.org" }
+            }),
+            &cookies,
+        ) else {
+            panic!("get() failed");
+        };
+        assert_eq!(
+            found["partitionKey"],
+            json!({ "topLevelSite": "https://top.org", "hasCrossSiteAncestor": true })
         );
     }
 

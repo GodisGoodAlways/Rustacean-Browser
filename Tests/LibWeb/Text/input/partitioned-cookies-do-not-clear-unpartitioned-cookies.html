@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<script>
+    // An expired Set-Cookie for a Partitioned cookie must not clear an unpartitioned cookie of the same name.
+    // SharePoint sends these two headers with the same cookie name during Microsoft sign-in.
+    asyncTest(async done => {
+        const server = httpTestServer();
+        const runId = crypto.randomUUID();
+        const cookieSite = uniqueLocalhostHostname("partitioned-clear");
+        const onCookieSite = url => {
+            const result = new URL(url);
+            result.hostname = cookieSite;
+            return result.href;
+        };
+
+        const setExpiredPartitionedCookieURL = onCookieSite(
+            await server.createEcho("GET", `/partitioned-cookie-clear/${runId}/set-expired`, {
+                status: 200,
+                headers: {
+                    "Set-Cookie": [
+                        "session=login; Path=/; Secure; HttpOnly; SameSite=None",
+                        "session=; Path=/; Secure; HttpOnly; SameSite=None; Partitioned; Expires=Thu, 01 Jan 1970 00:00:00 GMT",
+                    ],
+                    "Cache-Control": "no-store",
+                },
+            })
+        );
+        const setLivePartitionedCookieURL = onCookieSite(
+            await server.createEcho("GET", `/partitioned-cookie-clear/${runId}/set-live`, {
+                status: 200,
+                headers: {
+                    "Set-Cookie": [
+                        "session=login; Path=/; Secure; HttpOnly; SameSite=None",
+                        "session=partitioned; Path=/; Secure; HttpOnly; SameSite=None; Partitioned",
+                    ],
+                    "Cache-Control": "no-store",
+                },
+            })
+        );
+        const readCookiesURL = onCookieSite(
+            await server.createEcho("GET", `/partitioned-cookie-clear/${runId}/read`, {
+                status: 200,
+                headers: { "Cache-Control": "no-store" },
+                reflect_headers_in_body: true,
+            })
+        );
+
+        const pageScript = `(async () => {
+            const readCookies = async () => {
+                const response = await fetch(${JSON.stringify(readCookiesURL)}, { cache: "no-store", credentials: "include" });
+                const headers = await response.json();
+                return (headers["Cookie"] ?? headers["cookie"] ?? ["(none)"]).join("; ");
+            };
+            await fetch(${JSON.stringify(setExpiredPartitionedCookieURL)}, { cache: "no-store", credentials: "include" });
+            const afterExpired = await readCookies();
+            await fetch(${JSON.stringify(setLivePartitionedCookieURL)}, { cache: "no-store", credentials: "include" });
+            const afterLive = await readCookies();
+            parent.postMessage({ name: "partitioned-cookie-clear", afterExpired, afterLive }, "*");
+        })();`;
+        const pageURL = onCookieSite(
+            await server.createEcho("GET", `/partitioned-cookie-clear/${runId}/page.html`, {
+                status: 200,
+                headers: { "Content-Type": "text/html", "Cache-Control": "no-store" },
+                body: `<!DOCTYPE html><script>${pageScript}<\/script>`,
+            })
+        );
+
+        const result = await new Promise(resolve => {
+            window.addEventListener("message", function listener(event) {
+                if (event.data?.name !== "partitioned-cookie-clear")
+                    return;
+                window.removeEventListener("message", listener);
+                resolve(event.data);
+            });
+            const iframe = document.createElement("iframe");
+            iframe.src = pageURL;
+            document.body.appendChild(iframe);
+        });
+
+        println(`After expired partitioned cookie: ${result.afterExpired}`);
+        println(`After live partitioned cookie: ${result.afterLive}`);
+        done();
+    });
+</script>

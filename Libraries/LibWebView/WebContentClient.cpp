@@ -1655,7 +1655,7 @@ void WebContentClient::did_update_cookie(HTTP::Cookie::Cookie cookie)
     // NB: A cookie of the document can expire, and leave the cookie jar, before the renderer asks to expire it.
     for (auto existing : m_session->cookie_jar->get_all_cookies_webdriver(*command_url)) {
         if (existing.name != cookie.name || existing.domain != cookie.domain || existing.path != cookie.path
-            || existing.host_only != cookie.host_only || existing.partition_key != cookie.partition_key)
+            || existing.host_only != cookie.host_only || existing.partition_key != cookie.partition_key || existing.partitioned != cookie.partitioned)
             continue;
         existing.expiry_time = UnixDateTime::earliest();
         m_session->cookie_jar->update_cookie(move(existing));

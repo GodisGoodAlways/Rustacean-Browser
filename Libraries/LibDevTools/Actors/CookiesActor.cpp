@@ -40,7 +40,7 @@ static bool cookie_matches_storage_host(HTTP::Cookie::Cookie const& cookie, Stri
 // NB: Cookies of different partitions may share a name, domain and path, so the partition key is part of the identity.
 static String cookie_unique_key(HTTP::Cookie::Cookie const& cookie)
 {
-    return MUST(String::formatted("{}{}{}{}{}{}{}",
+    auto key = MUST(String::formatted("{}{}{}{}{}{}{}",
         cookie.name,
         cookie_unique_key_separator,
         cookie.domain,
@@ -48,6 +48,10 @@ static String cookie_unique_key(HTTP::Cookie::Cookie const& cookie)
         cookie.path,
         cookie_unique_key_separator,
         cookie.partition_key));
+    if (cookie.partitioned) {
+        key = MUST(String::formatted("{}{}partitioned", key, cookie_unique_key_separator));
+    }
+    return key;
 }
 
 struct ParsedCookieUniqueKey {
@@ -55,6 +59,7 @@ struct ParsedCookieUniqueKey {
     String domain;
     String path;
     Utf16String partition_key;
+    bool partitioned { false };
 };
 
 static Optional<ParsedCookieUniqueKey> parse_cookie_unique_key(StringView unique_key)
@@ -68,6 +73,7 @@ static Optional<ParsedCookieUniqueKey> parse_cookie_unique_key(StringView unique
         MUST(String::from_utf8(parts[1])),
         MUST(String::from_utf8(parts[2])),
         parts.size() > 3 ? Utf16String::from_utf8(parts[3]) : Utf16String {},
+        parts.size() > 4 && parts[4] == "partitioned"sv,
     };
 }
 
@@ -76,7 +82,8 @@ static bool cookie_matches_unique_key(HTTP::Cookie::Cookie const& cookie, Parsed
     return cookie.name == unique_key.name
         && cookie.domain == unique_key.domain
         && cookie.path == unique_key.path
-        && cookie.partition_key == unique_key.partition_key;
+        && cookie.partition_key == unique_key.partition_key
+        && cookie.partitioned == unique_key.partitioned;
 }
 
 static bool cookie_matches_requested_domain(HTTP::Cookie::Cookie const& cookie, Optional<String> const& domain)
@@ -111,6 +118,7 @@ static JsonObject serialize_cookie(HTTP::Cookie::Cookie const& cookie)
     object.set("updateTime"sv, cookie.creation_time.milliseconds_since_epoch());
     object.set("hostOnly"sv, cookie.host_only);
     object.set("partitionKey"sv, cookie.partition_key.to_utf8());
+    object.set("partitioned"sv, cookie.partitioned);
     return object;
 }
 
@@ -437,13 +445,15 @@ void CookiesActor::edit_item(Message const& message)
             }
 
             auto partition_key = items->get_string("partitionKey"sv).map([](auto const& key) { return Utf16String::from_utf8(key); }).value_or({});
+            auto partitioned = items->get_bool("partitioned"sv).value_or(false);
 
             if (name.has_value() && domain.has_value() && path.has_value()) {
                 old_cookie = find_cookie([&](auto const& cookie) {
                     return cookie.name == *name
                         && cookie.domain == *domain
                         && cookie.path == *path
-                        && cookie.partition_key == partition_key;
+                        && cookie.partition_key == partition_key
+                        && cookie.partitioned == partitioned;
                 });
             }
         }

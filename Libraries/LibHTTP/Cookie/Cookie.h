@@ -60,15 +60,22 @@ struct Cookie {
     bool host_only { false };
     bool persistent { false };
 
-    // AD-HOC: The serialized top-level site that a cookie set in a third-party context belongs to, or empty for a
-    //         cookie set in a first-party context. Like Firefox's Total Cookie Protection, a third-party context only
-    //         gets the cookies of its own top-level site.
+    // AD-HOC: The serialized top-level site that a cookie belongs to when it is partitioned, or that a cookie set in a
+    //         third-party context belongs to, or empty for a cookie set in a first-party context without Partitioned.
+    //         Like Firefox's Total Cookie Protection, a third-party context only gets the cookies of its own top-level
+    //         site. A cookie set with Partitioned is also stored under its top-level site in a first-party context.
     Utf16String partition_key {};
+
+    // Whether the cookie was set with the Partitioned attribute. Such a cookie is stored apart from unpartitioned and
+    // third-party-partitioned cookies of the same name, domain, host-only flag, and path, and is sent in contexts whose
+    // top-level site is its partition_key.
+    bool partitioned { false };
 };
 
 // AD-HOC: The context that a request or script uses cookies in. A context is third-party if its top-level site is not the
 //         site of the URL whose cookies it uses, or if it has an ancestor of another site; it then only uses the cookies
-//         of its top-level site's partition. See Cookie::partition_key.
+//         of its top-level site's partition. Partitioned cookies are matched against its top-level site in every
+//         context. See Cookie::partition_key and Cookie::partitioned.
 struct PartitionContext {
     Utf16String top_level_site;
     bool has_cross_site_ancestor { false };

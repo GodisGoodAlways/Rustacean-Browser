@@ -943,7 +943,11 @@ class TestHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
         # Set only the headers defined in the echo definition
         if response_headers:
             for header, value in response_headers.items():
-                self.send_header(header, value)
+                if isinstance(value, list):
+                    for item in value:
+                        self.send_header(header, item)
+                else:
+                    self.send_header(header, value)
             self.end_headers()
 
         if send_not_modified:

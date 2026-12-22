@@ -925,6 +925,7 @@ pub fn to_wire_cookie(cookie: ParsedCookie) -> HTTP_Cookie_ParsedCookie {
         secure_attribute_present: cookie.secure_attribute_present,
         http_only_attribute_present: cookie.http_only_attribute_present,
         same_site_attribute: HTTP_Cookie_SameSite(cookie.same_site_attribute),
+        partitioned_attribute_present: cookie.partitioned_attribute_present,
     }
 }
 

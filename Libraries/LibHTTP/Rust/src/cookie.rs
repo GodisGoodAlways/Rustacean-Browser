@@ -57,6 +57,7 @@ pub struct ParsedCookie {
     pub path: Option<String>,
     pub secure_attribute_present: bool,
     pub http_only_attribute_present: bool,
+    pub partitioned_attribute_present: bool,
 }
 
 /// The fields of a stored cookie that say whether it may be set.
@@ -72,6 +73,7 @@ pub struct CookieToValidate<'a> {
     pub http_only: bool,
     pub host_only: bool,
     pub persistent: bool,
+    pub partitioned: bool,
 }
 
 pub fn cookie_contains_invalid_control_character(cookie_string: &str) -> bool {
@@ -185,6 +187,10 @@ impl ParsedCookie {
             return Err("SameSite=None cookies must be secure");
         }
 
+        if cookie.partitioned && !cookie.secure {
+            return Err("Partitioned cookies must be secure");
+        }
+
         if starts_with_ignoring_ascii_case(cookie.name, "__Secure-") && !cookie.secure {
             return Err("__Secure- cookies must be secure");
         }
@@ -233,6 +239,7 @@ impl ParsedCookie {
             path: Some(cookie.path.to_owned()),
             secure_attribute_present: cookie.secure,
             http_only_attribute_present: cookie.http_only,
+            partitioned_attribute_present: cookie.partitioned,
             ..ParsedCookie::default()
         };
 
@@ -331,6 +338,9 @@ fn process_attribute(
     } else if attribute_name.eq_ignore_ascii_case("HttpOnly") {
         // https://datatracker.ietf.org/doc/html/draft-ietf-httpbis-rfc6265bis-22#section-5.6.6
         parsed_cookie.http_only_attribute_present = true;
+    } else if attribute_name.eq_ignore_ascii_case("Partitioned") {
+        // https://datatracker.ietf.org/doc/html/draft-cutler-httpbis-partitioned-cookies-01#section-2.3
+        parsed_cookie.partitioned_attribute_present = true;
     } else if attribute_name.eq_ignore_ascii_case("SameSite") {
         // https://datatracker.ietf.org/doc/html/draft-ietf-httpbis-rfc6265bis-22#section-5.6.7
         // 1. Let enforcement be "Default".
@@ -826,7 +836,12 @@ mod tests {
         let cookie = parse("a=b; HTTPONLY; secure=ignored; SameSite=lax; Unknown=1; ;").unwrap();
         assert!(cookie.http_only_attribute_present);
         assert!(cookie.secure_attribute_present);
+        assert!(!cookie.partitioned_attribute_present);
         assert_eq!(cookie.same_site_attribute, SameSite::Lax);
+
+        let cookie = parse("a=b; partitionED=ignored").unwrap();
+        assert!(cookie.partitioned_attribute_present);
+        assert!(!cookie.secure_attribute_present);
         assert_eq!(
             parse("a=b; SameSite=bogus").unwrap().same_site_attribute,
             SameSite::Default
@@ -1002,6 +1017,7 @@ mod tests {
             http_only: true,
             host_only: true,
             persistent: false,
+            partitioned: false,
         };
         assert_eq!(
             ParsedCookie::from_cookie(&cookie),
@@ -1012,9 +1028,17 @@ mod tests {
                 path: Some("/".into()),
                 secure_attribute_present: true,
                 http_only_attribute_present: true,
+                partitioned_attribute_present: false,
                 ..ParsedCookie::default()
             })
         );
+
+        let partitioned = ParsedCookie::from_cookie(&CookieToValidate {
+            partitioned: true,
+            ..cookie
+        })
+        .unwrap();
+        assert!(partitioned.partitioned_attribute_present);
 
         let parsed = ParsedCookie::from_cookie(&CookieToValidate {
             host_only: false,
@@ -1052,6 +1076,14 @@ mod tests {
                 ..cookie
             }),
             "SameSite=None cookies must be secure"
+        );
+        assert_eq!(
+            error(CookieToValidate {
+                partitioned: true,
+                secure: false,
+                ..cookie
+            }),
+            "Partitioned cookies must be secure"
         );
         assert_eq!(
             error(CookieToValidate {

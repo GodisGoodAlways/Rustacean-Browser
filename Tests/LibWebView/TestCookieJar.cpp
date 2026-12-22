@@ -279,7 +279,7 @@ TEST_CASE(unversioned_cookie_table_is_stamped_and_preserved)
     Optional<u32> version;
     auto statement = TRY_OR_FAIL(database->prepare_statement("SELECT version FROM SchemaVersions WHERE store = 'Cookies';"sv));
     database->execute_statement(statement, [&](auto statement_id) -> ErrorOr<void> { version = database->result_column<u32>(statement_id, 0); return {}; });
-    EXPECT_EQ(version, Optional<u32> { 3u });
+    EXPECT_EQ(version, Optional<u32> { 4u });
 
     auto jar = TRY_OR_FAIL(WebView::CookieJar::create(*database));
 
@@ -352,6 +352,126 @@ TEST_CASE(third_party_cookies_are_partitioned_by_top_level_site)
             EXPECT_EQ(cookie.partition_key, "https://widget.example"_utf16);
         else
             EXPECT(cookie.partition_key.is_empty());
+    }
+}
+
+TEST_CASE(partitioned_cookies_are_stored_apart_from_unpartitioned_cookies)
+{
+    using namespace HTTP::Cookie;
+
+    auto jar = WebView::CookieJar::create();
+    auto url = parse_url("https://sharepoint.example/_forms/default.aspx"sv);
+    auto top_level_site = Optional<PartitionContext> { { "https://sharepoint.example"_utf16, false } };
+
+    auto set_cookie = [&](StringView header) {
+        auto parsed = parse_cookie(url, header).release_value();
+        jar->set_cookie(url, parsed, Source::Http, top_level_site, SameSiteContext::same_site());
+    };
+
+    // SharePoint sets an unpartitioned login cookie, then clears a Partitioned cookie with the same name and path.
+    set_cookie("nSGt=value; Path=/; Secure; HttpOnly; SameSite=None"sv);
+    set_cookie("nSGt=; Path=/; Secure; HttpOnly; SameSite=None; Partitioned; Expires=Thu, 01 Jan 1970 00:00:00 GMT"sv);
+
+    EXPECT_EQ(jar->get_cookie(url, Source::Http, top_level_site, SameSiteContext::same_site()), "nSGt=value"_string);
+    EXPECT_EQ(jar->get_cookie(url, Source::Http, {}, SameSiteContext::same_site()), "nSGt=value"_string);
+    auto remaining_cookies = jar->get_all_cookies();
+    EXPECT_EQ(remaining_cookies.size(), 1uz);
+    EXPECT(!remaining_cookies[0].partitioned);
+
+    // A Partitioned cookie with the same name, domain, host-only flag, and path coexists with the unpartitioned one.
+    set_cookie("nSGt=partitioned; Path=/; Secure; HttpOnly; SameSite=None; Partitioned"sv);
+    auto cookies = jar->get_all_cookies();
+    EXPECT_EQ(cookies.size(), 2uz);
+
+    auto partitioned_cookie = cookies.first_matching([](auto const& cookie) { return cookie.partitioned; });
+    EXPECT(partitioned_cookie.has_value());
+    if (partitioned_cookie.has_value()) {
+        EXPECT_EQ(partitioned_cookie->partition_key, "https://sharepoint.example"_utf16);
+        EXPECT(partitioned_cookie->secure);
+    }
+
+    // Both are sent in the top-level site's context.
+    EXPECT_EQ(jar->get_cookie(url, Source::Http, top_level_site, SameSiteContext::same_site()), "nSGt=value; nSGt=partitioned"_string);
+    EXPECT_EQ(jar->get_cookie(url, Source::Http, {}, SameSiteContext::same_site()), "nSGt=value; nSGt=partitioned"_string);
+}
+
+TEST_CASE(partitioned_cookies_are_scoped_to_the_top_level_site_they_were_set_under)
+{
+    using namespace HTTP::Cookie;
+
+    auto jar = WebView::CookieJar::create();
+    auto url = parse_url("https://widget.example/"sv);
+    auto first_site = Optional<PartitionContext> { { "https://first.example"_utf16, false } };
+    auto second_site = Optional<PartitionContext> { { "https://second.example"_utf16, false } };
+    auto widget_site = Optional<PartitionContext> { { "https://widget.example"_utf16, false } };
+
+    auto parsed = parse_cookie(url, "widget=1; Path=/; Secure; SameSite=None; Partitioned"sv).release_value();
+    jar->set_cookie(url, parsed, Source::Http, first_site, SameSiteContext::same_site());
+
+    EXPECT_EQ(jar->get_cookie(url, Source::Http, first_site, SameSiteContext::same_site()), "widget=1"_string);
+    EXPECT_EQ(jar->get_cookie(url, Source::Http, second_site, SameSiteContext::same_site()), String {});
+    EXPECT_EQ(jar->get_cookie(url, Source::Http, widget_site, SameSiteContext::same_site()), String {});
+    EXPECT_EQ(jar->get_cookie(url, Source::Http, {}, SameSiteContext::same_site()), String {});
+}
+
+TEST_CASE(partitioned_cookies_require_secure)
+{
+    using namespace HTTP::Cookie;
+
+    auto https_url = parse_url("https://example.com/"sv);
+    auto http_url = parse_url("http://example.com/"sv);
+
+    EXPECT(!stores_cookie(https_url,
+        ParsedCookie {
+            .name = "a"_string,
+            .value = "b"_string,
+            .partitioned_attribute_present = true,
+        },
+        Source::Http));
+
+    auto secure_partitioned_cookie = ParsedCookie {
+        .name = "a"_string,
+        .value = "b"_string,
+        .secure_attribute_present = true,
+        .partitioned_attribute_present = true,
+    };
+    EXPECT(stores_cookie(https_url, secure_partitioned_cookie, Source::Http));
+    EXPECT(!stores_cookie(http_url, secure_partitioned_cookie, Source::Http));
+}
+
+TEST_CASE(partitioned_and_unpartitioned_cookies_round_trip_on_fresh_database)
+{
+    using namespace HTTP::Cookie;
+
+    auto database = TRY_OR_FAIL(Database::Database::create_memory_backed());
+    EXPECT_EQ(TRY_OR_FAIL(WebView::CookieJar::migrate_schema(*database)), Database::MigrationOutcome::Success);
+
+    auto url = parse_url("https://sharepoint.example/"sv);
+    auto context = Optional<PartitionContext> { { "https://sharepoint.example"_utf16, false } };
+    {
+        auto jar = TRY_OR_FAIL(WebView::CookieJar::create(*database));
+        auto set_cookie = [&](StringView header) {
+            auto parsed = parse_cookie(url, header).release_value();
+            jar->set_cookie(url, parsed, Source::Http, context, SameSiteContext::same_site());
+        };
+        set_cookie("a=unpartitioned; Path=/; Secure; Expires=Fri, 01 Jan 2100 00:00:00 GMT"sv);
+        set_cookie("a=partitioned; Path=/; Secure; Partitioned; Expires=Fri, 01 Jan 2100 00:00:00 GMT"sv);
+        EXPECT_EQ(jar->get_all_cookies().size(), 2uz);
+    }
+
+    auto jar = TRY_OR_FAIL(WebView::CookieJar::create(*database));
+    auto cookies = jar->get_all_cookies();
+    EXPECT_EQ(cookies.size(), 2uz);
+
+    auto unpartitioned = cookies.first_matching([](auto const& cookie) { return !cookie.partitioned; });
+    auto partitioned = cookies.first_matching([](auto const& cookie) { return cookie.partitioned; });
+    EXPECT(unpartitioned.has_value());
+    EXPECT(partitioned.has_value());
+    if (unpartitioned.has_value())
+        EXPECT_EQ(unpartitioned->value, "unpartitioned"_string);
+    if (partitioned.has_value()) {
+        EXPECT_EQ(partitioned->value, "partitioned"_string);
+        EXPECT_EQ(partitioned->partition_key, "https://sharepoint.example"_utf16);
     }
 }
 

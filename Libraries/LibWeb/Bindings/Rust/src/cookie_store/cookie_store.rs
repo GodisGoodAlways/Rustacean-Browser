@@ -44,6 +44,7 @@ struct ParsedCookieAbi<'a> {
     path: ak::Span<'a, u8>,
     secure_attribute_present: bool,
     same_site_attribute: u8,
+    partitioned_attribute_present: bool,
 }
 
 /// The values of HTTP::Cookie::SameSite.
@@ -666,8 +667,8 @@ fn set_a_cookie(
         CookieSameSite::Lax => SAME_SITE_LAX,
     };
 
-    // FIXME: 23. If partitioned is true, Append (`Partitioned`, ``) to attributes.
-    let _ = partitioned;
+    // 23. If partitioned is true, Append (`Partitioned`, ``) to attributes.
+    //     (ParsedCookieAbi carries it as partitioned_attribute_present.)
 
     // 24. Perform the steps defined in Cookies § Storage Model for when the user agent "receives a cookie" with url as
     //     request-uri, encodedName as cookie-name, encodedValue as cookie-value, and attributes as cookie-attribute-list.
@@ -684,6 +685,7 @@ fn set_a_cookie(
         path: ak::Span::new(encoded_path),
         secure_attribute_present,
         same_site_attribute,
+        partitioned_attribute_present: partitioned,
     };
     let rust_url = RustUrl::from_url(url);
     // SAFETY: The settings object is live, and the URL and the attributes outlive the call.
@@ -1097,7 +1099,7 @@ impl CookieStore {
             name,
             domain: None,
             path: UsvString::from_ascii(b"/"),
-            partitioned: true,
+            partitioned: false,
         };
         let promise = self.request_cookie_deletion(cx.vm(), &options, cx.realm());
         Ok(promise.load(cx))

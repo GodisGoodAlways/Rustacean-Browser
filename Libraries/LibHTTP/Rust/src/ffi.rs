@@ -372,6 +372,7 @@ pub struct FfiParsedCookie<'a> {
     pub path: Span<'a, u8>,
     pub secure_attribute_present: bool,
     pub http_only_attribute_present: bool,
+    pub partitioned_attribute_present: bool,
 }
 
 /// The fields of a stored cookie that say whether it may be set. Its strings are AK strings, which are UTF-8 but for
@@ -389,6 +390,7 @@ pub struct FfiCookieToValidate<'a> {
     pub http_only: bool,
     pub host_only: bool,
     pub persistent: bool,
+    pub partitioned: bool,
 }
 
 type OnParsedCookie = unsafe extern "C" fn(ctx: *mut c_void, cookie: *const FfiParsedCookie<'_>);
@@ -412,6 +414,7 @@ unsafe fn lend_parsed_cookie(cookie: &ParsedCookie, ctx: *mut c_void, on_cookie:
         path: optional_string(cookie.path.as_deref()),
         secure_attribute_present: cookie.secure_attribute_present,
         http_only_attribute_present: cookie.http_only_attribute_present,
+        partitioned_attribute_present: cookie.partitioned_attribute_present,
     };
     // SAFETY: The caller passes a callback for `ctx`, and the cookie outlives the call.
     unsafe { on_cookie(ctx, &raw const ffi_cookie) };
@@ -490,6 +493,7 @@ pub unsafe extern "C" fn http_parsed_cookie_from_cookie(
             http_only: cookie.http_only,
             host_only: cookie.host_only,
             persistent: cookie.persistent,
+            partitioned: cookie.partitioned,
         };
         match ParsedCookie::from_cookie(&cookie) {
             // SAFETY: The caller passes a callback for `ctx`.

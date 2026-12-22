@@ -53,6 +53,7 @@ static JsonObject cookie_json(HTTP::Cookie::Cookie const& cookie, IsPrivate is_p
         object.set("expiry"sv, cookie.expiry_time.milliseconds_since_epoch());
     object.set("creation"sv, cookie.creation_time.milliseconds_since_epoch());
     object.set("partitionKey"sv, cookie.partition_key.to_utf8());
+    object.set("partitioned"sv, cookie.partitioned);
     return object;
 }
 
@@ -137,6 +138,7 @@ static void remove_cookie(CookieJar& jar, StringView json)
         .host_only = object.get_bool("hostOnly"sv).value_or(false),
         .path = object.get_string("path"sv).value_or({}),
         .partition_key = Utf16String::from_utf8(object.get_string("partitionKey"sv).value_or({})),
+        .partitioned = object.get_bool("partitioned"sv).value_or(false),
     });
 }
 

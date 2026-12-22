@@ -159,6 +159,7 @@ ErrorOr<void> IPC::encode(Encoder& encoder, HTTP::Cookie::Cookie const& cookie)
     TRY(encoder.encode(cookie.secure));
     TRY(encoder.encode(cookie.same_site));
     TRY(encoder.encode(cookie.partition_key));
+    TRY(encoder.encode(cookie.partitioned));
 
     return {};
 }
@@ -179,8 +180,9 @@ ErrorOr<HTTP::Cookie::Cookie> IPC::decode(Decoder& decoder)
     auto secure = TRY(decoder.decode<bool>());
     auto same_site = TRY(decoder.decode<HTTP::Cookie::SameSite>());
     auto partition_key = TRY(decoder.decode<Utf16String>());
+    auto partitioned = TRY(decoder.decode<bool>());
 
-    return HTTP::Cookie::Cookie { move(name), move(value), same_site, creation_time, last_access_time, expiry_time, move(domain), move(path), secure, http_only, host_only, persistent, move(partition_key) };
+    return HTTP::Cookie::Cookie { move(name), move(value), same_site, creation_time, last_access_time, expiry_time, move(domain), move(path), secure, http_only, host_only, persistent, move(partition_key), partitioned };
 }
 
 template<>

@@ -133,8 +133,22 @@ TEST_CASE(parse_set_cookie_string)
     EXPECT(!cookie->domain.has_value());
     EXPECT(cookie->secure_attribute_present);
     EXPECT(cookie->http_only_attribute_present);
+    EXPECT(!cookie->partitioned_attribute_present);
     EXPECT(cookie->same_site_attribute == HTTP::Cookie::SameSite::Lax);
     EXPECT(!cookie->expiry_time_from_expires_attribute.has_value());
+
+    auto partitioned = HTTP::Cookie::parse_cookie(url("https://example.com/"sv), "a=b; Secure; PARTITIONED=ignored"sv);
+    EXPECT(partitioned.has_value());
+    if (partitioned.has_value()) {
+        EXPECT(partitioned->secure_attribute_present);
+        EXPECT(partitioned->partitioned_attribute_present);
+    }
+    auto unsecured_partitioned = HTTP::Cookie::parse_cookie(url("https://example.com/"sv), "a=b; Partitioned"sv);
+    EXPECT(unsecured_partitioned.has_value());
+    if (unsecured_partitioned.has_value()) {
+        EXPECT(!unsecured_partitioned->secure_attribute_present);
+        EXPECT(unsecured_partitioned->partitioned_attribute_present);
+    }
 
     EXPECT_EQ(HTTP::Cookie::parse_cookie(url("https://example.com/"sv), "a=b; Path=x"sv)->path, Optional<String> { "/"_string });
     EXPECT(!HTTP::Cookie::parse_cookie(url("https://example.com/"sv), "a=b; Secure\n"sv).has_value());
@@ -166,8 +180,23 @@ TEST_CASE(parse_stored_cookie_and_dates)
         EXPECT_EQ(cookie.path, Optional<String> { "/"_string });
         EXPECT(cookie.same_site_attribute == HTTP::Cookie::SameSite::Lax);
         EXPECT(!cookie.expiry_time_from_expires_attribute.has_value());
+        EXPECT(!cookie.partitioned_attribute_present);
         EXPECT(!cookie.domain.has_value());
     }
+
+    HTTP::Cookie::Cookie partitioned_cookie = stored;
+    partitioned_cookie.partitioned = true;
+    auto parsed_partitioned = HTTP::Cookie::parse_cookie(partitioned_cookie);
+    EXPECT(!parsed_partitioned.is_error());
+    if (!parsed_partitioned.is_error())
+        EXPECT(parsed_partitioned.value().partitioned_attribute_present);
+
+    HTTP::Cookie::Cookie insecure_partitioned = partitioned_cookie;
+    insecure_partitioned.secure = false;
+    auto rejected_partitioned = HTTP::Cookie::parse_cookie(insecure_partitioned);
+    EXPECT(rejected_partitioned.is_error());
+    if (rejected_partitioned.is_error())
+        EXPECT_EQ(rejected_partitioned.error().string_literal(), "Partitioned cookies must be secure"sv);
 
     HTTP::Cookie::Cookie persistent_cookie = stored;
     persistent_cookie.host_only = false;

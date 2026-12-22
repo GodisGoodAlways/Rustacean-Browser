@@ -530,9 +530,9 @@ static HTTP::Cookie::Cookie make_cookie(String name, String value, String domain
     return cookie;
 }
 
-static String cookie_unique_key(StringView name, StringView domain, StringView path, StringView partition_key = {})
+static String cookie_unique_key(StringView name, StringView domain, StringView path, StringView partition_key = {}, bool partitioned = false)
 {
-    return MUST(String::formatted("{}{}{}{}{}{}{}",
+    auto key = MUST(String::formatted("{}{}{}{}{}{}{}",
         name,
         "{9d414cc5-8319-0a04-0586-c0a6ae01670a}"sv,
         domain,
@@ -540,6 +540,9 @@ static String cookie_unique_key(StringView name, StringView domain, StringView p
         path,
         "{9d414cc5-8319-0a04-0586-c0a6ae01670a}"sv,
         partition_key));
+    if (partitioned)
+        key = MUST(String::formatted("{}{}partitioned", key, "{9d414cc5-8319-0a04-0586-c0a6ae01670a}"sv));
+    return key;
 }
 
 static bool cookie_matches(HTTP::Cookie::Cookie const& cookie, StringView name, StringView domain, StringView path)
@@ -684,7 +687,8 @@ public:
             return left.name == right.name
                 && left.domain == right.domain
                 && left.path == right.path
-                && left.partition_key == right.partition_key;
+                && left.partition_key == right.partition_key
+                && left.partitioned == right.partitioned;
         };
 
         if (old_cookie.has_value()) {
@@ -720,7 +724,8 @@ public:
             return left.name == right.name
                 && left.domain == right.domain
                 && left.path == right.path
-                && left.partition_key == right.partition_key;
+                && left.partition_key == right.partition_key
+                && left.partitioned == right.partitioned;
         };
 
         for (auto const& cookie_to_delete : cookies) {
@@ -2345,8 +2350,9 @@ static JsonArray get_indexed_database_cleared_paths(JsonObject const& stores_cle
 static JsonObject make_cookie_edit_items(HTTP::Cookie::Cookie const& cookie)
 {
     JsonObject items;
-    items.set("uniqueKey"sv, cookie_unique_key(cookie.name, cookie.domain, cookie.path, cookie.partition_key.to_utf8()));
+    items.set("uniqueKey"sv, cookie_unique_key(cookie.name, cookie.domain, cookie.path, cookie.partition_key.to_utf8(), cookie.partitioned));
     items.set("partitionKey"sv, cookie.partition_key.to_utf8());
+    items.set("partitioned"sv, cookie.partitioned);
     items.set("name"sv, cookie.name);
     items.set("value"sv, cookie.value);
     items.set("host"sv, cookie.domain);
@@ -4521,6 +4527,48 @@ TEST_CASE(storage_cookie_partitions_have_distinct_identities)
     EXPECT_EQ(session->delegate.fixture_cookies.size(), 1u);
     EXPECT(session->delegate.fixture_cookies[0].partition_key.is_empty());
     EXPECT_EQ(session->delegate.fixture_cookies[0].value, "first-party"sv);
+}
+
+TEST_CASE(storage_partitioned_cookie_has_distinct_identity)
+{
+    auto session = create_session();
+    auto& client = *session->client;
+    (void)client.read_message();
+
+    auto third_party_cookie = make_cookie("alpha"_string, "third-party"_string, "example.test"_string, "/"_string);
+    third_party_cookie.partition_key = "https://top.test"_utf16;
+    auto partitioned_cookie = make_cookie("alpha"_string, "chips"_string, "example.test"_string, "/"_string);
+    partitioned_cookie.partition_key = "https://top.test"_utf16;
+    partitioned_cookie.partitioned = true;
+    session->delegate.fixture_cookies.append(third_party_cookie);
+    session->delegate.fixture_cookies.append(partitioned_cookie);
+
+    auto cookies_actor = get_cookies_actor(client);
+    auto objects = get_cookie_store_objects(client, cookies_actor);
+    EXPECT_EQ(objects.get_integer<size_t>("total"sv).value(), 2u);
+    auto data = objects.get_array("data"sv).release_value();
+    EXPECT_EQ(data.size(), 2u);
+    bool saw_partitioned_key = false;
+    for (size_t i = 0; i < data.size(); ++i) {
+        auto const& object = data.at(i).as_object();
+        if (object.get_bool("partitioned"sv).value_or(false)) {
+            saw_partitioned_key = true;
+            EXPECT(object.get_string("uniqueKey"sv)->ends_with_bytes("partitioned"sv));
+        }
+    }
+    EXPECT(saw_partitioned_key);
+
+    auto response = edit_cookie(client, cookies_actor, partitioned_cookie, "value"sv, "chips"_string, "edited"_string);
+    EXPECT(response.get("errorString"sv).value().is_null());
+    EXPECT_EQ(session->delegate.fixture_cookies.size(), 2u);
+    EXPECT_EQ(session->delegate.fixture_cookies[0].value, "third-party"_string);
+    EXPECT_EQ(session->delegate.fixture_cookies[1].value, "edited"_string);
+    EXPECT(session->delegate.fixture_cookies[1].partitioned);
+
+    response = remove_cookie(client, cookies_actor, "alpha"sv, "example.test"sv, "/"sv, "https://top.test"sv);
+    EXPECT_EQ(session->delegate.fixture_cookies.size(), 1u);
+    EXPECT(session->delegate.fixture_cookies[0].partitioned);
+    EXPECT_EQ(session->delegate.fixture_cookies[0].value, "edited"_string);
 }
 
 TEST_CASE(storage_cookie_add_and_remove_items)

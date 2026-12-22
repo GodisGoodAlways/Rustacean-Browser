@@ -1,0 +1,2 @@
+After expired partitioned cookie: session=login
+After live partitioned cookie: session=login; session=partitioned
