@@ -1,0 +1,52 @@
+<!doctype html>
+<script src="../include.js"></script>
+<div id="editor" contenteditable="true"></div>
+<script>
+    promiseTest(async () => {
+        const editor = document.getElementById("editor");
+        const activate = () => internals.dispatchUserActivatedEvent(editor, new Event("mousedown"));
+
+        editor.focus();
+        println(`supports web data/shadow-workbook: ${ClipboardItem.supports("web data/shadow-workbook")}`);
+        println(`supports web text/html: ${ClipboardItem.supports("web text/html")}`);
+        println(`supports web foo: ${ClipboardItem.supports("web foo")}`);
+        println(`supports data/shadow-workbook: ${ClipboardItem.supports("data/shadow-workbook")}`);
+        println(`supports web foo/bar;foo=1: ${ClipboardItem.supports("web foo/bar;foo=1")}`);
+
+        activate();
+        const item = new ClipboardItem({
+            "text/plain": new Blob(["plain"], { type: "text/plain" }),
+            "text/html": new Blob(["<b>html</b>"], { type: "text/html" }),
+            "web data/shadow-workbook": new Blob(["shadow data"], { type: "data/shadow-workbook" }),
+            "web metadata/copy-context": "copy context",
+        });
+        await navigator.clipboard.write([item]);
+        println("write() resolved");
+
+        // The page reads back what it wrote without the paste prompt.
+        activate();
+        const items = await navigator.clipboard.read();
+        println(`read(): types ${JSON.stringify(items[0].types.slice().sort())}`);
+        println(`getType text/plain: ${await (await items[0].getType("text/plain")).text()}`);
+        println(`getType text/html: ${await (await items[0].getType("text/html")).text()}`);
+        println(`getType web data/shadow-workbook: ${await (await items[0].getType("web data/shadow-workbook")).text()}`);
+        println(`getType web metadata/copy-context: ${await (await items[0].getType("web metadata/copy-context")).text()}`);
+
+        // A custom format needs the web prefix, and a web custom format does not accept parameters.
+        activate();
+        try {
+            await navigator.clipboard.write([new ClipboardItem({ "data/shadow-workbook": "not a web format" })]);
+            println("write() of a non-web custom format: resolved");
+        } catch (error) {
+            println(`write() of a non-web custom format: rejected with ${error.name}`);
+        }
+
+        activate();
+        try {
+            await navigator.clipboard.write([new ClipboardItem({ "web foo/bar;foo=1": "parameterized" })]);
+            println("write() of a parameterized web format: resolved");
+        } catch (error) {
+            println(`write() of a parameterized web format: rejected with ${error.name}`);
+        }
+    });
+</script>

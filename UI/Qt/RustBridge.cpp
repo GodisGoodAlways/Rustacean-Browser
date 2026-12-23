@@ -11,7 +11,7 @@
 //            (1 = BGRA8888), then width * height * 4 bytes of pixels, row by row.
 //   2 Event: u32 length, then length bytes of UTF-8 JSON. Events:
 //            {"event":"tab_state","tab_id":N,"url":"...","title":"...","loading":bool,
-//             "can_back":bool,"can_forward":bool,"zoom":1.0}
+//             "can_back":bool,"can_forward":bool,"zoom":1.0} ("deferred":true while a restored tab waits to load)
 //            {"event":"tab_focus","tab_id":N}
 //            {"event":"tab_closed","tab_id":N}
 //            {"event":"find","tab_id":N,"current":N,"total":N or null}
@@ -20,6 +20,8 @@
 //            {"event":"dialog","tab_id":N,"kind":"alert"|"confirm"|"prompt","message":"...","default":"..."}
 //            {"event":"permission","id":N,"tab_id":N,"name":"camera","origin":"..."}
 //            {"event":"permission_cancel","id":N}
+//            {"event":"paste_confirmation","id":N,"tab_id":N}
+//            {"event":"paste_confirmation_cancel","id":N,"tab_id":N}
 //            {"event":"download","id":N,"url":"...","destination":"...","status":"in_progress",
 //             "downloaded":N,"total":N or null,"can_resume":bool,"can_retry":bool,"error":"..." or null}
 //            {"event":"download_remove","id":N}
@@ -67,6 +69,10 @@
 //  40 SetFilterList: u32 enabled, u32 length, then length bytes of UTF-8 filter rules
 //  41 ClearCookies: (no fields)
 //  42 ExternalURLAnswer: u64 id, u32 accepted (0 cancel, 1 open)
+//  43 WindowSize: u32 width, u32 height
+//  44 PasteConfirmationAnswer: u64 id, u32 accepted (0 cancel, 1 paste)
+//  45 RestoreTab: u32 length, then length bytes of UTF-8 URL (a background tab that loads when first shown)
+//  46 SetSplitView: u64 left_tab_id, u64 right_tab_id (0, 0 = no split view)
 //
 // Coordinates are in CSS pixels (the page's logical pixels). Buttons and modifiers use the
 // Web::UIEvents::MouseButton and Web::UIEvents::KeyModifier bit values.
@@ -178,6 +184,11 @@ public:
 
     bool take_new_frame() { return exchange(m_has_new_frame, false); }
 
+    // A restored tab waits to load until it is first shown. It shows this URL in the tab strip until then.
+    ByteString deferred_url;
+    bool deferred_load_started { false };
+    bool deferred_was_loading { false };
+
     int requested_viewport_width { 0 };
     int requested_viewport_height { 0 };
     bool closing { false };
@@ -202,6 +213,12 @@ struct PendingExternalURL {
     Function<void(bool)> on_complete;
 };
 
+struct PendingPasteConfirmation {
+    u64 id { 0 };
+    u64 tab_id { 0 };
+    Function<void(bool)> on_answer;
+};
+
 struct Bridge {
     QWidget* host { nullptr };
     Hub::View::InitialState initial_state;
@@ -209,6 +226,9 @@ struct Bridge {
     BridgeView* active_view { nullptr };
     // The view that gets mouse and key input; null means the active view. Split view points it at a second view.
     BridgeView* input_view { nullptr };
+    // The two panes of the split view, as tab ids. Zero when there is no split view.
+    u64 split_left { 0 };
+    u64 split_right { 0 };
     int width { 1024 };
     int height { 720 };
     // The outer window size in CSS pixels. It is larger than the page viewport by the browser UI.
@@ -226,13 +246,17 @@ struct Bridge {
     Vector<PendingExternalURL> pending_external_urls;
     u64 next_external_url_id { 1 };
 
+    Vector<PendingPasteConfirmation> pending_paste_confirmations;
+    u64 next_paste_confirmation_id { 1 };
+
     u64 frames_sent { 0 };
     bool failed { false };
 };
 
 static void send_tab_state(Bridge&, BridgeView&);
 static void activate_view(Bridge&, BridgeView&);
-static BridgeView* create_new_tab(Bridge& bridge, StringView url_text, bool activate);
+static void sync_view_visibility(Bridge&);
+static BridgeView* create_new_tab(Bridge& bridge, StringView url_text, bool activate, bool defer_load);
 static void close_view(Bridge&, BridgeView*);
 
 static void append_json_string(StringBuilder& builder, StringView text)
@@ -291,20 +315,51 @@ static void send_tab_focus(u64 tab_id)
     send_event(builder.string_view());
 }
 
+static void clear_deferred_load(BridgeView& view)
+{
+    view.deferred_url = {};
+    view.deferred_load_started = false;
+    view.deferred_was_loading = false;
+}
+
 static void send_tab_state(Bridge&, BridgeView& view)
 {
+    // A restored tab shows the URL it will load until the real page commits. Its placeholder page is about:blank.
+    if (!view.deferred_url.is_empty() && view.deferred_load_started) {
+        if (view.url() != URL::about_blank()) {
+            clear_deferred_load(view);
+        } else if (view.is_loading()) {
+            view.deferred_was_loading = true;
+        } else if (view.deferred_was_loading) {
+            // The load ended before a page committed: the user stopped it, it became a download, or it failed.
+            clear_deferred_load(view);
+        }
+    }
+    auto deferred = !view.deferred_url.is_empty();
     StringBuilder builder;
     builder.appendff("{{\"event\":\"tab_state\",\"tab_id\":{},\"url\":", view.view_id());
-    auto url = view.url().serialize();
-    append_json_string(builder, url.bytes_as_string_view());
+    if (deferred) {
+        append_json_string(builder, view.deferred_url.view());
+    } else {
+        auto url = view.url().serialize();
+        append_json_string(builder, url.bytes_as_string_view());
+    }
     builder.append(",\"title\":"sv);
-    auto title = view.title().to_utf8_but_should_be_ported_to_utf16();
-    append_json_string(builder, title.bytes_as_string_view());
-    builder.appendff(",\"loading\":{},\"can_back\":{},\"can_forward\":{},\"zoom\":{:.2}}}",
-        view.is_loading() ? "true"sv : "false"sv,
-        view.can_navigate_back() ? "true"sv : "false"sv,
-        view.can_navigate_forward() ? "true"sv : "false"sv,
-        view.zoom_level());
+    if (deferred) {
+        append_json_string(builder, ""sv);
+    } else {
+        auto title = view.title().to_utf8_but_should_be_ported_to_utf16();
+        append_json_string(builder, title.bytes_as_string_view());
+    }
+    auto loading = !deferred || view.deferred_load_started ? view.is_loading() : false;
+    builder.appendff(",\"loading\":{},\"can_back\":{},\"can_forward\":{},\"zoom\":{:.2}",
+        loading ? "true"sv : "false"sv,
+        !deferred && view.can_navigate_back() ? "true"sv : "false"sv,
+        !deferred && view.can_navigate_forward() ? "true"sv : "false"sv,
+        deferred ? 1.0 : view.zoom_level());
+    if (deferred)
+        builder.append(",\"deferred\":true"sv);
+    builder.append('}');
     send_event(builder.string_view());
 }
 
@@ -562,6 +617,30 @@ static void install_callbacks(Bridge&, BridgeView& view)
         builder.append('}');
         send_event(builder.string_view());
     };
+    view.on_request_paste_confirmation = [&view](Function<void(bool)> on_answer) {
+        if (!s_bridge) {
+            on_answer(false);
+            return;
+        }
+        auto id = s_bridge->next_paste_confirmation_id++;
+        s_bridge->pending_paste_confirmations.append({ id, view.view_id(), move(on_answer) });
+        StringBuilder builder;
+        builder.appendff("{{\"event\":\"paste_confirmation\",\"id\":{},\"tab_id\":{}}}", id, view.view_id());
+        send_event(builder.string_view());
+    };
+    view.on_cancel_paste_confirmation = [&view] {
+        if (!s_bridge)
+            return;
+        auto& pending = s_bridge->pending_paste_confirmations;
+        for (size_t i = pending.size(); i-- > 0;) {
+            if (pending[i].tab_id != view.view_id())
+                continue;
+            StringBuilder builder;
+            builder.appendff("{{\"event\":\"paste_confirmation_cancel\",\"id\":{},\"tab_id\":{}}}", pending[i].id, pending[i].tab_id);
+            pending.remove(i);
+            send_event(builder.string_view());
+        }
+    };
     view.on_open_new_view = [](Web::HTML::ActivateTab activate_tab, Web::HTML::WebViewHints, u64 new_view_id) mutable {
         if (new_view_id == 0 || !s_bridge)
             return;
@@ -574,34 +653,65 @@ static void install_callbacks(Bridge&, BridgeView& view)
         s_bridge->views.append(new_view);
         install_callbacks(*s_bridge, *new_view);
         new_view->set_presents_from_cpu_memory(true);
-        new_view->set_system_visibility_state(Web::HTML::VisibilityState::Visible);
         send_tab_state(*s_bridge, *new_view);
         request_viewport_for(*s_bridge, *new_view, s_bridge->width, s_bridge->height);
         if (activate_tab == Web::HTML::ActivateTab::Yes)
             activate_view(*s_bridge, *new_view);
-        else if (s_bridge->active_view)
-            new_view->set_current_tab_of_window(false);
+        else
+            sync_view_visibility(*s_bridge);
     };
+}
+
+// A view shows on screen when it is the active tab or one of the split view panes that gets input.
+static bool view_is_shown(Bridge const& bridge, BridgeView const& view)
+{
+    if (&view == bridge.active_view || &view == bridge.input_view)
+        return true;
+    auto tab_id = view.view_id();
+    return (bridge.split_left != 0 && tab_id == bridge.split_left) || (bridge.split_right != 0 && tab_id == bridge.split_right);
+}
+
+static void load_deferred_view(BridgeView& view)
+{
+    if (view.deferred_url.is_empty() || view.deferred_load_started)
+        return;
+    view.deferred_load_started = true;
+    if (auto url = URL::create_with_url_or_path(view.deferred_url); url.has_value()) {
+        view.load_from_user_input(*url);
+        return;
+    }
+    dbgln("RustBridge: cannot parse URL '{}'", view.deferred_url);
+    clear_deferred_load(view);
+    if (s_bridge)
+        send_tab_state(*s_bridge, view);
+}
+
+// Only the tabs on screen render, run animations and send frames. A background tab stays hidden until it is shown.
+static void sync_view_visibility(Bridge& bridge)
+{
+    for (auto* view : bridge.views) {
+        auto shown = view_is_shown(bridge, *view);
+        view->set_current_tab_of_window(view == bridge.active_view);
+        view->set_system_visibility_state(shown ? Web::HTML::VisibilityState::Visible : Web::HTML::VisibilityState::Hidden);
+        if (shown)
+            load_deferred_view(*view);
+    }
 }
 
 static void activate_view(Bridge& bridge, BridgeView& view)
 {
     if (bridge.active_view == &view) {
-        view.set_current_tab_of_window(true);
-        view.set_system_visibility_state(Web::HTML::VisibilityState::Visible);
         view.set_has_system_focus(true);
+        sync_view_visibility(bridge);
         send_tab_focus(view.view_id());
         return;
     }
-    if (bridge.active_view) {
-        bridge.active_view->set_current_tab_of_window(false);
+    if (bridge.active_view)
         bridge.active_view->set_has_system_focus(false);
-    }
     bridge.active_view = &view;
-    view.set_current_tab_of_window(true);
-    view.set_system_visibility_state(Web::HTML::VisibilityState::Visible);
     view.set_has_system_focus(true);
     request_viewport_for(bridge, view, bridge.width, bridge.height);
+    sync_view_visibility(bridge);
     send_tab_focus(view.view_id());
 }
 
@@ -614,7 +724,7 @@ static BridgeView* view_by_id(Bridge& bridge, u64 tab_id)
     return nullptr;
 }
 
-static BridgeView* create_new_tab(Bridge& bridge, StringView url_text, bool activate)
+static BridgeView* create_new_tab(Bridge& bridge, StringView url_text, bool activate, bool defer_load)
 {
     if (!bridge.host)
         return nullptr;
@@ -627,14 +737,27 @@ static BridgeView* create_new_tab(Bridge& bridge, StringView url_text, bool acti
     bridge.views.append(view);
     install_callbacks(bridge, *view);
     view->set_presents_from_cpu_memory(true);
-    view->set_system_visibility_state(Web::HTML::VisibilityState::Visible);
     request_viewport_for(bridge, *view, bridge.width, bridge.height);
     auto text = url_text.is_empty() ? "about:blank"sv : url_text;
-    if (auto url = URL::create_with_url_or_path(ByteString(text)); url.has_value())
+    auto will_activate = activate || !bridge.active_view;
+    if (will_activate) {
+        view->set_current_tab_of_window(true);
+        view->set_system_visibility_state(Web::HTML::VisibilityState::Visible);
+    } else {
+        sync_view_visibility(bridge);
+    }
+    if (defer_load && !will_activate && text != "about:blank"sv) {
+        view->deferred_url = ByteString(text);
+    } else if (auto url = URL::create_with_url_or_path(ByteString(text)); url.has_value()) {
         view->load_from_user_input(*url);
+    } else {
+        dbgln("RustBridge: cannot parse URL '{}'", text);
+    }
     send_tab_state(bridge, *view);
-    if (activate || !bridge.active_view)
+    if (will_activate)
         activate_view(bridge, *view);
+    else
+        sync_view_visibility(bridge);
     return view;
 }
 
@@ -643,21 +766,37 @@ static void close_view(Bridge& bridge, BridgeView* view)
     if (!view || view == nullptr)
         return;
     auto tab_id = view->view_id();
+    auto& pending_paste_confirmations = bridge.pending_paste_confirmations;
+    for (size_t i = pending_paste_confirmations.size(); i-- > 0;) {
+        if (pending_paste_confirmations[i].tab_id != tab_id)
+            continue;
+        StringBuilder builder;
+        builder.appendff("{{\"event\":\"paste_confirmation_cancel\",\"id\":{},\"tab_id\":{}}}", pending_paste_confirmations[i].id, pending_paste_confirmations[i].tab_id);
+        pending_paste_confirmations.remove(i);
+        send_event(builder.string_view());
+    }
     bool was_active = bridge.active_view == view;
     if (bridge.input_view == view)
         bridge.input_view = nullptr;
+    if (bridge.split_left == tab_id)
+        bridge.split_left = 0;
+    if (bridge.split_right == tab_id)
+        bridge.split_right = 0;
     bridge.views.remove_first_matching([&](auto* item) { return item == view; });
-    bridge.active_view = nullptr;
+    if (was_active)
+        bridge.active_view = nullptr;
     send_tab_closed(tab_id);
     Core::deferred_invoke([view] {
         delete view;
     });
-    if (!was_active)
+    if (!was_active) {
+        sync_view_visibility(bridge);
         return;
+    }
     if (!bridge.views.is_empty())
         activate_view(bridge, *bridge.views.last());
     else
-        create_new_tab(bridge, "about:blank"sv, true);
+        create_new_tab(bridge, "about:blank"sv, true, false);
 }
 
 static void send_frame(Bridge& bridge, BridgeView& view)
@@ -923,14 +1062,21 @@ static void handle_command(Bridge& bridge, u8 type, ReadonlySpan<u8> payload)
         if (payload.size() > 16 * 1024)
             break;
         auto url_text = string_view_from_payload(payload);
-        create_new_tab(bridge, url_text, true);
+        create_new_tab(bridge, url_text, true, false);
         break;
     }
     case 27: { // NewTabBackground
         if (payload.size() > 16 * 1024)
             break;
         auto url_text = string_view_from_payload(payload);
-        create_new_tab(bridge, url_text, false);
+        create_new_tab(bridge, url_text, false, false);
+        break;
+    }
+    case 45: { // RestoreTab
+        if (payload.size() > 16 * 1024)
+            break;
+        auto url_text = string_view_from_payload(payload);
+        create_new_tab(bridge, url_text, false, true);
         break;
     }
     case 12: { // CloseTab
@@ -959,14 +1105,28 @@ static void handle_command(Bridge& bridge, u8 type, ReadonlySpan<u8> payload)
     }
     case 16: { // Reload
         auto tab_id = read_u64(p);
-        if (auto* view = target_view(bridge, tab_id))
-            view->reload();
+        if (auto* view = target_view(bridge, tab_id)) {
+            if (!view->deferred_url.is_empty() && view->url() == URL::about_blank() && view_is_shown(bridge, *view)) {
+                view->deferred_load_started = false;
+                view->deferred_was_loading = false;
+                load_deferred_view(*view);
+            } else {
+                view->reload();
+            }
+        }
         break;
     }
     case 17: { // Stop
         auto tab_id = read_u64(p);
-        if (auto* view = target_view(bridge, tab_id))
-            view->stop_loading();
+        if (auto* view = target_view(bridge, tab_id)) {
+            if (!view->deferred_url.is_empty() && view->deferred_load_started && view->url() == URL::about_blank()) {
+                clear_deferred_load(*view);
+                view->stop_loading();
+                send_tab_state(bridge, *view);
+            } else {
+                view->stop_loading();
+            }
+        }
         break;
     }
     case 18: { // ZoomIn
@@ -1139,6 +1299,7 @@ static void handle_command(Bridge& bridge, u8 type, ReadonlySpan<u8> payload)
     case 39: { // InputTarget
         auto tab_id = read_u64(p);
         bridge.input_view = tab_id == 0 ? nullptr : view_by_id(bridge, tab_id);
+        sync_view_visibility(bridge);
         break;
     }
     case 41: { // ClearCookies
@@ -1170,6 +1331,27 @@ static void handle_command(Bridge& bridge, u8 type, ReadonlySpan<u8> payload)
         bridge.window_height = height;
         for (auto* view : bridge.views)
             view->set_window_size({ width, height });
+        break;
+    }
+    case 44: { // PasteConfirmationAnswer
+        auto id = read_u64(p);
+        auto accepted = read_u32(p) != 0;
+        auto& pending = bridge.pending_paste_confirmations;
+        for (size_t i = 0; i < pending.size(); ++i) {
+            if (pending[i].id != id)
+                continue;
+            auto on_answer = move(pending[i].on_answer);
+            pending.remove(i);
+            if (on_answer)
+                on_answer(accepted);
+            break;
+        }
+        break;
+    }
+    case 46: { // SetSplitView
+        bridge.split_left = read_u64(p);
+        bridge.split_right = read_u64(p);
+        sync_view_visibility(bridge);
         break;
     }
     default:
@@ -1211,7 +1393,8 @@ static void read_commands_from_ui(NonnullRefPtr<Core::WeakEventLoopReference> lo
             break;
         case 8:
         case 11:
-        case 27: {
+        case 27:
+        case 45: {
             u32 length = 0;
             if (read_all(&length, 4) && length <= 16 * 1024) {
                 payload.resize(length);
@@ -1252,6 +1435,7 @@ static void read_commands_from_ui(NonnullRefPtr<Core::WeakEventLoopReference> lo
         case 30:
         case 32:
         case 42:
+        case 44:
             ok = need(12);
             break;
         case 38:
@@ -1259,6 +1443,9 @@ static void read_commands_from_ui(NonnullRefPtr<Core::WeakEventLoopReference> lo
             break;
         case 43:
             ok = need(8);
+            break;
+        case 46:
+            ok = need(16);
             break;
         case 40: {
             Vector<u8> head;
@@ -1426,7 +1613,8 @@ ErrorOr<int> run_rust_ui_bridge(Application& application)
         if (!s_bridge || s_bridge->failed)
             return;
         for (auto* view : s_bridge->views) {
-            if (view->take_new_frame())
+            auto has_new_frame = view->take_new_frame();
+            if (has_new_frame && view_is_shown(*s_bridge, *view))
                 send_frame(*s_bridge, *view);
         }
     });

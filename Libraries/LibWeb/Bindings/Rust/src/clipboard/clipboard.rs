@@ -7,6 +7,7 @@
 
 //! Clipboard, https://w3c.github.io/clipboard-apis/#clipboard
 
+use core::cell::RefCell;
 use core::ffi::c_void;
 use core::ptr::NonNull;
 
@@ -197,29 +198,80 @@ fn os_specific_well_known_format_of_string(mime_type_string: &str) -> String {
     os_specific_well_known_format(&mime_type)
 }
 
+// https://w3c.github.io/clipboard-apis/#optional-data-types
+pub(crate) const WEB_CUSTOM_FORMAT_PREFIX: &str = "web ";
+
+// A web custom format has no native clipboard format of its own in this embedder, so encode its MIME type in an
+// application MIME type that the system clipboard can carry unchanged.
+const OS_CUSTOM_FORMAT_PREFIX: &str = "application/x-ladybird-web-custom+";
+
+// Windows native clipboard format names must be shorter than 255 characters.
+const MAX_OS_CUSTOM_FORMAT_NAME_LENGTH: usize = 254;
+
+pub(crate) fn web_custom_format_mime_type(type_string: &str) -> Option<String> {
+    let mime_type_string = type_string.strip_prefix(WEB_CUSTOM_FORMAT_PREFIX)?;
+    let code_points: Vec<char> = mime_type_string.chars().collect();
+    let mime_type = MimeType::parse(&code_points)?;
+    if mime_type.parameters().next().is_some() {
+        return None;
+    }
+    let mime_type = mime_type.serialize();
+    if os_custom_format_name(&mime_type).len() > MAX_OS_CUSTOM_FORMAT_NAME_LENGTH {
+        return None;
+    }
+    Some(mime_type)
+}
+
+pub(crate) fn os_custom_format_name(mime_type: &str) -> String {
+    use core::fmt::Write;
+
+    let mut name = String::from(OS_CUSTOM_FORMAT_PREFIX);
+    for byte in mime_type.as_bytes() {
+        let _ = write!(name, "{byte:02x}");
+    }
+    name
+}
+
+pub(crate) fn mime_type_from_os_custom_format_name(name: &str) -> Option<String> {
+    if name.len() > MAX_OS_CUSTOM_FORMAT_NAME_LENGTH {
+        return None;
+    }
+    let hex = name.strip_prefix(OS_CUSTOM_FORMAT_PREFIX)?;
+    if hex.is_empty() || hex.len() % 2 != 0 || !hex.bytes().all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f')) {
+        return None;
+    }
+
+    let mut bytes = Vec::with_capacity(hex.len() / 2);
+    for index in (0..hex.len()).step_by(2) {
+        bytes.push(u8::from_str_radix(hex.get(index..index + 2)?, 16).ok()?);
+    }
+
+    let mime_type = String::from_utf8(bytes).ok()?;
+    let code_points: Vec<char> = mime_type.chars().collect();
+    let mime_type = MimeType::parse(&code_points)?;
+    if mime_type.parameters().next().is_some() {
+        return None;
+    }
+    Some(mime_type.serialize())
+}
+
 // https://w3c.github.io/clipboard-apis/#write-blobs-and-option-to-the-clipboard
-fn write_blobs_and_option_to_clipboard(window: &CppWindow, items: &[AnyBlob], presentation_style: &str) {
+fn write_blobs_and_option_to_clipboard(window: &CppWindow, items: &[(AnyBlob, Utf16String)], presentation_style: &str) {
     let mut representations: Vec<SystemClipboardRepresentation> = Vec::new();
 
-    // FIXME: 1. Let webCustomFormats be a sequence<Blob>.
-
     // 2. For each item in items:
-    for item in items {
-        // 1. Let formatString be the result of running os specific well-known format given item’s type.
-        let format_string =
-            os_specific_well_known_format_of_string(&String::from_utf16_lossy(&item.type_string().to_utf16()));
+    for (item, type_string) in items {
+        let type_string = String::from_utf16_lossy(&type_string.to_utf16());
 
-        // 2. If formatString is empty then follow the below steps:
+        // 1. Let formatString be the result of running os specific well-known format given item’s type.
+        let format_string = if let Some(mime_type) = web_custom_format_mime_type(&type_string) {
+            // 2. A web custom format keeps its MIME type, under a native format name that this embedder owns.
+            os_custom_format_name(&mime_type)
+        } else {
+            os_specific_well_known_format_of_string(&type_string)
+        };
         if format_string.is_empty() {
-            // FIXME: 1. Let webCustomFormatString be the item’s type.
-            // FIXME: 2. Let webCustomFormat be an empty type.
-            // FIXME: 3. If webCustomFormatString starts with `"web "` prefix, then remove the `"web "` prefix and store the
-            // FIXME:    remaining string in webMimeTypeString.
-            // FIXME: 4. Let webMimeType be the result of parsing a MIME type given webMimeTypeString.
-            // FIXME: 5. If webMimeType is failure, then abort all steps.
-            // FIXME: 6. Let webCustomFormat’s type's essence equal to webMimeType.
-            // FIXME: 7. Set item’s type to webCustomFormat.
-            // FIXME: 8. Append webCustomFormat to webCustomFormats.
+            return;
         }
 
         // 3. Let payload be the result of UTF-8 decoding item’s underlying byte sequence.
@@ -250,8 +302,6 @@ fn write_blobs_and_option_to_clipboard(window: &CppWindow, items: &[AnyBlob], pr
             ak::Span::new(presentation_style.as_bytes()),
         );
     }
-
-    // FIXME: 3. Write web custom formats given webCustomFormats.
 }
 
 // AD-HOC: Besides true and false, checking the clipboard read permission can allow reading only data that the reader's
@@ -423,6 +473,8 @@ struct ItemList {
     realm: Gc<Realm>,
     promise: StoredPromise,
     blobs: GcRefCell<Vec<AnyBlob>>,
+    #[gc(untraced)]
+    types: RefCell<Vec<Utf16String>>,
 }
 
 static ITEM_LIST_CLASS: EmbedderClass<ItemList> = EmbedderClass::new("ClipboardItemList");
@@ -654,7 +706,10 @@ impl Clipboard {
                     });
 
                     // 3. Add textBlob to itemList.
-                    item_list.push(AnyBlob::Blob(text_blob));
+                    item_list.push((
+                        AnyBlob::Blob(text_blob),
+                        Utf16String::from_utf8("text/plain;charset=utf-8"),
+                    ));
 
                     // 4. Let option be set to "unspecified".
                     let option = "unspecified";
@@ -755,8 +810,18 @@ fn read_steps_with_data(vm: &Vm, request: Gc<EmbedderCell<ReadRequest>>, data: V
             // 2. For each systemClipboardRepresentation in systemClipboardItem:
             for system_clipboard_representation in &system_clipboard_item.system_clipboard_representations {
                 // 1. Let mimeType be the result of running the well-known mime type from os specific format
-                //    algorithm given systemClipboardRepresentation’s name.
-                let mime_type = os_specific_well_known_format_of_string(&system_clipboard_representation.name);
+                //    algorithm given systemClipboardRepresentation’s name. A web custom format that this embedder
+                //    encoded is parsed back to its MIME type.
+                let (mime_type, is_custom) = if let Some(mime_type) =
+                    mime_type_from_os_custom_format_name(&system_clipboard_representation.name)
+                {
+                    (mime_type, true)
+                } else {
+                    (
+                        os_specific_well_known_format_of_string(&system_clipboard_representation.name),
+                        false,
+                    )
+                };
 
                 // 2. If mimeType is null, continue this loop.
                 if mime_type.is_empty() {
@@ -767,7 +832,7 @@ fn read_steps_with_data(vm: &Vm, request: Gc<EmbedderCell<ReadRequest>>, data: V
                 let representation = Representation {
                     // 4. Set representation’s MIME type to mimeType.
                     mime_type: Utf16String::from_utf8(&mime_type),
-                    is_custom: false,
+                    is_custom,
 
                     // 5. Set representation’s data to a new promise in realm.
                     data: StoredPromise::create(vm, realm),
@@ -933,6 +998,7 @@ fn write_task(vm: &Vm, data: Gc<EmbedderCell<WriteData>>) {
             realm,
             promise,
             blobs: GcRefCell::new(Vec::new()),
+            types: RefCell::new(Vec::new()),
         });
         let clean_item_list = MarkedVec::new(vm);
 
@@ -949,6 +1015,10 @@ fn write_task(vm: &Vm, data: Gc<EmbedderCell<WriteData>>) {
                 // 1. If representationDataPromise was fulfilled with value v, then:
                 Some(|cx, (item_list, clipboard_item, index), value| {
                     let vm = cx.vm();
+                    let representations = clipboard_item.representations(vm);
+                    let representation = representations.get(index).expect("the representation exists");
+                    let mime_type = representation.mime_type.clone();
+                    let type_string = representation.type_string();
 
                     // 1. If v is a DOMString, then follow the below steps:
                     if value.raw().is_string() {
@@ -957,20 +1027,17 @@ fn write_task(vm: &Vm, data: Gc<EmbedderCell<WriteData>>) {
                             String::from_utf16_lossy(&value.raw().as_string().utf16_string().to_utf16()).into_bytes();
 
                         // 2. Let blobData be a Blob created using dataAsBytes with its type set to representation’s MIME type.
-                        let mime_type = clipboard_item
-                            .representations(vm)
-                            .get(index)
-                            .expect("the representation exists")
-                            .mime_type;
                         let blob_data = allocate(vm, |_| Blob::new(data_as_bytes, mime_type));
 
                         // 3. Add blobData to itemList.
+                        item_list.types.borrow_mut().push(type_string);
                         item_list.blobs.borrow_mut(vm).push(AnyBlob::Blob(blob_data));
                     }
                     // 2. If v is a Blob, then add v to itemList.
                     else if value.raw().is_object()
                         && let Some(blob) = clipboard_item_data_blob(value.raw())
                     {
+                        item_list.types.borrow_mut().push(type_string);
                         item_list.blobs.borrow_mut(vm).push(blob);
                     }
 
@@ -1020,35 +1087,46 @@ fn write_task(vm: &Vm, data: Gc<EmbedderCell<WriteData>>) {
         }
 
         // 2. For each blob in itemList:
-        for blob in item_list.blobs.borrow().iter() {
-            // 1. Let type be the blob’s type.
-            let r#type = blob.type_string();
+        {
+            let blobs = item_list.blobs.borrow();
+            let types = item_list.types.borrow();
+            for (blob, representation_type) in blobs.iter().zip(types.iter()) {
+                // 1. A web custom format keeps its `web ` prefix in the representation, as the blob’s own type may be
+                //    the MIME type without the prefix. Other formats keep the blob’s type.
+                let representation_type_string = String::from_utf16_lossy(&representation_type.to_utf16());
+                let blob_type = blob.type_string();
+                let type_to_check = if web_custom_format_mime_type(&representation_type_string).is_some() {
+                    representation_type
+                } else {
+                    blob_type
+                };
 
-            // 2. If type is not in the mandatory data types or optional data types list, then reject p with
-            //    "NotAllowedError" DOMException in realm and abort these steps.
-            if !ClipboardItem::supports_type(r#type) {
-                promise.reject_with_exception(
-                    vm,
-                    Exception::Dom(
-                        "NotAllowedError",
-                        Utf16String::from_utf8(&format!(
-                            "Clipboard item type {} is not allowed",
-                            String::from_utf16_lossy(&r#type.to_utf16())
-                        )),
-                    ),
-                );
-                return;
+                // 2. If type is not in the mandatory data types or optional data types list, then reject p with
+                //    "NotAllowedError" DOMException in realm and abort these steps.
+                if !ClipboardItem::supports_type(type_to_check) {
+                    promise.reject_with_exception(
+                        vm,
+                        Exception::Dom(
+                            "NotAllowedError",
+                            Utf16String::from_utf8(&format!(
+                                "Clipboard item type {} is not allowed",
+                                String::from_utf16_lossy(&type_to_check.to_utf16())
+                            )),
+                        ),
+                    );
+                    return;
+                }
+
+                // 3. Let cleanItem be an optionally sanitized copy of blob.
+                let clean_item = blob.clone();
+
+                // FIXME: 4. If sanitization was attempted and was not successfully completed, then follow the below steps:
+                //     1. Reject p with "NotAllowedError" DOMException in realm.
+                //     2. Abort these steps.
+
+                // 5. Append cleanItem to cleanItemList.
+                clean_item_list.push((clean_item, representation_type.clone()));
             }
-
-            // 3. Let cleanItem be an optionally sanitized copy of blob.
-            let clean_item = blob.clone();
-
-            // FIXME: 4. If sanitization was attempted and was not successfully completed, then follow the below steps:
-            //     1. Reject p with "NotAllowedError" DOMException in realm.
-            //     2. Abort these steps.
-
-            // 5. Append cleanItem to cleanItemList.
-            clean_item_list.push(clean_item);
         }
 
         // 3. Let option be clipboardItem’s clipboard item's presentation style.
@@ -1060,4 +1138,56 @@ fn write_task(vm: &Vm, data: Gc<EmbedderCell<WriteData>>) {
 
     // 5. Resolve p.
     promise.resolve(vm, world::Value::UNDEFINED);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{mime_type_from_os_custom_format_name, os_custom_format_name, web_custom_format_mime_type};
+
+    #[test]
+    fn web_custom_format_names_round_trip() {
+        assert_eq!(
+            web_custom_format_mime_type("web data/shadow-workbook").as_deref(),
+            Some("data/shadow-workbook")
+        );
+        assert_eq!(
+            web_custom_format_mime_type("web metadata/copy-context").as_deref(),
+            Some("metadata/copy-context")
+        );
+        assert_eq!(
+            web_custom_format_mime_type("web Data/Shadow-Workbook").as_deref(),
+            Some("data/shadow-workbook")
+        );
+        assert_eq!(web_custom_format_mime_type("web foo"), None);
+        assert_eq!(web_custom_format_mime_type("web "), None);
+        assert_eq!(web_custom_format_mime_type("web foo/bar;foo=1"), None);
+        assert_eq!(web_custom_format_mime_type("data/shadow-workbook"), None);
+        let long_mime_type = format!("web application/x-{}", "a".repeat(120));
+        assert_eq!(web_custom_format_mime_type(&long_mime_type), None);
+
+        let name = os_custom_format_name("data/shadow-workbook");
+        assert_eq!(
+            name,
+            "application/x-ladybird-web-custom+646174612f736861646f772d776f726b626f6f6b"
+        );
+        assert_eq!(
+            mime_type_from_os_custom_format_name(&name).as_deref(),
+            Some("data/shadow-workbook")
+        );
+        assert_eq!(
+            mime_type_from_os_custom_format_name("application/x-ladybird-web-custom+"),
+            None
+        );
+        assert_eq!(
+            mime_type_from_os_custom_format_name("application/x-ladybird-web-custom+zz"),
+            None
+        );
+        assert_eq!(
+            mime_type_from_os_custom_format_name(
+                "application/x-ladybird-web-custom+646174612F736861646F772D776F726B626F6F6B"
+            ),
+            None
+        );
+        assert_eq!(mime_type_from_os_custom_format_name("text/plain"), None);
+    }
 }

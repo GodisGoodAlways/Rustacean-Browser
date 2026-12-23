@@ -19,11 +19,10 @@ use crate::bindings::world::with_call_context;
 use crate::bindings::world::{self, BrandedCallContext, StoredPromise};
 use crate::bindings::{Exception, WebIdlResult};
 use crate::clipboard::clipboard::{
-    SystemClipboardItem, clipboard_item_data_blob, os_specific_well_known_format, string_to_code_points,
+    SystemClipboardItem, WEB_CUSTOM_FORMAT_PREFIX, clipboard_item_data_blob, os_custom_format_name,
+    os_specific_well_known_format, string_to_code_points, web_custom_format_mime_type,
 };
 use crate::file_api::blob::{AnyBlob, Blob};
-
-pub(crate) const WEB_CUSTOM_FORMAT_PREFIX: &str = "web ";
 
 /// The enumeration PresentationStyle of Clipboard/ClipboardItem.idl.
 #[derive(Clone, Copy, Default, Eq, PartialEq)]
@@ -65,7 +64,7 @@ pub(crate) struct Representation {
 }
 
 impl Representation {
-    fn type_string(&self) -> Utf16String {
+    pub(crate) fn type_string(&self) -> Utf16String {
         if self.is_custom {
             return Utf16String::from_utf8(&format!("web {}", String::from_utf16_lossy(&self.mime_type.to_utf16())));
         }
@@ -268,7 +267,7 @@ impl ClipboardItem {
     }
 
     pub(crate) fn append_representation(&self, vm: &Vm, representation: Representation) {
-        self.types.borrow_mut().push(representation.mime_type.clone());
+        self.types.borrow_mut().push(representation.type_string());
         self.representations.borrow_mut(vm).push(representation);
     }
 
@@ -429,11 +428,12 @@ impl ClipboardItem {
     pub(crate) fn supports_type(r#type: &Utf16String) -> bool {
         // 1. If type is in mandatory data types or optional data types, then return true.
         // 2. If not, then return false.
-        // TODO: Implement optional data types, like web custom formats and image/svg+xml.
-        let r#type = r#type.to_utf16();
-        ["text/plain", "text/html", "image/png"]
-            .iter()
-            .any(|supported| r#type.iter().copied().eq(supported.encode_utf16()))
+        // TODO: Implement optional data types other than web custom formats, like image/svg+xml.
+        let type_string = String::from_utf16_lossy(&r#type.to_utf16());
+        if matches!(type_string.as_str(), "text/plain" | "text/html" | "image/png") {
+            return true;
+        }
+        web_custom_format_mime_type(&type_string).is_some()
     }
 }
 
@@ -476,26 +476,14 @@ fn get_type_in_parallel(vm: &Vm, steps: GetTypeInParallel) {
         return;
     };
 
-    let mut os_format_name = String::new();
-
-    // 3. If isCustom is true, then:
-    if is_custom {
-        // FIXME: 1. Let mapName be the os specific custom map name.
-        // FIXME: 2. Let mapRepresentation be the system clipboard representation in clipboardItem’s list of system
-        //           clipboard representations whose name is mapName. If there is no such system clipboard
-        //           representation, then queue a global task on the clipboard task source, given realm’s global
-        //           object, to reject p with a "NotFoundError" DOMException in realm, then abort these steps.
-        // FIXME: 3. Let webCustomFormatMapString be the JSON string deserialized from mapRepresentation’s data.
-        // FIXME: 4. Let osFormatName be the value in webCustomFormatMapString whose key matches mimeType
-        //           serialized.
-        // FIXME: 5. If osFormatName is not found, then queue a global task on the clipboard task source, given
-        //           realm’s global object, to reject p with a "NotFoundError" DOMException in realm, then abort
-        //           these steps.
-    }
-    // 4. Else, let osFormatName be the result of running os specific well-known format given mimeType.
-    else {
-        os_format_name = os_specific_well_known_format(&mime_type);
-    }
+    // 3. If isCustom is true, this embedder stores each web custom format under its own native format name, which
+    //    encodes the MIME type. 4. Else, let osFormatName be the result of running os specific well-known format given
+    //    mimeType.
+    let os_format_name = if is_custom {
+        os_custom_format_name(&mime_type.serialize())
+    } else {
+        os_specific_well_known_format(&mime_type)
+    };
 
     // 5. Let clipboardRepresentation be the system clipboard representation in clipboardItem’s list of
     //    system clipboard representations whose name is osFormatName. If there is no such system clipboard

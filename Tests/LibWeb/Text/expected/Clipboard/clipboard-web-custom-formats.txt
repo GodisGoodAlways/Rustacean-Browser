@@ -1,0 +1,13 @@
+supports web data/shadow-workbook: true
+supports web text/html: true
+supports web foo: false
+supports data/shadow-workbook: false
+supports web foo/bar;foo=1: false
+write() resolved
+read(): types ["text/html","text/plain","web data/shadow-workbook","web metadata/copy-context"]
+getType text/plain: plain
+getType text/html: <b>html</b>
+getType web data/shadow-workbook: shadow data
+getType web metadata/copy-context: copy context
+write() of a non-web custom format: rejected with NotAllowedError
+write() of a parameterized web format: rejected with NotAllowedError

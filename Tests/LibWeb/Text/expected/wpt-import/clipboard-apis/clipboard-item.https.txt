@@ -2,8 +2,8 @@ Harness status: OK
 
 Found 28 tests
 
-17 Pass
-11 Fail
+19 Pass
+9 Fail
 Fail	ClipboardItem({string, Blob}) succeeds with different types
 Pass	ClipboardItem() succeeds with empty options
 Pass	ClipboardItem({}) fails with empty dictionary input
@@ -21,8 +21,8 @@ Pass	supports(text/html) returns true
 Pass	supports(image/png) returns true
 Fail	supports(text/uri-list) returns true
 Fail	supports(image/svg+xml) returns true
-Fail	supports(web foo/bar) returns true
-Fail	supports(web text/html) returns true
+Pass	supports(web foo/bar) returns true
+Pass	supports(web text/html) returns true
 Pass	supports(web ) returns false
 Pass	supports(web) returns false
 Pass	supports(web foo) returns false
