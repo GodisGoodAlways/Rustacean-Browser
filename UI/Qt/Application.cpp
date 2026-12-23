@@ -3171,7 +3171,13 @@ Web::Clipboard::SystemClipboardItem clipboard_item_from_mime_data(QMimeData cons
             if (!parsed_mime_type.has_value())
                 continue;
 
-            auto data = ak_byte_string_from_qbytearray(mime_data.data(format));
+            // Read only the data of formats LibWeb can give to the page. Asking Qt for the others can block the UI
+            // thread while the clipboard's source answers. Keep their names so a page still asks before it reads an
+            // offer with no supported data, and so the offer is not taken for the page's own clipboard write.
+            ByteString data;
+            auto const& essence = parsed_mime_type->essence();
+            if (essence.is_one_of("text/html"sv, "image/png"sv) || WebView::is_web_custom_clipboard_format(essence.bytes_as_string_view()))
+                data = ak_byte_string_from_qbytearray(mime_data.data(format));
             representations.empend(move(mime_type), move(data));
         }
     }

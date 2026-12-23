@@ -27,6 +27,10 @@ WEBVIEW_API Core::Handle open_helper_executable(StringView path);
 
 WEBVIEW_API ErrorOr<Web::HTML::SelectedFile> create_selected_file(ByteString const&);
 
+// NB: A web custom clipboard format is a page's MIME type as lowercase hex, under this browser's prefix. The browser
+//     reads only the data of entries with a valid name, and WebContent keeps only such entries from a page.
+WEBVIEW_API bool is_web_custom_clipboard_format(StringView name);
+
 // Opens a local file a renderer asked for, read-only, once its symbolic links are resolved. Anything but a regular file
 // or a directory is refused, as Core::File::open_regular_file_or_directory() refuses it, and so is a file on devfs on
 // macOS, or a process information or sysfs file on Linux.

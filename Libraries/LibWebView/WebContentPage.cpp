@@ -3650,11 +3650,13 @@ void WebContentPage::did_insert_clipboard_item(Web::Clipboard::SystemClipboardIt
             return;
     }
 
-    // A page writes only text, HTML and PNG data. Any other format can carry more, like a list of file URLs that the
-    // next paste opens for the page. The internals object stands in for other applications, so tests write any format.
+    // A page writes only text, HTML and PNG data, and web custom formats that this embedder encodes. Any other format
+    // can carry more, like a list of file URLs that the next paste opens for the page. The internals object stands in
+    // for other applications, so tests write any format.
     if (!WebContentClient::renderers_may_synthesize_input_for_testing()) {
-        item.system_clipboard_representations.remove_all_matching([](Web::Clipboard::SystemClipboardRepresentation const& representation) {
-            return !representation.data.has<ByteString>() || !representation.name.is_one_of("text/plain"sv, "text/html"sv, "image/png"sv);
+        item.system_clipboard_representations.remove_all_matching([&](Web::Clipboard::SystemClipboardRepresentation const& representation) {
+            auto is_web_custom_format_entry = is_web_custom_clipboard_format(representation.name.bytes_as_string_view());
+            return !representation.data.has<ByteString>() || !(representation.name.is_one_of("text/plain"sv, "text/html"sv, "image/png"sv) || is_web_custom_format_entry);
         });
         if (item.system_clipboard_representations.is_empty())
             return;
