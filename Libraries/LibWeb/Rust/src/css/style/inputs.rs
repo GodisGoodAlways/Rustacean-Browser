@@ -331,24 +331,6 @@ impl RetainedState {
         &self.rules
     }
 
-    /// The process-global atom for one interned name identity.
-    ///
-    /// Selector names and DOM facts intern through here and nowhere else. Two tables keyed by the
-    /// same word but assigning their own sequences would compare unequal for the same name, which
-    /// is a silent failure to match rather than a loud one.
-    pub fn intern_atom(&mut self, raw: usize) -> StyleAtomID {
-        self.atoms.intern_raw(raw)
-    }
-
-    /// The document-local atom for a name qualified by a namespace.
-    ///
-    /// `[ns|x]` names an attribute that `[x]` does not, and one element can carry both. So the
-    /// qualified form is a name of its own: the attribute is published under it as well as under
-    /// its local name, and the selector that names a namespace tests only this one.
-    pub fn intern_qualified_atom(&mut self, namespace: StyleAtomID, name: StyleAtomID) -> StyleAtomID {
-        self.atoms.intern_qualified(namespace, name)
-    }
-
     /// Record what a custom property's name atom spells, and the fly string it is.
     ///
     /// # Safety
@@ -423,13 +405,6 @@ impl RetainedState {
         }
         Arc::make_mut(&mut self.attribute_value_text_names).extend(summary.attribute_value_text_names);
         self.attribute_value_text_requirements_version += 1;
-    }
-
-    /// Starts the keys over from `keys`, as a sweep that reclaimed some of their atoms leaves them.
-    pub(super) fn replace_relational_arrival_keys(&mut self, keys: HashSet<DispatchKey>) {
-        self.relational_arrival_keys = Arc::default();
-        self.unresolved_relational_arrival_keys = keys;
-        self.relational_arrival_keys_version += 1;
     }
 
     /// Resolves the keys rules added since the host last learned them to what it compares an element's names and
@@ -1426,8 +1401,8 @@ impl RetainedState {
         // during a style update.
         if self.projection.adjustment_facts(node) & bridge::element_adjustment_fact::IS_DOCUMENT_ELEMENT != 0 {
             let style_record = record.as_deref().map_or(0, bridge::host_record_identity);
-            self.held_root_font_inputs = computed::FinalStyleRecordID::from_raw(style_record)
-                .and_then(|record| self.root_font_inputs_from_record(record));
+            self.held_root_font = computed::FinalStyleRecordID::from_raw(style_record)
+                .and_then(|record| Some((node, self.root_font_inputs_from_record(record)?)));
         }
         let previous = self.held_style_records.set(node, record);
         if let Some(previous) = previous
@@ -1750,6 +1725,7 @@ impl StyleEngine {
                 declaration_block_version: Arc::new(std::sync::atomic::AtomicU32::new(1)),
 
                 document_style_computation_inputs: Default::default(),
+                document_fonts: super::pipeline::compute::DocumentFonts::without_document_element(Default::default()),
                 document_resource_contexts: Default::default(),
                 document_media: Default::default(),
                 document_functions: Default::default(),
@@ -1775,7 +1751,7 @@ impl StyleEngine {
                 position_try_rules: Default::default(),
                 animation_effect_descriptions: Default::default(),
                 hover: Default::default(),
-                held_root_font_inputs: None,
+                held_root_font: None,
                 random_base_values: Default::default(),
                 replaced_content_inputs: Default::default(),
                 transition_baselines: Default::default(),
@@ -1893,27 +1869,14 @@ impl StyleEngine {
 
     /// Record a font input change for every element whose style, or the style of one of its
     /// pseudo-elements, uses a font that resolves differently now: its `font-family` names one of
-    /// the families, packed as one buffer of code units with a length each, or its cascade is one of
-    /// `font_lists`, which are compared by address only. Styles share font groups, so each distinct
+    /// `families`, or its cascade is one of `font_lists`, which are compared by address only. Styles share font groups, so each distinct
     /// group is asked once.
-    pub fn record_font_input_changes(
-        &mut self,
-        family_name_lengths: &[u32],
-        family_name_units: &[u16],
-        font_lists: &[u64],
-    ) {
+    pub(crate) fn record_font_input_changes(&mut self, families: &[Box<[u16]>], font_lists: &[u64]) {
         use crate::css::computed_value_types::FontValues;
         use crate::css::custom_properties::Utf16SliceExt;
         use crate::css::style_value::StyleValueData;
         use crate::css::table_group_builder::group_index;
 
-        let families = || {
-            family_name_lengths.iter().scan(0, |offset, &length| {
-                let start = *offset;
-                *offset += length as usize;
-                Some(&family_name_units[start..*offset])
-            })
-        };
         let names_changed_family = |font: &FontValues| {
             let Some(StyleValueData::ValueList { values, .. }) = font.font_family.data() else {
                 return false;
@@ -1924,7 +1887,7 @@ impl StyleEngine {
                     StyleValueData::CustomIdent { custom_ident } => custom_ident.units(),
                     _ => return false,
                 };
-                families().any(|family| name.eq_ignore_ascii_case_utf16(family))
+                families.iter().any(|family| name.eq_ignore_ascii_case_utf16(family))
             })
         };
         let mut answers = HashMap::<*const FontValues, bool>::default();
@@ -2640,6 +2603,7 @@ impl RetainedState {
             process_style: _,
             declaration_block_version: _,
             document_style_computation_inputs: _,
+            document_fonts,
             document_resource_contexts: _,
             document_media: _,
             document_functions: _,
@@ -2667,7 +2631,7 @@ impl RetainedState {
             animation_effect_descriptions,
             // Like the host, a `rem` keeps reading the last document element's font until another
             // takes its place.
-            held_root_font_inputs: _,
+            held_root_font,
             random_base_values,
             replaced_content_inputs,
             transition_baselines,
@@ -2750,6 +2714,9 @@ impl RetainedState {
         random_base_values.retire(node);
         if replaced_content_inputs.contains_key(&node) {
             replaced_content_inputs.remove(&node);
+        }
+        if let Some((_, root_font)) = held_root_font.take_if(|(document_element, _)| *document_element == node) {
+            document_fonts.root = root_font;
         }
         // A retired identity can name another element before the epoch commits.
         transition_baselines.remove(node);

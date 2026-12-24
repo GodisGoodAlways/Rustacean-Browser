@@ -1,0 +1,10 @@
+{
+  "headers": {
+    "Libraries/LibGfx/Font/Font.h": "f67eccd453d64faac0a24d20269a876336b2d984795041ce07b2529fd44ee57a",
+    "Libraries/LibGfx/Font/FontDatabase.h": "af14040a53125c03a11c606fa3e2619697dfe094650c4830389e7b4c512fe156",
+    "Libraries/LibGfx/Font/FontPalette.h": "17429ee629e0f96b810fec5ff4812684d1add14f8807e660478fc5e24f1578c5",
+    "Libraries/LibGfx/Font/FontService.h": "5d4d4747c64959fb17de6f3be93a2ab9ef850c3797a77870725a9e398b674978",
+    "Libraries/LibGfx/Font/FontVariationSettings.h": "556ebefb20bd36290503f23acd5d962cab2b6d41d7da15e95671af8de677a961",
+    "Libraries/LibGfx/Font/GlobalFontConfig.h": "97cd7f462c1b7c03d1299f434c3777466db926ef0330213bafd5fcfc969b5624"
+  }
+}

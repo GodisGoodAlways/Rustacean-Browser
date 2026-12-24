@@ -19,7 +19,6 @@
 #include <AK/Utf16FlyString.h>
 #include <AK/Utf16String.h>
 #include <AK/Utf16StringBuilder.h>
-#include <LibCompositing/FontServiceClient.h>
 #include <LibCore/EventLoop.h>
 #include <LibCore/Process.h>
 #include <LibCore/StatsLog.h>
@@ -27,6 +26,7 @@
 #include <LibFetch/Loader/ContentBlocker.h>
 #include <LibFetch/Loader/LoaderConfig.h>
 #include <LibGC/Heap.h>
+#include <LibGfx/Font/FontDatabase.h>
 #include <LibGC/Internals.h>
 #include <LibGfx/Bitmap.h>
 #include <LibGfx/Color.h>
@@ -213,8 +213,8 @@ void ConnectionFromClient::release_memory()
 
 void ConnectionFromClient::set_font_service(IPC::TransportHandle handle, IPC::File catalog, u64 catalog_size, u64 generation)
 {
-    auto* font_provider = MUST(Compositing::install_font_service(move(handle), move(catalog), catalog_size, generation));
-    Web::Platform::FontPlugin::install(*new Web::Platform::FontPlugin(m_enable_test_mode, font_provider));
+    MUST(Gfx::FontDatabase::install_font_service(handle, move(catalog), catalog_size, generation));
+    Web::Platform::FontPlugin::install(m_enable_test_mode);
 }
 
 void ConnectionFromClient::initialize(Web::PageId initial_page_id, Vector<Web::HTML::RemoteNavigableDescriptor> remote_navigables, Web::HTML::CrossProcessId root_navigable_id, Web::HTML::CrossProcessIdAllocator cross_process_id_allocator, Web::HTML::RendererSeed renderer_seed, Web::HTML::SessionHistoryEntryDescriptor initial_history_entry, Web::HTML::CrossProcessId initial_document_id, Web::HTML::EnvironmentId initial_environment_id, Web::HTML::VisibilityState system_visibility_state)
@@ -4294,7 +4294,7 @@ void ConnectionFromClient::system_time_zone_changed()
 
 void ConnectionFromClient::set_system_font_family(String family)
 {
-    Web::Platform::FontPlugin::the().set_system_font_family(Utf16FlyString::from_utf8(family));
+    Web::Platform::FontPlugin::set_system_font_family(Utf16FlyString::from_utf8(family));
 }
 
 void ConnectionFromClient::set_max_touch_points(i32 max_touch_points)

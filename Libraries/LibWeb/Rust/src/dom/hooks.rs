@@ -43,8 +43,8 @@ use crate::css::css_pixels::{CssPixelPoint, FfiCssPixelPoint};
 use crate::css::declaration_block::{DeclarationBlock, SharedDeclarationBlock};
 use crate::css::display::FfiDisplay;
 use crate::css::property_metadata::property_id;
-use crate::css::style_value::{RetainedStyleValueData, StyleValueData};
-use crate::css::style_value_arc::StyleValueArc;
+use crate::css::style::computed_style_read;
+use crate::css::style_value::StyleValueData;
 use crate::editing::history::HistoryAction;
 use crate::html::close_watcher::CloseWatcherManagerField;
 use crate::html::custom_element_registry::{
@@ -591,9 +591,6 @@ pub struct EditingHooks {
     /// See [`create_contextual_fragment`].
     pub create_contextual_fragment:
         unsafe extern "C" fn(range: NonNull<RangeCell>, html: usize, inert: bool) -> RawNullableNodeRef,
-    /// See [`inline_style_without_redundant_declarations`].
-    pub inline_style_without_redundant_declarations:
-        unsafe extern "C" fn(element: RawNodeRef, serialized_style: &mut usize) -> InlineStyleRedundancyKind,
     /// See [`materialized_legacy_font_color`].
     pub materialized_legacy_font_color: unsafe extern "C" fn(font: RawNodeRef, color: &mut usize) -> bool,
     /// See [`script_edits_for_the_user`].
@@ -777,10 +774,8 @@ pub struct ElementStepHooks {
     pub close_watcher_manager: unsafe extern "C" fn(window: RawEventTargetRef) -> NonNull<CloseWatcherManagerField>,
     /// See [`window_step`].
     pub window_step: unsafe extern "C" fn(window: RawEventTargetRef, step: WindowStep) -> bool,
-    /// See [`update_layout_for_caret_navigation`].
-    pub update_layout_for_caret_navigation: unsafe extern "C" fn(node: RawNodeRef),
-    /// See [`resolved_value`].
-    pub resolved_value: unsafe extern "C" fn(element: RawNodeRef, property: u16) -> *const c_void,
+    /// See [`update_layout_if_needed_for_node`].
+    pub update_layout_if_needed_for_node: unsafe extern "C" fn(node: RawNodeRef, read: LayoutRead),
     /// See [`inline_style_declarations`].
     pub inline_style_declarations: unsafe extern "C" fn(element: RawNodeRef) -> *const c_void,
     /// See [`fire_an_untrusted_synthetic_click_event`].
@@ -1866,30 +1861,24 @@ pub(crate) fn window_step(main_thread: &mut MainThread<'_>, window: EventTargetR
     unsafe { (hooks(main_thread).element_steps.window_step)(window, step) }
 }
 
-/// Updates the layout of the document of `node`, where `node` is connected, as caret navigation reads it, and catches up
-/// with the animations whose style a throttled update skipped that `node` and its subtree show.
+/// What a caller of [`update_layout_if_needed_for_node`] goes on to read.
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LayoutRead {
+    /// The geometry of the boxes, as caret navigation reads it. Pending style that cannot change it may stay pending.
+    CaretGeometry,
+    /// The computed styles.
+    ComputedStyle,
+}
+
+/// Updates the layout of the document of `node`, where `node` is connected, for `read`, and catches up with the
+/// animations whose style a throttled update skipped that `node` and its subtree show.
 ///
 /// Allocates and updates the layout. Runs no script, and leaves the tree as it is.
 #[inline]
-pub(crate) fn update_layout_for_caret_navigation(main_thread: &mut MainThread<'_>, node: NodeRef) {
+pub(crate) fn update_layout_if_needed_for_node(main_thread: &mut MainThread<'_>, node: NodeRef, read: LayoutRead) {
     // SAFETY: The callback is called on the main thread with a live node.
-    unsafe { (hooks(main_thread).element_steps.update_layout_for_caret_navigation)(node) }
-}
-
-/// The resolved value of the property numbered `property` of `element`, which C++ resolves as getComputedStyle() would,
-/// or none where it has none.
-///
-/// Allocates, and can update the style and layout of the document. Runs no script, and leaves the tree as it is.
-#[inline]
-pub(crate) fn resolved_value(
-    main_thread: &mut MainThread<'_>,
-    element: NodeRef,
-    property: u16,
-) -> Option<RetainedStyleValueData> {
-    // SAFETY: The callback is called on the main thread with a live element.
-    let value = unsafe { (hooks(main_thread).element_steps.resolved_value)(element, property) };
-    // SAFETY: A value that is not null is a style value whose reference passes to this call.
-    (!value.is_null()).then(|| RetainedStyleValueData::from_arc(unsafe { StyleValueArc::from_raw(value.cast()) }))
+    unsafe { (hooks(main_thread).element_steps.update_layout_if_needed_for_node)(node, read) }
 }
 
 /// The declarations of the style attribute of `element`, or none where it has none.
@@ -1925,7 +1914,7 @@ pub struct ResolvedDisplay {
 ///
 /// Allocates. Runs no script, and leaves the tree as it is.
 pub(crate) fn resolved_display(main_thread: &mut MainThread<'_>, element: NodeRef) -> ResolvedDisplay {
-    let Some(value) = resolved_value(main_thread, element, property_id::DISPLAY) else {
+    let Some(value) = computed_style_read::resolved_value(main_thread, element, property_id::DISPLAY) else {
         return ResolvedDisplay::default();
     };
     let StyleValueData::Display { raw } = *value.data() else {
@@ -1951,7 +1940,7 @@ pub(crate) fn resolved_display(main_thread: &mut MainThread<'_>, element: NodeRe
 ///
 /// Allocates. Runs no script, and leaves the tree as it is.
 pub(crate) fn resolved_keyword(main_thread: &mut MainThread<'_>, element: NodeRef, property: u16) -> Option<u16> {
-    match *resolved_value(main_thread, element, property)?.data() {
+    match *computed_style_read::resolved_value(main_thread, element, property)?.data() {
         StyleValueData::Keyword { keyword } => Some(keyword),
         _ => None,
     }
@@ -4557,6 +4546,8 @@ pub enum GeometryRead {
     WindowScroll,
     /// Says whether the layout of the node, a document, is up to date and not being updated.
     LayoutIsUsable,
+    /// Brings layout up to date for the element, as a property of its computed style reads it.
+    ComputedStyleProperty,
 }
 
 /// What C++ answers for a [`GeometryRead`]: the facts of the element's document after it brought layout up to date.
@@ -5094,52 +5085,6 @@ pub(crate) fn create_contextual_fragment(
 ) -> Option<NodeRef> {
     // SAFETY: The callback is called on the main thread with a live range, and reads the string during the call.
     unsafe { (hooks(main_thread).editing.create_contextual_fragment)(range, html.raw_identity(), inert) }.into()
-}
-
-/// Which declarations of the inline style of an element repeat what the element computes without them, as
-/// [`inline_style_without_redundant_declarations`] answers.
-#[repr(u8)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum InlineStyleRedundancyKind {
-    /// None of them, or the element has no inline style or computed style to compare.
-    NoneRedundant,
-    /// Some of them: the serialization of the rest is the out-param.
-    SomeRedundant,
-    /// All of them.
-    AllRedundant,
-}
-
-/// What is left of the inline style of an element once the declarations that repeat what the element computes without
-/// them are removed.
-pub(crate) enum InlineStyleRedundancy {
-    /// The style to set, where it changes.
-    Retained(Option<ak::Utf16String>),
-    /// Nothing: every declaration is redundant.
-    AllRedundant,
-}
-
-/// Compares what `element` computes with and without its inline style, as the selection replacement does to remove
-/// the declarations of pasted content that merely repeat its cascade context.
-///
-/// Brings the style and the layout of `element` up to date. Runs no script, and leaves the tree as it is.
-#[inline]
-pub(crate) fn inline_style_without_redundant_declarations(
-    main_thread: &mut MainThread<'_>,
-    element: NodeRef,
-) -> InlineStyleRedundancy {
-    let mut serialized_style = 0;
-    // SAFETY: The callback is called on the main thread with a live element, and passes the reference of the string it
-    //         writes to the caller.
-    match unsafe {
-        (hooks(main_thread).editing.inline_style_without_redundant_declarations)(element, &mut serialized_style)
-    } {
-        InlineStyleRedundancyKind::NoneRedundant => InlineStyleRedundancy::Retained(None),
-        // SAFETY: The callback wrote a string whose reference passes to the caller.
-        InlineStyleRedundancyKind::SomeRedundant => {
-            InlineStyleRedundancy::Retained(Some(unsafe { ak::Utf16String::from_raw_owned(serialized_style) }))
-        }
-        InlineStyleRedundancyKind::AllRedundant => InlineStyleRedundancy::AllRedundant,
-    }
 }
 
 /// The color with which the color attribute of the font element `font` is materialized as inline style when editing

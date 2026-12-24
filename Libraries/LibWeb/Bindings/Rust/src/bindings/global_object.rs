@@ -17,12 +17,13 @@ use libweb_rust::dom::bindings::{self as dom_bindings, EventTargetCell};
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
 use crate::bindings::environment_settings_object::relevant_settings_object;
 use crate::bindings::event_target::CppEventTarget;
-use crate::bindings::interface::Wrappable;
+use crate::bindings::interface::{Ref, Wrappable, cell_from_abi};
 use crate::bindings::realm_data::realm_data;
 use crate::bindings::world_realms::principal_realm_of_window;
 use crate::dom::document::CppDocument;
 use crate::event_timing::event_timing::{WindowEventTimingState, WindowEventTimingStateRef};
 use crate::html::window_or_worker_global_scope::CppWindowOrWorkerGlobalScope;
+use crate::media_capture::media_devices::MediaDevices;
 
 unsafe extern "C" {
     fn web_bindings_for_each_active_window(ctx: *mut c_void, on_window: unsafe extern "C" fn(*mut c_void, *mut c_void));
@@ -209,9 +210,9 @@ impl CppWindow {
     }
 
     /// https://w3c.github.io/mediacapture-main/#dom-navigator-mediadevices
-    pub(crate) fn media_devices(&self) -> CppCell {
+    pub(crate) fn media_devices(&self) -> Ref<MediaDevices> {
         // SAFETY: The Window is live, and LibWeb returns its live MediaDevices.
-        unsafe { CppCell::from_raw(web_bindings_window_media_devices(self.0.as_ptr())) }
+        unsafe { cell_from_abi(web_bindings_window_media_devices(self.0.as_ptr())) }
     }
 
     /// https://html.spec.whatwg.org/multipage/interaction.html#sticky-activation

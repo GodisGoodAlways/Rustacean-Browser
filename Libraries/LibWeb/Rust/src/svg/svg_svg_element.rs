@@ -10,8 +10,7 @@
 use crate::css::css_pixels::CssPixels;
 use crate::css::parser::value_parser::parse_attribute_as_css_value;
 use crate::css::property_metadata::property_id;
-use crate::css::style::scope_sheets::with_document_length_resolution_context;
-use crate::css::style_compute::{FfiLengthResolutionContext, absolutize_length};
+use crate::css::style_compute::absolutize_length;
 use crate::css::style_value::StyleValueData;
 use crate::dom::bindings::main_thread_and_node as bindings_main_thread_and_node;
 use crate::dom::element::{Element, as_element};
@@ -88,29 +87,13 @@ fn active_view_box_of_svg_view(main_thread: &MainThread<'_>, svg: NodeRef) -> Op
 }
 
 /// The length that `length` resolves to in pixels where nothing but the document gives it a context.
-fn document_length_to_px(document: NodeRef, (value, unit): (f64, u8)) -> Option<f64> {
-    let mut px = None;
-    with_document_length_resolution_context(document, &mut |context| {
-        px = context
-            .map(|context| {
-                // https://drafts.csswg.org/css-conditional-5/#container-lengths
-                // If no eligible query container is available, then use the small viewport size for that axis.
-                // NB: Nothing in the document is a query container for the svg element, whose parent is the document.
-                let context = FfiLengthResolutionContext {
-                    has_container_width_basis: true,
-                    container_width_basis: context.viewport_width,
-                    container_width_basis_depends_on_viewport_metrics: true,
-                    has_container_height_basis: true,
-                    container_height_basis: context.viewport_height,
-                    container_height_basis_depends_on_viewport_metrics: true,
-                    ..*context
-                };
-                absolutize_length(value, usize::from(unit), &context)
-            })
-            .filter(|length| length.handled)
-            .map(|length| CssPixels::nearest_value_for(length.px).to_double());
-    });
-    px
+fn document_length_to_px(main_thread: &mut MainThread<'_>, document: NodeRef, (value, unit): (f64, u8)) -> Option<f64> {
+    // NB: Nothing in the document is a query container for the svg element, whose parent is the document.
+    let context = crate::css::style_compute::length_context_of_document(main_thread, document);
+    let length = absolutize_length(value, usize::from(unit), &context);
+    length
+        .handled
+        .then(|| CssPixels::nearest_value_for(length.px).to_double())
 }
 
 // AD-HOC: This creates a fallback viewBox for SVGs used as images.
@@ -140,12 +123,12 @@ pub(crate) fn attribute_change_steps(
     }
 }
 
-fn fallback_view_box_for_svg_as_image(main_thread: &MainThread<'_>, svg: NodeRef) -> Option<FfiSvgViewBox> {
+fn fallback_view_box_for_svg_as_image(main_thread: &mut MainThread<'_>, svg: NodeRef) -> Option<FfiSvgViewBox> {
     let element = as_element(main_thread, svg);
-    let width = length_attribute(element, ak::fly_string_raw!("width"), property_id::WIDTH)
-        .and_then(|length| document_length_to_px(svg.document(), length))?;
-    let height = length_attribute(element, ak::fly_string_raw!("height"), property_id::HEIGHT)
-        .and_then(|length| document_length_to_px(svg.document(), length))?;
+    let width = length_attribute(element, ak::fly_string_raw!("width"), property_id::WIDTH);
+    let height = length_attribute(element, ak::fly_string_raw!("height"), property_id::HEIGHT);
+    let width = document_length_to_px(main_thread, svg.document(), width?)?;
+    let height = document_length_to_px(main_thread, svg.document(), height?)?;
     (width > 0.0 && height > 0.0).then_some(FfiSvgViewBox {
         min_x: 0.0,
         min_y: 0.0,

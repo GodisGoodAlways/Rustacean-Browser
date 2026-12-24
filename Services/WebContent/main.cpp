@@ -27,7 +27,7 @@
 #include <LibCrypto/OpenSSLForward.h>
 #include <LibFetch/Loader/GeneratedPagesLoader.h>
 #include <LibGC/Heap.h>
-#include <LibGfx/Font/SystemFallbackFonts.h>
+#include <LibGfx/Font/FontDatabase.h>
 #include <LibIPC/ConnectionFromClient.h>
 #include <LibIPC/TransportHandle.h>
 #include <LibMain/Main.h>
@@ -51,7 +51,7 @@
 #include <LibWeb/Platform/EventLoopPlugin.h>
 #include <LibWeb/Platform/RemoteImageCodecPlugin.h>
 #include <LibWeb/WebAudio/AudioServerConnection.h>
-#include <LibWeb/WebRTC/WebRTCAgent.h>
+#include <LibWeb/WebRTC/HelperConnection.h>
 #include <LibWebCommon/WebView/Utilities.h>
 #include <Services/RendererSandbox.h>
 #include <WebContent/ConnectionFromClient.h>
@@ -392,7 +392,7 @@ NEVER_INLINE NO_STACK_PROTECTOR static ErrorOr<ProcessState> initialize_process(
         return webcontent_client->request_screen_capture_server_transport_handle();
     });
     // The sandbox keeps this process from spawning the WebRTC helper, so the Browser launches one for it.
-    Web::WebRTC::WebRTCAgent::set_transport_factory([webcontent_client] {
+    Web::WebRTC::HelperConnection::set_transport_factory([webcontent_client] {
         return webcontent_client->request_webrtc_client_transport();
     });
 
@@ -401,7 +401,7 @@ NEVER_INLINE NO_STACK_PROTECTOR static ErrorOr<ProcessState> initialize_process(
             heap.add_stats(values);
             Web::HTML::main_thread_event_loop().add_stats(values);
             values.set("workers.agents"sv, Web::Bindings::worker_agent_count());
-            values.set("fonts.system_fallback_cache_entries"sv, Gfx::system_fallback_font_cache_size());
+            values.set("fonts.system_fallback_cache_entries"sv, Gfx::FontDatabase::fallback_typeface_count());
         });
     }
 

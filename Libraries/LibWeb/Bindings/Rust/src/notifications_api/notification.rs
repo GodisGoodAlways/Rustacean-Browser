@@ -38,7 +38,7 @@ use crate::html::structured_serialize::{structured_deserialize_for_storage, stru
 use crate::notifications_api::notification_permission::get_the_notifications_permission_state;
 use crate::permissions::permissions::PermissionName;
 use crate::permissions_api::permission_status::PermissionState;
-use crate::permissions_api::permissions::request_permission_to_use;
+use crate::permissions_api::permissions::{DeviceIsNamed, request_permission_to_use};
 use crate::platform::timer::CppTimer;
 
 unsafe extern "C" {
@@ -878,6 +878,7 @@ impl Notification {
             vm,
             PermissionName::Notifications,
             &settings,
+            DeviceIsNamed::No,
             request,
             |vm, request, _| {
                 Self::settle_permission_request(vm, request);

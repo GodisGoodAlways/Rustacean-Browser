@@ -137,17 +137,22 @@ def write_rust_event_handler_attributes(out, context: GenerationContext) -> None
     """The table of the event handler IDL attributes, crate::bindings::event_handlers::EVENT_HANDLER_ATTRIBUTES, with a
     line for each."""
     lines = []
+    used_receivers = set()
     for number, (interface, attribute) in enumerate(_event_handler_attributes_of(context)[0]):
         class_name = node_class_name(interface, context)
         flag = global_scope_event_target_flag(interface)
         if class_name is not None:
             receiver = f"Node(C::{class_name})"
+            used_receivers.add("Node")
         elif interface.name == "Window":
             receiver = "Window"
+            used_receivers.add("Window")
         elif flag is not None:
             receiver = f"GlobalScope(F::{flag})"
+            used_receivers.add("GlobalScope")
         else:
             receiver = "Object"
+            used_receivers.add("Object")
         arguments = [
             receiver,
             rust_string_literal(interface.namespaced_name),
@@ -160,6 +165,9 @@ def write_rust_event_handler_attributes(out, context: GenerationContext) -> None
             entry += ".with_legacy_lenient_this()"
         lines.append(f"        {number} => {entry},\n")
 
+    receiver_imports = ", ".join(
+        name for name in ("GlobalScope", "Node", "Object", "Window") if name in used_receivers
+    )
     out.write(
         """
 /// The event handler IDL attributes of the event target interfaces implemented in C++, by the numbers by which the C++
@@ -167,13 +175,13 @@ def write_rust_event_handler_attributes(out, context: GenerationContext) -> None
 pub(crate) mod event_handler_attributes {
     use crate::bindings::event_handlers::EventHandlerAttribute as E;
     use crate::bindings::event_handlers::EventHandlerOwner as O;
-    use crate::bindings::event_handlers::EventHandlerReceiver::{GlobalScope, Node, Object, Window};
+    use crate::bindings::event_handlers::EventHandlerReceiver::{RECEIVER_IMPORTS};
     use libweb_rust::dom::event_target as F;
     use crate::bindings::event_handlers::event_handler_attributes;
     use libweb_rust::dom::node_class::NodeClassId as C;
 
     event_handler_attributes! {
-"""
+""".replace("RECEIVER_IMPORTS", receiver_imports)
     )
     out.write("".join(lines))
     out.write("    }\n}\n")

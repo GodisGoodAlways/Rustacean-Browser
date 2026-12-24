@@ -6,7 +6,7 @@
 
 //! RTCRtpReceiver, https://w3c.github.io/webrtc-pc/#rtcrtpreceiver-interface
 //!
-//! NB: C++ decodes the media of a receiver and gives it to its track, see WebRTC/RTCPeerConnection.cpp.
+//! NB: C++ gives the media of a receiver to its track, see WebRTC/PeerConnectionMedia.cpp.
 
 use core::cell::{Cell, RefCell};
 use core::ffi::c_void;
@@ -14,13 +14,13 @@ use core::ptr::NonNull;
 use std::collections::VecDeque;
 
 use ak::Utf16String;
-use libjs_rust::api::{GcRefCell, Trace, Vm};
+use libjs_rust::api::{GcRefCell, MarkedVec, Trace, Vm};
 
 use super::rtc_rtp_capabilities::capabilities_for_receiving;
 use super::rtc_rtp_script_transform::{RTCRtpReceiverTransform, RTCRtpScriptTransform};
 use super::rtc_rtp_sender::RTCRtpCapabilities;
 use crate::bindings::WebIdlResult;
-use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate, cell_from_abi, cell_into_abi};
+use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate, cell_into_abi};
 use crate::bindings::world::BrandedCallContext;
 use crate::html::timers::unsafe_shared_current_time;
 use crate::media_capture::media_stream::MediaStream;
@@ -102,7 +102,7 @@ pub(crate) struct RTCRtpReceiver {
 impl Wrappable for RTCRtpReceiver {}
 
 impl RTCRtpReceiver {
-    fn create(vm: &Vm, kind: MediaStreamTrackKind) -> Ref<Self> {
+    pub(super) fn create(vm: &Vm, kind: MediaStreamTrackKind) -> Ref<Self> {
         let track = MediaStreamTrack::create(vm, kind, Utf16String::default(), false);
         allocate(vm, |_| Self {
             pending_frames: RefCell::default(),
@@ -118,6 +118,16 @@ impl RTCRtpReceiver {
 
     pub(super) fn track_value(&self) -> AnyMediaStreamTrack {
         self.track
+    }
+
+    pub(super) fn associated_remote_streams<'vm>(&self, vm: &'vm Vm) -> MarkedVec<'vm, Ref<MediaStream>> {
+        let streams = MarkedVec::with_capacity(vm, self.associated_remote_streams.borrow().len());
+        streams.extend_from_slice(&self.associated_remote_streams.borrow());
+        streams
+    }
+
+    pub(super) fn set_associated_remote_streams(&self, vm: &Vm, streams: &[Ref<MediaStream>]) {
+        *self.associated_remote_streams.borrow_mut(vm) = streams.to_vec();
     }
 
     fn received_frame(&self, frame: FrameSources) {
@@ -241,11 +251,6 @@ impl RTCRtpReceiver {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn web_rust_rtc_rtp_receiver_create(kind: MediaStreamTrackKind) -> *mut c_void {
-    cell_into_abi(RTCRtpReceiver::create(Vm::of_this_thread(), kind))
-}
-
-#[unsafe(no_mangle)]
 pub extern "C" fn web_rust_rtc_rtp_receiver_track(receiver: &InterfaceCell) -> *mut c_void {
     receiver.implementation::<RTCRtpReceiver>().track.as_abi()
 }
@@ -294,41 +299,6 @@ pub extern "C" fn web_rust_rtc_rtp_receiver_has_transform(receiver: &InterfaceCe
 pub extern "C" fn web_rust_rtc_rtp_receiver_script_transform(receiver: &InterfaceCell) -> *mut c_void {
     let script_transform = receiver.implementation::<RTCRtpReceiver>().script_transform();
     script_transform.map_or(core::ptr::null_mut(), cell_into_abi)
-}
-
-/// Calls `callback` with each stream in [[AssociatedRemoteMediaStreams]].
-///
-/// # Safety
-///
-/// `context` must be valid for `callback`, which must not set the streams.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_rust_rtc_rtp_receiver_for_each_associated_remote_stream(
-    receiver: &InterfaceCell,
-    context: *mut c_void,
-    callback: unsafe extern "C" fn(*mut c_void, *mut c_void),
-) {
-    let receiver = receiver.implementation::<RTCRtpReceiver>();
-    for &stream in receiver.associated_remote_streams.borrow().iter() {
-        // SAFETY: The caller passes a context that is valid for the callback, and the stream is live.
-        unsafe { callback(context, cell_into_abi(stream)) };
-    }
-}
-
-/// # Safety
-///
-/// The streams must be live cells of MediaStreams.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_rust_rtc_rtp_receiver_set_associated_remote_streams(
-    receiver: &InterfaceCell,
-    streams: ak::Span<'_, *mut c_void>,
-) {
-    let receiver = receiver.implementation::<RTCRtpReceiver>();
-    let mut associated_remote_streams = receiver.associated_remote_streams.borrow_mut(Vm::of_this_thread());
-    associated_remote_streams.clear();
-    for &stream in streams.as_slice() {
-        // SAFETY: The caller passes live cells.
-        associated_remote_streams.push(unsafe { cell_from_abi::<MediaStream>(stream) });
-    }
 }
 
 /// The MediaCapture::EncodedVideoSource that the receiver receives video from, or null.

@@ -12,10 +12,10 @@
 #include <AK/NonnullRefPtr.h>
 #include <AK/Optional.h>
 #include <AK/Variant.h>
-#include <LibIPC/ThreadSafeMessagePoster.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/Forward.h>
 #include <LibWeb/WebRTC/EncodedFrame.h>
+#include <LibWeb/WebRTC/HelperConnection.h>
 
 namespace Web::WebRTC {
 
@@ -26,7 +26,7 @@ class OutgoingAudioSender final : public AtomicRefCounted<OutgoingAudioSender> {
 public:
     AK_ALLOC_WITH_KMALLOC;
 
-    static NonnullRefPtr<OutgoingAudioSender> create(u64 sender_id, NonnullRefPtr<IPC::ThreadSafeMessagePoster> helper, NonnullRefPtr<MediaCapture::AudioFrameFanout const>);
+    static NonnullRefPtr<OutgoingAudioSender> create(u64 sender_id, HelperConnection helper, NonnullRefPtr<MediaCapture::AudioFrameFanout const>);
     WEB_API ~OutgoingAudioSender();
 
     struct ToHelper { };
@@ -43,12 +43,12 @@ public:
     WEB_API void send_transformed_frame(u64 transform_id, EncodedFrame const&);
 
 private:
-    OutgoingAudioSender(u64 sender_id, NonnullRefPtr<IPC::ThreadSafeMessagePoster> helper, NonnullRefPtr<MediaCapture::AudioFrameFanout const>);
+    OutgoingAudioSender(u64 sender_id, HelperConnection helper, NonnullRefPtr<MediaCapture::AudioFrameFanout const>);
 
     void send_to_helper(EncodedFrame const&);
 
     u64 const m_sender_id { 0 };
-    NonnullRefPtr<IPC::ThreadSafeMessagePoster> const m_helper;
+    HelperConnection const m_helper;
     NonnullRefPtr<MediaCapture::AudioFrameFanout const> const m_fanout;
 
     // Held while a packet is handed on, so that changes made on the main thread don't overtake it.

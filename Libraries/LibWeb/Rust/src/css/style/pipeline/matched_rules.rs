@@ -12,6 +12,8 @@ use super::super::*;
 use super::bloom::AncestorFilter;
 use super::matching::{ElementMatch, Matcher};
 use super::rules::RuleIndex;
+#[cfg(test)]
+use crate::css::declaration_block::SharedDeclarationBlock;
 use crate::css::selector::Specificity;
 use crate::render_state::{BegunRead, DocumentHost};
 
@@ -26,6 +28,18 @@ pub struct FfiMatchedRule {
     pub rule: u32,
     /// The pseudo-element the rule targets, or `u32::MAX` for the element itself.
     pub pseudo_element: u32,
+}
+
+/// Where a rule of the engine comes from, and what it declares.
+#[cfg(test)]
+pub(crate) struct RuleSource {
+    /// The identity of the native rule.
+    pub(crate) identity: u64,
+    /// The identity of the native sheet the rule is in.
+    pub(crate) sheet_identity: u64,
+    #[allow(dead_code, reason = "the applied rules view reads the origin")]
+    pub(crate) origin: CascadeOrigin,
+    pub(crate) declarations: SharedDeclarationBlock,
 }
 
 /// The rules that match one element, one per rule and target with the greatest specificity among
@@ -112,6 +126,17 @@ fn matched_rules(
 }
 
 impl StyleEngine {
+    #[cfg(test)]
+    pub(crate) fn rule_source(&self, rule: RuleID) -> Option<RuleSource> {
+        let target = self.rules.native_target(rule)?;
+        Some(RuleSource {
+            identity: target.identity.get(),
+            sheet_identity: target.source_identity,
+            origin: self.rules.sheet_origin(self.rules.rule_sheet(rule)),
+            declarations: self.current_rule_block(rule)?,
+        })
+    }
+
     /// The rules matching each of `nodes`, with the index of the engine where it is live, or one
     /// built from the document's rules as a cold pass builds it where it is not.
     fn matched_rules(&self, nodes: &[u32], include_user_agent: bool) -> Vec<FfiMatchedRule> {

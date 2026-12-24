@@ -7,11 +7,10 @@
 #pragma once
 
 #include <AK/Function.h>
+#include <AK/Optional.h>
 #include <AK/StdLibExtras.h>
 #include <AK/Vector.h>
 #include <LibWeb/CSS/RustDeclarationBlock.h>
-#include <LibWeb/CSS/RustDescriptorBlock.h>
-#include <LibWeb/CSS/RustFontFeatureValues.h>
 #include <LibWeb/CSS/RustImportRule.h>
 #include <LibWeb/CSS/RustMediaList.h>
 #include <LibWeb/ValueParserRustFFI.h>
@@ -42,14 +41,6 @@ public:
     ~RustRule() { Parser::ValueParserFFI::rust_rule_release(m_rule); }
 
     u64 identity() const { return Parser::ValueParserFFI::rust_rule_identity(m_rule); }
-    Optional<Utf16String> internal_layer_name() const
-    {
-        Optional<Utf16String> name;
-        Parser::ValueParserFFI::rust_rule_internal_layer_name(m_rule, &name, [](void* context, u16 const* units, size_t length) {
-            *static_cast<Optional<Utf16String>*>(context) = Utf16String::from_utf16({ reinterpret_cast<char16_t const*>(units), length });
-        });
-        return name;
-    }
     Type type() const { return Parser::ValueParserFFI::rust_rule_type(m_rule); }
     Payload payload() const { return Parser::ValueParserFFI::rust_rule_payload(m_rule); }
     Optional<RustDeclarationBlock> declarations() const
@@ -74,10 +65,8 @@ public:
     u64 identity() const { return Parser::ValueParserFFI::rust_rule_view_identity(&m_view); }
     RustRule::Type type() const { return Parser::ValueParserFFI::rust_rule_view_type(&m_view); }
     auto* property() const { return Parser::ValueParserFFI::rust_rule_view_property(&m_view); }
-    RustDescriptorBlock descriptors() const { return RustDescriptorBlock { Parser::ValueParserFFI::rust_rule_view_descriptors(&m_view) }; }
     RustImportRule import_rule() const { return RustImportRule { Parser::ValueParserFFI::rust_rule_view_import(&m_view) }; }
     RustMediaList import_media() const { return RustMediaList { Parser::ValueParserFFI::rust_rule_view_import_media(&m_view) }; }
-    RustFontFeatureValuesSnapshot font_feature_values() const { return RustFontFeatureValuesSnapshot { Parser::ValueParserFFI::rust_rule_view_font_feature_values(&m_view) }; }
     Parser::ValueParserFFI::NativeRuleView const& ffi_view() const { return m_view; }
 
 private:
@@ -162,7 +151,6 @@ public:
     void insert(size_t index, RustRule const& rule) { Parser::ValueParserFFI::rust_rule_list_insert(m_list, index, rule.handle()); }
     void remove(size_t index) { Parser::ValueParserFFI::rust_rule_list_remove(m_list, index); }
     void clear() { Parser::ValueParserFFI::rust_rule_list_clear(m_list); }
-    size_t external_memory_size() const { return Parser::ValueParserFFI::rust_rule_list_external_memory_size(m_list); }
     Parser::ValueParserFFI::NativeRuleList const* handle() const { return m_list; }
 
 private:

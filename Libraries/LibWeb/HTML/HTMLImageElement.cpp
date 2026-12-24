@@ -252,17 +252,17 @@ void HTMLImageElement::update_image_document_zoom()
     // Fit against the viewport at 100% page zoom. Viewport units keep the fit responsive to window resizing.
     auto style = this->style();
     auto cursor = m_show_image_at_natural_size ? u"zoom-out"sv : u"zoom-in"sv;
-    MUST(style->set_property(CSS::PropertyID::Cursor, image_document_zoom_factor() > 1 ? cursor : u"auto"sv));
+    style->set_property(CSS::PropertyID::Cursor, image_document_zoom_factor() > 1 ? cursor : u"auto"sv);
     if (m_show_image_at_natural_size) {
-        MUST(style->set_property(CSS::PropertyID::MaxWidth, u"none"sv));
-        MUST(style->set_property(CSS::PropertyID::MaxHeight, u"none"sv));
+        style->set_property(CSS::PropertyID::MaxWidth, u"none"sv);
+        style->set_property(CSS::PropertyID::MaxHeight, u"none"sv);
         return;
     }
 
     auto max_width = Utf16String::formatted("{}vw", 100 * zoom_level);
     auto max_height = Utf16String::formatted("{}vh", 100 * zoom_level);
-    MUST(style->set_property(CSS::PropertyID::MaxWidth, max_width.utf16_view()));
-    MUST(style->set_property(CSS::PropertyID::MaxHeight, max_height.utf16_view()));
+    style->set_property(CSS::PropertyID::MaxWidth, max_width.utf16_view());
+    style->set_property(CSS::PropertyID::MaxHeight, max_height.utf16_view());
 }
 
 void HTMLImageElement::visit_edges(Cell::Visitor& visitor)
@@ -677,17 +677,7 @@ double HTMLImageElement::rust_image_step(DOM::Node* node, DOM::RustFFI::ImageSte
         // https://html.spec.whatwg.org/multipage/images.html#parse-a-sizes-attribute
         auto& document = node->document();
         CSS::Parser::Parser css_parser { CSS::Parser::ParsingParams { document } };
-        auto source_size = css_parser.parse_as_sizes_attribute(Utf16String::from_raw(string), as_if<HTMLImageElement>(other));
-
-        // https://html.spec.whatwg.org/multipage/images.html#source-size-2
-        // When a source size has a unit relative to the viewport, it must be interpreted relative to the img element's
-        // node document's viewport. Other units must be interpreted the same as in Media Queries.
-
-        // https://drafts.csswg.org/mediaqueries/#units
-        // Relative length units in media queries are based on the initial value, which means that units are never
-        // based on results of declarations.
-        auto const& length_resolution_context = CSS::Length::ResolutionContext::for_document(document);
-        return CSS::Length::from_style_value(source_size->absolutized({ length_resolution_context }), {}).absolute_length_to_px().to_double();
+        return css_parser.source_size_in_pixels(Utf16String::from_raw(string), as_if<HTMLImageElement>(other));
     }
     case DOM::RustFFI::ImageStep::MediaMatchesTheEnvironment:
         return CSS::RustMediaList::parse(Utf16String::from_raw(string)).evaluate(node->document());

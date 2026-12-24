@@ -46,6 +46,7 @@ mod ffi_test_stubs;
     reason = "the generated bindings use only the conversions their interfaces need"
 )]
 pub(crate) mod bindings;
+#[cfg(not(test))]
 pub(crate) mod bluetooth;
 #[cfg_attr(
     not(web_idl_bindings),

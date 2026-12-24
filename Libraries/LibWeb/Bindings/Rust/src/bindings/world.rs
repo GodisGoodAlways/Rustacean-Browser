@@ -403,6 +403,12 @@ impl StoredPromise {
         ))
     }
 
+    /// The promise as the result of an operation of script: the promise itself if it is of the world of the call, and
+    /// else the promise of the realm of the call that mirrors it.
+    pub(crate) fn load_as_operation_result<'w>(self, cx: &BrandedCallContext<'w>) -> Promise<'w> {
+        self.load(cx)
+    }
+
     /// The realm of the promise, which its reactions run in.
     pub(crate) fn realm(self) -> Gc<raw::Realm> {
         promise_realm(self.0)

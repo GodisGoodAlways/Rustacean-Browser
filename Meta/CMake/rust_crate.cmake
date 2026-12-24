@@ -381,17 +381,29 @@ function(build_rust_binary)
 endfunction()
 
 function(test_rust_crate)
-    cmake_parse_arguments(PARSE_ARGV 0 ARG "" "MANIFEST_PATH;CRATE_NAME" "ENVIRONMENT")
+    cmake_parse_arguments(PARSE_ARGV 0 ARG "WITHOUT_UNREACHED_CXX_SYMBOLS" "MANIFEST_PATH;CRATE_NAME" "ENVIRONMENT;IMPORT_LIBRARIES")
     _rust_crate_common_setup(
         MANIFEST_PATH "${ARG_MANIFEST_PATH}"
         CRATE_NAME ${ARG_CRATE_NAME}
         TARGET_DIR "${CMAKE_BINARY_DIR}/cargo/tests/${ARG_CRATE_NAME}"
     )
     list(APPEND cargo_env ${ARG_ENVIRONMENT})
+    # The crates reach C++ symbols of the build's shared libraries, which on Windows the linker finds by the import
+    # library of each library.
+    if (WIN32 AND BUILD_SHARED_LIBS)
+        foreach(library IN LISTS ARG_IMPORT_LIBRARIES)
+            list(TRANSFORM cargo_env APPEND " -Clink-arg=$<TARGET_LINKER_FILE:${library}>" REGEX "^CARGO_TARGET_.*_RUSTFLAGS=")
+        endforeach()
+    endif()
     # A test binary that links Ladybird's C++ libraries can also hold Rust definitions of their symbols, such as the
     # stubs of LibMedia's test support. The Unix linkers let those take precedence, and MSVC has to be told to allow it.
     if (MSVC)
         list(TRANSFORM cargo_env APPEND " -Clink-arg=/FORCE:MULTIPLE" REGEX "^CARGO_TARGET_.*_RUSTFLAGS=")
+        # As with build_rust_binary(), a test reaches only the C++ symbols that it stubs or links; the Unix linkers drop
+        # the code that names the others before they look for them, and MSVC has to be told to go on without them.
+        if (ARG_WITHOUT_UNREACHED_CXX_SYMBOLS)
+            list(TRANSFORM cargo_env APPEND " -Clink-arg=/FORCE:UNRESOLVED" REGEX "^CARGO_TARGET_.*_RUSTFLAGS=")
+        endif()
     endif()
     # Test binaries link OpenSSL themselves where libcrypto_rust is asked to; see its build script.
     if (OPENSSL_CRYPTO_LIBRARY)
@@ -410,6 +422,13 @@ function(test_rust_crate)
     set(path_modification)
     if (WIN32)
         set(path_modification --modify "PATH=path_list_prepend:${CMAKE_RUNTIME_OUTPUT_DIRECTORY}")
+        # The crates link the shared C++ libraries of the build by link attribute, so the linker must search the
+        # directory that holds their import libraries.
+        list(TRANSFORM cargo_env APPEND " -Lnative=${CMAKE_LIBRARY_OUTPUT_DIRECTORY}" REGEX "^CARGO_TARGET_.*_RUSTFLAGS=")
+        # Crates that call OpenSSL find its symbols in no C++ library of the build.
+        if (OPENSSL_CRYPTO_LIBRARY)
+            list(TRANSFORM cargo_env APPEND " -Clink-arg=${OPENSSL_CRYPTO_LIBRARY}" REGEX "^CARGO_TARGET_.*_RUSTFLAGS=")
+        endif()
     endif()
     add_custom_target(${ARG_CRATE_NAME}-test
         COMMAND ${CMAKE_COMMAND} -E env ${path_modification} ${cargo_env}

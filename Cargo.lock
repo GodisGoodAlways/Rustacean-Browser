@@ -1949,8 +1949,8 @@ dependencies = [
  "bytes",
  "cpal",
  "env_logger",
- "ladybird_build_support",
  "libipc_rust",
+ "libwebrtcclient_rust",
  "log",
  "serde",
  "serde_json",
@@ -2130,9 +2130,12 @@ dependencies = [
  "ladybird_build_support",
  "liballocator",
  "libcompress_rust",
+ "libcore_rust",
  "libipc_rust",
  "png",
  "rustc-demangle",
+ "windows 0.62.2",
+ "windows-core 0.62.2",
  "yuv",
 ]
 
@@ -2485,8 +2488,36 @@ dependencies = [
  "libweb_html_tokenizer",
  "libweb_rust",
  "libwebcommon_rust",
+ "libwebrtcclient_rust",
  "rustc-demangle",
  "serde_json",
+ "smallvec",
+]
+
+[[package]]
+name = "libweb_css_parser"
+version = "0.1.0"
+dependencies = [
+ "ak",
+ "foldhash 0.2.0",
+ "hashbrown 0.17.1",
+ "indexmap",
+ "libcompositing_rust",
+ "libcompress_rust",
+ "libgfx_rust",
+ "liburl_rust",
+ "libweb_css_syntax",
+ "libwebcommon_rust",
+ "serde_json",
+ "smallvec",
+]
+
+[[package]]
+name = "libweb_css_syntax"
+version = "0.1.0"
+dependencies = [
+ "ak",
+ "libwebcommon_rust",
  "smallvec",
 ]
 
@@ -2526,6 +2557,8 @@ dependencies = [
  "libregex_rust",
  "libtextcodec_rust",
  "liburl_rust",
+ "libweb_css_parser",
+ "libweb_css_syntax",
  "libweb_html_tokenizer",
  "libwebcommon_rust",
  "libxml_rust",
@@ -2557,6 +2590,14 @@ dependencies = [
  "liburl_rust",
  "rustc-demangle",
  "serde_json",
+]
+
+[[package]]
+name = "libwebrtcclient_rust"
+version = "0.1.0"
+dependencies = [
+ "ladybird_build_support",
+ "libipc_rust",
 ]
 
 [[package]]
@@ -4185,8 +4226,8 @@ checksum = "b6f5e870be6c3b371b77fe0ee0bafb859fa4964b4404c27de1d380043c4dda20"
 name = "ua_stylesheet_compiler"
 version = "0.1.0"
 dependencies = [
- "ak",
- "libweb_rust",
+ "libweb_css_parser",
+ "libweb_css_syntax",
 ]
 
 [[package]]

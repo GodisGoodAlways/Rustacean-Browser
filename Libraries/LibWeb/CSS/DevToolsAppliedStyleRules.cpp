@@ -22,7 +22,6 @@
 #include <AK/ScopeGuard.h>
 #include <AK/Utf8View.h>
 #include <LibGC/Heap.h>
-#include <LibGfx/Font/FontDatabase.h>
 #include <LibWeb/Animations/AnimationEffect.h>
 #include <LibWeb/Bindings/PrincipalHostDefined.h>
 #include <LibWeb/CSS/CSSImportRule.h>
@@ -32,13 +31,9 @@
 #include <LibWeb/CSS/ComputedStyleWorkingSet.h>
 #include <LibWeb/CSS/CustomPropertyData.h>
 #include <LibWeb/CSS/CustomPropertyRegistration.h>
-#include <LibWeb/CSS/FontComputer.h>
-#include <LibWeb/CSS/FontFace.h>
-#include <LibWeb/CSS/FontFaceState.h>
 #include <LibWeb/CSS/Parser/Parser.h>
 #include <LibWeb/CSS/Parser/SyntaxParsing.h>
 #include <LibWeb/CSS/PropertyNameAndID.h>
-#include <LibWeb/CSS/StyleComputeFFI.h>
 #include <LibWeb/CSS/StyleComputer.h>
 #include <LibWeb/CSS/StyleEngineInput.h>
 #include <LibWeb/CSS/StyleProperty.h>
@@ -51,6 +46,7 @@
 #include <LibWeb/CSS/StyleValues/NumberStyleValue.h>
 #include <LibWeb/CSS/StyleValues/PercentageStyleValue.h>
 #include <LibWeb/CSS/StyleValues/StyleValueList.h>
+#include <LibWeb/ComputedValuesRustFFI.h>
 #include <LibWeb/DOM/Attr.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Element.h>
@@ -71,7 +67,6 @@
 #include <LibWeb/Namespace.h>
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/Page/RenderingStats.h>
-#include <LibWeb/Platform/FontPlugin.h>
 #include <LibWeb/SVG/SVGElement.h>
 #include <LibWeb/StyleValueRustFFI.h>
 #include <LibWeb/ValueParserRustFFI.h>
@@ -383,10 +378,7 @@ static JsonObject serialize_devtools_applied_rule(DOM::Document& document, CSSRu
         serialized_rule.set("authoredText"sv, *authored_text);
         serialized_rule.set("declarations"sv, serialize_devtools_style_declarations(document, parse_devtools_style_declarations(document, authored_text->bytes_as_string_view())));
     } else {
-        auto style = rule.type() == CSSRule::Type::Style
-            ? static_cast<CSSStyleRule const&>(rule).style()
-            : static_cast<CSSNestedDeclarations const&>(rule).style();
-        serialized_rule.set("authoredText"sv, style->serialized().to_utf8());
+        serialized_rule.set("authoredText"sv, declaration.serialized().to_utf8());
         serialized_rule.set("declarations"sv, serialize_devtools_style_declarations(document, declaration));
     }
     if (auto* sheet = rule.parent_style_sheet()) {
@@ -396,7 +388,7 @@ static JsonObject serialize_devtools_applied_rule(DOM::Document& document, CSSRu
     return serialized_rule;
 }
 
-static JsonObject serialize_devtools_inline_style(DOM::Document const& document, DOM::AbstractElement abstract_element, CSSStyleProperties const& declaration)
+static JsonObject serialize_devtools_inline_style(DOM::Document const& document, DOM::AbstractElement abstract_element, RustDeclarationBlock const& declaration)
 {
     auto authored_text = abstract_element.element().get_attribute(HTML::AttributeNames::style);
 
@@ -410,7 +402,7 @@ static JsonObject serialize_devtools_inline_style(DOM::Document const& document,
         serialized_rule.set("declarations"sv, serialize_devtools_style_declarations(document, parse_devtools_style_declarations(document, authored_text->utf16_view())));
     } else {
         serialized_rule.set("authoredText"sv, declaration.serialized().to_utf8());
-        serialized_rule.set("declarations"sv, serialize_devtools_style_declarations(document, declaration.declaration_block()));
+        serialized_rule.set("declarations"sv, serialize_devtools_style_declarations(document, declaration));
     }
     serialized_rule.set("isSystem"sv, false);
     serialized_rule.set("nodeId"sv, abstract_element.element().unique_id().value());
@@ -443,9 +435,10 @@ JsonArray StyleComputer::collect_devtools_applied_style_rules(Layout::BegunRead 
     JsonArray entries;
 
     auto append_rules_for_abstract_element = [&](DOM::AbstractElement current_element, Optional<UniqueNodeID> inherited_node_id) {
-        if (auto inline_style = current_element.inline_style()) {
-            if (!inherited_node_id.has_value() || has_inherited_declaration(m_document, inline_style->properties(), inline_style->custom_properties()))
-                append_devtools_applied_style_entry(entries, serialize_devtools_inline_style(m_document, current_element, *inline_style), inherited_node_id);
+        if (auto const* inline_declarations = current_element.inline_style_declarations()) {
+            RustDeclarationBlock const inline_style { Parser::ValueParserFFI::rust_declaration_block_retain(inline_declarations) };
+            if (!inherited_node_id.has_value() || has_inherited_declaration(m_document, inline_style.properties(), inline_style.custom_properties()))
+                append_devtools_applied_style_entry(entries, serialize_devtools_inline_style(m_document, current_element, inline_style), inherited_node_id);
         }
 
         auto node = current_element.element().style_node_id();

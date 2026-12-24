@@ -49,7 +49,6 @@
 #include <LibWeb/CSS/ComputedValues.h>
 #include <LibWeb/CSS/CustomPropertyRegistration.h>
 #include <LibWeb/CSS/FontComputer.h>
-#include <LibWeb/CSS/FontFaceSet.h>
 #include <LibWeb/CSS/HighlightRegistry.h>
 #include <LibWeb/CSS/Invalidation/ElementStateInvalidator.h>
 #include <LibWeb/CSS/Invalidation/LinkInvalidator.h>
@@ -66,7 +65,6 @@
 #include <LibWeb/CSS/StyleSheetImport.h>
 #include <LibWeb/CSS/StyleSheetState.h>
 #include <LibWeb/CSS/StyleValues/ColorStyleValue.h>
-#include <LibWeb/CSS/StyleValues/ComputationContext.h>
 #include <LibWeb/CSS/StyleValues/StyleValue.h>
 #include <LibWeb/CSS/StyleValues/StyleValueList.h>
 #include <LibWeb/CSS/VisualViewport.h>
@@ -219,7 +217,6 @@
 #include <LibWeb/WebIDL/ExceptionOr.h>
 #include <LibWeb/WebIDL/Promise.h>
 #include <LibWeb/WebLocks/AbstractOperations.h>
-#include <LibWeb/WebRTC/WebRTCAgent.h>
 #include <LibWebCommon/CSS/SystemColor.h>
 #include <LibWebCommon/ContentSecurityPolicy/Policy.h>
 #include <LibWebCommon/ContentSecurityPolicy/PolicyList.h>
@@ -244,6 +241,9 @@ extern "C" {
 
 void rust_html_stop_loading_after_parsing(Document&);
 void rust_xml_abort_parser(Document&);
+
+// Defined in Bindings/Rust/src/web_rtc/agent.rs.
+void web_rust_rtc_close_peer_connections(HTML::EnvironmentSettingsObject&);
 
 // Defined in Bindings/Rust/src/animations/animation.rs.
 void web_animation_dispatch_pending_animation_events(Document*, Animations::RustFFI::DocumentAnimations*, PendingAnimationEventHost const*);
@@ -834,11 +834,10 @@ GC::Ref<Document> Document::create_for_fragment_parsing(Page& page, GC::Ref<Even
 Document::Document(RustMadePrefix prefix, Page& page, GC::Ref<EventTarget> relevant_global_event_target, URL::URL const& url, TemporaryDocumentForFragmentParsing temporary_document_for_fragment_parsing)
     : ParentNode(prefix)
     , m_page(page)
-    , m_font_computer(GC::Heap::the().allocate<CSS::FontComputer>(*this))
     , m_url(url)
     , m_relevant_global_event_target(relevant_global_event_target)
     , m_commit_messages(make<CommitMessages>(*this))
-    , m_fonts(CSS::FontFaceSet::create(relevant_settings_object()))
+    , m_font_computer(*CSS::web_css_font_computer_create(*this, relevant_settings_object()))
     , m_temporary_document_for_fragment_parsing(temporary_document_for_fragment_parsing == TemporaryDocumentForFragmentParsing::Yes)
 {
     m_rust_custom_property_registry = CSS::ComputedValuesFFI::rust_custom_property_registry_create();
@@ -1095,10 +1094,9 @@ void Document::visit_edges(Cell::Visitor& visitor)
     visitor.visit(m_history);
     visitor.visit(m_navigation_timing_entry);
     visitor.visit(m_style_computer);
-    visitor.visit(m_font_computer);
     visitor.visit(m_browsing_context);
 
-    visitor.visit(m_fonts);
+    visitor.visit(m_font_computer);
     visitor.visit(m_highlight_registry);
     visitor.visit(m_find_in_page_active_match);
     visitor.visit(m_find_in_page_highlighted_matches);
@@ -2870,6 +2868,8 @@ void Document::invalidate_style_for_viewport_change(CSSPixelSize previous_viewpo
         CSS::StyleEngineFFI::style_engine_record_custom_property_registration_change(style_engine.host());
     }
 
+    CSS::StyleEngineFFI::rust_invalidate_counter_styles_that_read_the_viewport(this);
+
     // The viewport is one of the document's published inputs, and the style engine drives a record
     // that read it again once it moves, so the readers are rows the engine settles. They are still
     // named here: what moved is in none of their winners.
@@ -3668,12 +3668,6 @@ void Document::dispatch_boundary_events(GC::Ptr<Node> old_hovered_node, GC::Ptr<
             }
         }
     }
-}
-
-// https://drafts.csswg.org/css-font-loading/#font-source
-GC::Ref<CSS::FontFaceSet> Document::fonts()
-{
-    return m_fonts;
 }
 
 GC::Ref<CSS::HighlightRegistry> Document::highlight_registry()
@@ -5628,7 +5622,7 @@ void Document::run_unloading_cleanup_steps()
     //         opt not to follow the spec exactly in regards to this, instead letting the connection stay open until
     //         GC collects it. However, we need to be proactive about this when navigating for the sake of test-web.
     window.close_all_idb_connections();
-    WebRTC::WebRTCAgent::the().close_connections_for_global(window.this_impl());
+    web_rust_rtc_close_peer_connections(HTML::relevant_settings_object(window));
 
     // AD-HOC: An unloaded document's objects have no activity left to finish, so the window stops keeping them alive.
     window.clear_objects_with_pending_activity();
@@ -7439,7 +7433,7 @@ struct CompositorAnimationUpdatePass {
     Layout::RustFFI::FfiViewportMapping viewport_mapping {};
     GC::RootVector<Animations::AnimationRef> animations;
     // The target the keyframes of the compositor animation being built resolve their values against.
-    Optional<AbstractElement> keyframe_target;
+    Optional<Animations::RustFFI::FfiCompositorTarget> keyframe_target;
 
     static CompositorAnimationUpdatePass& of(void* context) { return *static_cast<CompositorAnimationUpdatePass*>(context); }
 
@@ -7519,59 +7513,36 @@ struct CompositorAnimationUpdatePass {
     }
 };
 
-static RefPtr<CSS::StyleValue const> resolved_compositor_animation_style_value(Layout::BegunRead const& read, CSS::PropertyID property_id, CSS::StyleValueFFI::StyleValueData const* value, AbstractElement target)
-{
-    HTML::note_rendering_trace_event("compositor keyframe values resolved"sv);
-    auto style_value = CSS::StyleValue::adopt_rust_style_value_data(CSS::StyleValueFFI::rust_style_value_retain(value));
-    if (style_value->is_unresolved()) {
-        // The engine substitutes the value as a sample on the main thread would, against the custom properties the
-        // element holds and inherits.
-        auto custom_property_data = target.custom_property_data();
-        auto inheritance_parent = target.element_to_inherit_style_from();
-        auto inheritance_custom_property_data = inheritance_parent.has_value() ? inheritance_parent->custom_property_data() : nullptr;
-        auto const* substituted = CSS::StyleValueFFI::rust_substitute_compositor_keyframe_value(
-            target.document().style_computer().style_engine().host(),
-            &read, target.element().style_node_id().value(),
-            CSS::pseudo_element_to_ffi(target.pseudo_element()),
-            custom_property_data ? custom_property_data->rust_store() : nullptr,
-            inheritance_custom_property_data ? inheritance_custom_property_data->rust_store() : nullptr,
-            to_underlying(property_id),
-            value);
-        if (!substituted)
-            return nullptr;
-        style_value = CSS::StyleValue::adopt_rust_style_value_data(substituted);
-    }
-    if (style_value->is_guaranteed_invalid() || style_value->is_unresolved() || style_value->is_pending_substitution())
-        return nullptr;
-    // Absolutizing against the target's used color-scheme collapses light-dark() as computing the value would, so
-    // the color the builder resolves needs no length context.
-    auto const* inherited_ui_values = target.style_group<CSS::ComputedValues::InheritedUIValues>();
-    CSS::ComputationContext computation_context {
-        .length_resolution_context = CSS::Length::ResolutionContext::for_element(target),
-        .abstract_element = target,
-        .color_scheme = inherited_ui_values ? inherited_ui_values->color_scheme_value() : Optional<CSS::PreferredColorScheme> {},
-    };
-    return style_value->absolutized(computation_context);
-}
-
 void const* CompositorAnimationUpdatePass::resolved_keyframe_value(void* context, u16 property_id, void const* declared_value)
 {
     auto& pass = of(context);
-    auto target = *pass.keyframe_target;
-    auto property = static_cast<CSS::PropertyID>(property_id);
-    RefPtr<CSS::StyleValue const> style_value;
+    auto target = target_of(*pass.keyframe_target);
     if (!declared_value) {
         // NB: Synthesized endpoints use the underlying style, just as main-thread keyframe sampling does.
         auto computed_style = target.computed_style();
         if (!computed_style)
             return nullptr;
-        style_value = computed_style->computed_style_value(property, CSS::ComputedValues::WithAnimationsApplied::No);
-    } else {
-        style_value = resolved_compositor_animation_style_value(pass.read, property, static_cast<CSS::StyleValueFFI::StyleValueData const*>(declared_value), target);
+        auto style_value = computed_style->computed_style_value(static_cast<CSS::PropertyID>(property_id), CSS::ComputedValues::WithAnimationsApplied::No);
+        if (!style_value)
+            return nullptr;
+        return CSS::StyleValueFFI::rust_style_value_retain(style_value->rust_style_value_data());
     }
-    if (!style_value)
-        return nullptr;
-    return CSS::StyleValueFFI::rust_style_value_retain(style_value->rust_style_value_data());
+
+    HTML::note_rendering_trace_event("compositor keyframe values resolved"sv);
+    auto custom_property_data = target.custom_property_data();
+    auto inheritance_parent = target.element_to_inherit_style_from();
+    auto inheritance_custom_property_data = inheritance_parent.has_value() ? inheritance_parent->custom_property_data() : nullptr;
+    auto document_base_url = target.document().serialized_base_url().bytes();
+    return Animations::RustFFI::animations_resolve_compositor_keyframe_value(
+        target.document().style_computer().style_engine().host(),
+        &pass.read,
+        &*pass.keyframe_target,
+        custom_property_data ? custom_property_data->rust_store() : nullptr,
+        inheritance_custom_property_data ? inheritance_custom_property_data->rust_store() : nullptr,
+        document_base_url.data(),
+        document_base_url.size(),
+        property_id,
+        declared_value);
 }
 
 bool CompositorAnimationUpdatePass::prepare_compositor_animation(void* context, Animations::RustFFI::FfiCompositorAnimationPreparation const* preparation, void* request_pointer, void* keyframe_host)
@@ -7605,7 +7576,7 @@ bool CompositorAnimationUpdatePass::prepare_compositor_animation(void* context, 
         request.reference_box_height = reference_box_size.height().to_float();
     }
     request.device_pixels_per_css_pixel = static_cast<float>(target.document().page().client().device_pixels_per_css_pixel());
-    pass.keyframe_target = target;
+    pass.keyframe_target = preparation->target;
     *static_cast<Layout::RustFFI::FfiCompositorAnimationHost*>(keyframe_host) = {
         .context = &pass,
         .resolved_keyframe_value = resolved_keyframe_value,
@@ -9295,16 +9266,6 @@ Optional<CSS::CustomPropertyRegistration const&> Document::get_registered_custom
     return {};
 }
 
-void Document::for_each_registered_custom_property(Function<void(CSS::CustomPropertyRegistration const&)> const& callback) const
-{
-    for (auto const& [name, registration] : m_registered_property_set)
-        callback(registration);
-    for (auto const& [name, registration] : m_cached_registered_properties_from_css_property_rules) {
-        if (!m_registered_property_set.contains(name))
-            callback(registration);
-    }
-}
-
 void Document::did_change_custom_property_registrations()
 {
     ++m_custom_property_registration_generation;
@@ -9360,6 +9321,7 @@ void Document::sync_custom_property_registrations_to_rust()
             .has_initial_value = initial_value.has_value(),
             .initial_value = initial_value.has_value() ? ffi_utf16_view(*initial_value) : CSS::ComputedValuesFFI::FfiUtf16View {},
             .computed_initial_value = computed_initial_values.last()->rust_style_value_data(),
+            .specified_initial_value = registration->initial_value ? registration->initial_value->rust_style_value_data() : nullptr,
         });
     }
     auto const& document_url = serialized_url();

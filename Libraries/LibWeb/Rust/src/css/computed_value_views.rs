@@ -9,7 +9,6 @@
 //! resolves on demand from the stored computed representation, so readers
 //! need no intermediate decoded value.
 
-use crate::css::calc;
 use crate::css::computed_value_types::{
     AlignmentValues, AnchorValues, AnimationValues, BackgroundValues, BorderLayoutFacts, BorderValues, BoxValues,
     ComputedAspectRatio, ComputedGap, ComputedLengthPercentageOrAuto, ComputedSize, ComputedSizeKind,
@@ -25,16 +24,6 @@ use crate::css::style_value::StyleValueData;
 use crate::css::style_value::{CalculatedPayload, ContentPayload, CounterDefinitionsPayload};
 use crate::css::table_group_builder::group_index;
 use std::ffi::c_void;
-
-pub(crate) fn px_calc_resolution_context(percentage_basis: CssPixels) -> calc::FfiCalcResolutionContext {
-    calc::FfiCalcResolutionContext {
-        basis_kind: 3,
-        basis_value: percentage_basis.to_double(),
-        basis_unit: crate::css::style_compute::px_length_unit(),
-        length_resolution_context: std::ptr::null(),
-        element_facts: std::ptr::null(),
-    }
-}
 
 pub(crate) fn resolve_calc_to_px_without_rounding(calculated: *const c_void, percentage_basis: CssPixels) -> f64 {
     assert!(!calculated.is_null());
@@ -263,6 +252,49 @@ impl ComputedStyleValueHandle {
 }
 
 impl ComputedSize {
+    pub(crate) fn serialize(&self) -> String {
+        use crate::css::serialize::{SerializationMode, TextSink, serialize_style_value};
+
+        let mut sink = TextSink::new();
+        // NB: A calc-size() keeps its whole function, whatever keyword its basis is.
+        if let Some(calc_size) = self.calc_size() {
+            serialize_style_value(&mut sink, calc_size, SerializationMode::Normal);
+            return sink.into_string();
+        }
+        match self.kind {
+            ComputedSizeKind::Auto => sink.push_ascii("auto"),
+            ComputedSizeKind::Calculated | ComputedSizeKind::Length | ComputedSizeKind::Percentage => {
+                // SAFETY: These computed size kinds retain a live style value.
+                let value = unsafe { &*self.value.pointer.cast::<StyleValueData>() };
+                serialize_style_value(&mut sink, value, SerializationMode::Normal);
+            }
+            ComputedSizeKind::MinContent => sink.push_ascii("min-content"),
+            ComputedSizeKind::MaxContent => sink.push_ascii("max-content"),
+            ComputedSizeKind::Stretch => {
+                if self.value.pointer.is_null() {
+                    sink.push_ascii("stretch");
+                } else {
+                    // SAFETY: A stretch size that retains a value retains its live -webkit-fill-available keyword.
+                    let value = unsafe { &*self.value.pointer.cast::<StyleValueData>() };
+                    serialize_style_value(&mut sink, value, SerializationMode::Normal);
+                }
+            }
+            ComputedSizeKind::FitContent => {
+                if self.value.pointer.is_null() {
+                    sink.push_ascii("fit-content");
+                } else {
+                    sink.push_ascii("fit-content(");
+                    // SAFETY: A non-keyword fit-content size retains its live argument value.
+                    let value = unsafe { &*self.value.pointer.cast::<StyleValueData>() };
+                    serialize_style_value(&mut sink, value, SerializationMode::Normal);
+                    sink.push_ascii(")");
+                }
+            }
+            ComputedSizeKind::None => sink.push_ascii("none"),
+        }
+        sink.into_string()
+    }
+
     pub(crate) fn is_auto(&self) -> bool {
         self.kind == ComputedSizeKind::Auto
     }

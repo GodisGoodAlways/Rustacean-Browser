@@ -8,11 +8,7 @@
 
 #include <LibWeb/Bindings/Wrappable.h>
 #include <LibWeb/Bindings/WrapperWorld.h>
-#include <LibWeb/CSS/CSSFontFaceRule.h>
-#include <LibWeb/CSS/CSSFontFeatureValuesRule.h>
 #include <LibWeb/CSS/CSSRule.h>
-#include <LibWeb/CSS/CSSStyleProperties.h>
-#include <LibWeb/CSS/CSSStyleSheet.h>
 #include <LibWeb/CSS/Parser/Parser.h>
 #include <LibWeb/CSS/Selector.h>
 #include <LibWeb/CSS/Serialize.h>
@@ -31,43 +27,8 @@ using Parser::ValueParserFFI::NativeRuleList;
 extern "C" {
 NativeRule const* web_css_rule_native(void* rule);
 void* web_css_rule_parent_rule(void* rule);
-void* web_css_rule_parent_style_sheet(void* rule);
+void const* web_css_rule_parent_style_sheet(void* rule);
 FlatPtr web_css_rule_serialized(void* rule);
-void* web_css_rule_declarations(void* rule);
-}
-
-// NB: What the implementation of the rules in Rust asks of the C++ code of LibWeb.
-extern "C" {
-void* web_css_rule_create_declarations(void* rule);
-void web_css_rule_prepare_declarations_change(void* rule);
-void web_css_rule_descriptors_changed(void* rule, bool src_changed, bool affects_font_matching);
-void web_css_rule_prepare_declarations_change(void* rule)
-{
-    flush_deferred_style_change_events_for_rule(*static_cast<CSSRule*>(rule));
-}
-
-void web_css_rule_descriptors_changed(void* cell, bool src_changed, bool affects_font_matching)
-{
-    auto& rule = *static_cast<CSSRule*>(cell);
-    if (auto* font_face_rule = as_if<CSSFontFaceRule>(rule)) {
-        font_face_rule->handle_descriptor_change(src_changed, affects_font_matching);
-        return;
-    }
-    if (rule.type() != CSSRule::Type::FunctionDeclarations)
-        return;
-    if (auto* sheet = rule.parent_style_sheet())
-        StyleEngineFFI::rust_sheet_rule_declarations_changed(sheet->native_sheet().handle(), rule.native_rule().handle());
-}
-
-FlatPtr web_css_selector_list_text(void const* selectors, void* sheet);
-void* web_css_style_sheet_import_rule(void* sheet, u64 identity);
-void web_css_style_sheet_disconnect_font_faces(void* sheet, NativeRule const* rule);
-void web_css_font_feature_values_rule_clear_caches(void* rule);
-}
-
-static StyleSheetState& state_of_sheet(void* sheet)
-{
-    return static_cast<CSSStyleSheet*>(sheet)->state();
 }
 
 CSSRule::Type CSSRule::type() const
@@ -87,8 +48,7 @@ CSSRule* CSSRule::parent_rule() const
 
 StyleSheetState* CSSRule::parent_style_sheet() const
 {
-    auto* sheet = web_css_rule_parent_style_sheet(const_cast<CSSRule*>(this));
-    return sheet ? &state_of_sheet(sheet) : nullptr;
+    return static_cast<StyleSheetState*>(const_cast<void*>(web_css_rule_parent_style_sheet(const_cast<CSSRule*>(this))));
 }
 
 // NB: Read from the native rule when asked, as only DevTools asks.
@@ -105,42 +65,6 @@ Optional<SourcePosition> CSSRule::source_location() const
 Utf16String CSSRule::serialized() const
 {
     return Utf16String::adopt_raw(web_css_rule_serialized(const_cast<CSSRule*>(this)));
-}
-
-GC::Ref<CSSStyleDeclaration> CSSRule::declarations() const
-{
-    auto* declarations = web_css_rule_declarations(const_cast<CSSRule*>(this));
-    return *static_cast<CSSStyleDeclaration*>(static_cast<GC::Cell*>(declarations));
-}
-
-void* web_css_rule_create_declarations(void* cell)
-{
-    auto& rule = *static_cast<CSSRule*>(cell);
-    auto declarations = CSSStyleProperties::create(RustDeclarationBlock { Parser::ValueParserFFI::rust_rule_declarations(rule.native_rule().handle()) });
-    declarations->set_parent_rule(rule);
-    return static_cast<GC::Cell*>(declarations.ptr());
-}
-
-FlatPtr web_css_selector_list_text(void const* selectors, void* sheet)
-{
-    auto list = selector_list_from_rust(static_cast<SelectorFFI::RustParsedSelectorList const*>(selectors));
-    return serialize_a_group_of_selectors(list, sheet ? &state_of_sheet(sheet) : nullptr).into_raw();
-}
-
-void* web_css_style_sheet_import_rule(void* sheet, u64 identity)
-{
-    auto* import = state_of_sheet(sheet).import_for_rule(identity);
-    return import ? &import->cssom_rule() : nullptr;
-}
-
-void web_css_style_sheet_disconnect_font_faces(void* sheet, NativeRule const* rule)
-{
-    state_of_sheet(sheet).disconnect_font_faces_in_rule(RustRule { rule });
-}
-
-void web_css_font_feature_values_rule_clear_caches(void* rule)
-{
-    static_cast<CSSFontFeatureValuesRule*>(rule)->clear_caches();
 }
 
 }

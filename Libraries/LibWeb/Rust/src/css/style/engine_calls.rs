@@ -11,7 +11,7 @@
 //! change.
 
 use super::StyleEngine;
-use super::atoms::{AtomKey, AtomLease};
+use super::atoms::AtomLease;
 use super::bridge::{
     FfiDemandedPseudoElement, FfiElementDeclarationDelta, FfiLocalFeatureDelta, FfiPseudoElementRecordDemand,
     FfiRecordDemand, FfiRecordDemandAnswer, borrow,
@@ -20,12 +20,14 @@ use super::font_resolution::{FontResolverHost, PublishedFontFaces};
 use super::identities::MintedElements;
 use super::inputs::RetainedCustomPropertyData;
 use super::instrumentation::Counter;
+use super::pipeline::compute::DocumentFonts;
 use super::pipeline::projection::ProjectionPublication;
 use super::publication::RecordDemand;
 use super::random_bases::ParkedBaseValues;
 use super::tree::{StyleNodeID, TextArrival, TreeScopeID};
 use super::{HashMap, StyleAtomID};
 use crate::css::transition::{FfiTransitionAction, FfiTransitionInput, TransitionDecision};
+use crate::platform::font_plugin::FontPlugin;
 use crate::render_state::{ArenaChange, BegunRead, DocumentHost};
 use std::ffi::c_void;
 use std::sync::Arc;
@@ -206,7 +208,11 @@ impl EngineWrite {
             } => {
                 match &mut engine.host.font_resolver {
                     Some(resolver) => resolver.publish(font_faces),
-                    None => engine.host.font_resolver = Some(FontResolverHost::new(font_faces)),
+                    None => {
+                        engine.host.font_resolver = Some(FontResolverHost::new(font_faces));
+                        engine.retained.document_fonts =
+                            DocumentFonts::without_document_element(FontPlugin::the().initial_font_metrics());
+                    }
                 }
                 let font_resolution = engine.retained.font_resolution.get_or_insert_default();
                 font_resolution.forget_earlier_generations();
@@ -300,15 +306,7 @@ impl EngineWrite {
                         .map_or(Default::default(), |data| data.custom_properties()),
                 );
             }
-            Self::AdoptAtom(lease) => {
-                debug_assert!(lease.is_of(engine.retained.atoms.process_atoms()));
-                let atom = match lease.key() {
-                    AtomKey::Raw(raw) => engine.intern_atom(raw).0,
-                    AtomKey::Qualified(namespace, name) => engine.intern_qualified_atom(namespace, name).0,
-                };
-                // The engine took a reference of its own, so the global atom stays the one the lease held.
-                assert_eq!(atom, lease.atom().0, "a document adopts the atom its host interned");
-            }
+            Self::AdoptAtom(lease) => engine.atoms.adopt(lease),
             Self::ParkRandomBaseValues { node, slot } => {
                 *slot.lock().expect("a parked row is never poisoned") =
                     engine.random_base_values.take_element_values(node);
@@ -337,36 +335,6 @@ impl EngineWrite {
 
 /// Queues `write` for the render state of `host`'s document.
 pub(super) fn queue(host: &DocumentHost, write: EngineWrite) {
-    host.queue_change(ArenaChange::Engine(write));
-}
-
-/// Publishes the document's `@font-face` table and the memo of the cascades resolved from it, which every later font
-/// resolution of the engine reads. Takes one reference to each. The shadow tree scopes that declare
-/// `@font-feature-values` are the ones whose values the table carries beside the document's.
-///
-/// # Safety
-/// `host` must be a live document host, `snapshot` and `memo` a live `Web::CSS::FontFaceSnapshot` and
-/// `FontCascadeMemo`, and `feature_values_shadow_scopes` must point at `feature_values_shadow_scope_count` scopes.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn style_engine_publish_font_faces(
-    host: &DocumentHost,
-    snapshot: *const c_void,
-    memo: *const c_void,
-    feature_values_shadow_scopes: *const u32,
-    feature_values_shadow_scope_count: usize,
-) {
-    // SAFETY: Guaranteed by the caller.
-    let font_faces = unsafe { PublishedFontFaces::adopt(snapshot, memo) };
-    // SAFETY: Guaranteed by the caller.
-    let feature_values_shadow_scopes =
-        unsafe { borrow(feature_values_shadow_scopes, feature_values_shadow_scope_count) }
-            .iter()
-            .map(|&scope| TreeScopeID(scope))
-            .collect();
-    let write = EngineWrite::PublishFontFaces {
-        font_faces,
-        feature_values_shadow_scopes,
-    };
     host.queue_change(ArenaChange::Engine(write));
 }
 

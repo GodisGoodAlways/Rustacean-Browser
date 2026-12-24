@@ -833,8 +833,6 @@ def rust_members(interface: Interface) -> RustMembers:
                     overload.omitted_parameter_index = index
                     overload.implementation_parameters = long_parameters
             sets.append(RustOperationSet(name, overloads, is_static=static))
-        if static and any("FIXME" in operation.extended_attributes for operation in operations_of_interface):
-            fail("it has static operations marked [FIXME], which the Rust bindings do not record yet")
         if not static:
             for operation in operations_of_interface:
                 is_unimplemented = "FIXME" in operation.extended_attributes and operation.name not in overload_sets
