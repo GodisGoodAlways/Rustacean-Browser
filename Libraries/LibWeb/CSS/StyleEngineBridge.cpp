@@ -367,13 +367,6 @@ void StyleEngine::note_staged_first_input()
     request_frame_for_staged_first_input(*this, m_style_computer, true);
 }
 
-void StyleEngine::record_hover(Optional<StyleNodeID> target)
-{
-    if (!StyleEngineFFI::style_engine_request_hover(host(), target.value_or(StyleNodeID {}).value()))
-        return;
-    request_frame_for_first_recorded_input(*this, m_style_computer);
-}
-
 void StyleEngine::record_element_declaration_delta(StyleEngineFFI::FfiElementDeclarationDelta const& delta)
 {
     flush_deferred_geometry_transaction_before_non_replayable_input(*this, m_style_computer);
@@ -388,21 +381,6 @@ void StyleEngine::record_derived_element_style_input_change(StyleNodeID style_no
         request_frame_for_first_recorded_input(*this, m_style_computer);
         StyleEngineFFI::style_engine_record_derived_element_style_input(host(), style_node, reaction, inherited_style_groups);
     }
-}
-
-void StyleEngine::set_highlight_observing_elements(PseudoElement pseudo_element, ReadonlySpan<StyleNodeID> style_nodes)
-{
-    flush_deferred_geometry_transaction_before_non_replayable_input(*this, m_style_computer);
-    request_frame_for_first_recorded_input(*this, m_style_computer);
-    StyleEngineFFI::style_engine_set_highlight_observing_elements(host(), to_underlying(pseudo_element), style_nodes);
-}
-
-void StyleEngine::set_custom_highlight_observing_elements(ReadonlySpan<StyleNodeID> style_nodes, ReadonlySpan<StyleAtomID> names)
-{
-    VERIFY(style_nodes.size() == names.size());
-    flush_deferred_geometry_transaction_before_non_replayable_input(*this, m_style_computer);
-    request_frame_for_first_recorded_input(*this, m_style_computer);
-    StyleEngineFFI::style_engine_set_custom_highlight_observing_elements(host(), style_nodes, names);
 }
 
 void StyleEngine::set_view_transition_classes(StyleNodeID document_element, ReadonlySpan<StyleAtomID> names, ReadonlySpan<StyleAtomID> classes)
@@ -809,30 +787,6 @@ bool StyleEngine::begin_deferred_geometry_transaction_flush(Layout::BegunRead co
 {
     submit_recorded_input();
     return StyleEngineFFI::style_engine_begin_deferred_geometry_transaction_flush(m_render_document->host(), &read);
-}
-
-bool StyleEngine::matched_rules(Layout::BegunRead const& read, StyleNodeID node, Vector<MatchedRule>& matches)
-{
-    // A synchronous match is an observation boundary. Most matching follows a published style
-    // transaction, but detached-document style reads can arrive directly while mutation facts are
-    // still staged. Settle those facts before asking the committed arrangement.
-    if (has_pending_transaction(read))
-        flush();
-    auto raw_node = node.value();
-    matches.resize(64);
-    auto match = [&] {
-        return StyleEngineFFI::style_engine_matched_rules(host(), &read, { &raw_node, 1 }, matches.span(), true);
-    };
-    auto count = match();
-    if (count > matches.size()) {
-        // Nothing was written, so grow and ask again rather than reporting a truncated answer.
-        matches.resize(count);
-        count = match();
-        VERIFY(count <= matches.size());
-    }
-    matches.shrink(count);
-    // An element that could not be matched is reported with a rule of zero.
-    return !(count == 1 && matches[0].rule == 0);
 }
 
 bool StyleEngine::counter(Layout::BegunRead const& read, size_t index, StringView& out_name, u64& out_value) const

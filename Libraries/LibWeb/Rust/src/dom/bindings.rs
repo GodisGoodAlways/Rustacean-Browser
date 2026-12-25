@@ -57,6 +57,7 @@ pub use super::collection::CollectionScope;
 use super::collection::cached_collection;
 pub use super::collection::{ChildCollection, CollectionRecipe};
 pub use super::collection::{elements_by_name_recipe, elements_by_tag_name_ns_recipe};
+pub use super::dispatch::EVENT_INIT_BUBBLES;
 pub use super::dispatch::EVENT_TYPES_CONSIDERED_FOR_EVENT_TIMING;
 pub use super::dispatch::PlatformInputEvent;
 pub use super::dispatch::PlatformKeyboardEvent;
@@ -173,8 +174,11 @@ use super::remove::pre_remove as remove_pre_remove;
 use super::remove::remove;
 use super::replace::replace;
 use super::replace::replace_all_collecting;
+pub use super::rooted_nodes::RootedNodes;
 use super::rooted_nodes::with_rooted_node_list;
 use super::rooted_nodes::with_rooted_nodes;
+use super::selector_query;
+pub use super::selector_query::InvalidSelectors;
 use super::slots;
 use super::slots::SHADOW_ROOT_AVAILABLE_TO_ELEMENT_INTERNALS;
 use super::slots::SHADOW_ROOT_CLONABLE;
@@ -189,12 +193,15 @@ use super::tree::for_each_shadow_including_inclusive_descendant;
 use super::tree::shadow_including_inclusive_descendants;
 pub use super::xml_serialization::XmlSerializationException;
 use super::xml_serialization::serialize_to_string as xml_serialization_serialize_to_string;
+use crate::html::accessibility_testing;
+use crate::html::accessible_name::{self, ShouldComputeRole};
 use crate::html::all_collection;
+use crate::html::aria_attributes;
+use crate::html::aria_role;
 use crate::html::attr_associated;
-pub use crate::html::attr_associated::ReflectedElementAttribute;
+pub use crate::html::attr_associated::{ReflectedElementAttribute, ReflectedElementsAttribute, ReflectedTarget};
 use crate::html::autocomplete as html_autocomplete;
 use crate::html::button;
-pub use crate::html::canvas::CanvasContextMode;
 pub use crate::html::close_watcher::CloseWatcherException;
 pub use crate::html::close_watcher::CloseWatcherId;
 pub use crate::html::close_watcher::CloseWatcherScriptOps;
@@ -230,12 +237,16 @@ pub use crate::html::form_submission::FormDataError;
 pub use crate::html::form_submission::register_entry_list_ops;
 use crate::html::fragment_fast_path;
 use crate::html::gauges;
+pub use crate::html::html_canvas_element::{CanvasContextMode, CanvasPresentation};
 use crate::html::html_element;
 pub use crate::html::html_element::HTMLElementBooleanMember;
 pub use crate::html::html_element::HTMLElementStringMember;
 pub use crate::html::html_element::Hidden;
 pub use crate::html::html_element::HiddenValue;
 pub use crate::html::html_element::InvalidContentEditableValue;
+use crate::html::html_text_area_element;
+use crate::html::html_track_element;
+pub use crate::html::html_track_element::TrackElementAttribute;
 use crate::html::hyperlink;
 use crate::html::inner_text;
 pub use crate::html::inner_text::OuterTextException;
@@ -274,7 +285,6 @@ pub use crate::html::select_rendering::ShowPickerException;
 use crate::html::table;
 pub use crate::html::table::TableException;
 use crate::html::template;
-use crate::html::text_area;
 use crate::html::text_control;
 pub use crate::html::text_control::SelectionMode;
 use crate::html::the_end;
@@ -331,12 +341,40 @@ pub fn event_target_of_node(node: &NodeCell) -> &EventTargetCell {
     unsafe { &*core::ptr::from_ref(node).cast() }
 }
 
+/// Dispatches `event`, which triggers no activation, to `target`, and answers false if its canceled flag is set.
+/// https://dom.spec.whatwg.org/#concept-event-dispatch
+///
+/// Runs script.
+pub fn dispatch_event(cx: impl OnMainThread, event: &EventCell, target: &EventTargetCell) -> bool {
+    let mut main_thread = main_thread(cx);
+    // SAFETY: The reference to the cell is valid for the call, so the event is live.
+    let event = unsafe { EventRef::from_cell(event, &main_thread) };
+    super::dispatch::dispatch_event_at(&mut main_thread, event, event_target(cx, target)).not_canceled
+}
+
+/// Whether a target on the path `event`, which is not being dispatched, would take from the node `target` has a listener
+/// of its type that is not passive.
+pub fn event_path_has_non_passive_listener(cx: impl OnMainThread, event: &EventCell, target: &NodeCell) -> bool {
+    let (mut main_thread, target) = main_thread_and_node(cx, target);
+    // SAFETY: The reference to the cell is valid for the call, so the event is live.
+    let event = unsafe { EventRef::from_cell(event, &main_thread) };
+    super::dispatch::event_path_has_non_passive_listener(&mut main_thread, event, target.into())
+}
+
 /// https://dom.spec.whatwg.org/#concept-event-dispatch
 pub fn dispatch_untrusted_event(cx: impl OnMainThread, event: &EventCell, target: &EventTargetCell) -> bool {
     let mut main_thread = main_thread(cx);
     // SAFETY: The reference to the cell is valid for the call, so the event is live.
     let event = unsafe { EventRef::from_cell(event, &main_thread) };
     super::dispatch::dispatch_untrusted_event(&mut main_thread, event, event_target(cx, target))
+}
+
+/// Fires an event of the type `event_type` at the node `target`, using Event, with its bubbles, cancelable and composed
+/// attributes initialized as the EVENT_INIT_* bits `init` say, and answers false if its canceled flag is set.
+/// https://dom.spec.whatwg.org/#concept-event-fire
+pub fn fire_an_event(cx: impl OnMainThread, target: &NodeCell, event_type: &Utf16FlyString, init: u8) -> bool {
+    let (mut main_thread, target) = main_thread_and_node(cx, target);
+    super::dispatch::fire_an_event(&mut main_thread, target, event_type.raw_identity(), init)
 }
 
 /// https://dom.spec.whatwg.org/#event-target
@@ -708,6 +746,11 @@ pub unsafe fn node_document(cx: impl OnMainThread, this: &NodeCell) -> &NodeCell
     cell_of(this, node.document())
 }
 
+/// The parent of the node in the flat tree. https://drafts.csswg.org/css-shadow-1/#flat-tree
+pub fn flat_tree_parent(cx: impl OnMainThread, this: &NodeCell) -> Option<NonNull<NodeCell>> {
+    super::queries::flat_tree_parent(node(cx, this)).map(|parent| NonNull::from(parent.cell()))
+}
+
 /// Whether `this` is a shadow-including inclusive ancestor of `other`.
 /// https://dom.spec.whatwg.org/#concept-shadow-including-inclusive-ancestor
 #[inline(always)]
@@ -909,12 +952,28 @@ pub fn whole_text(cx: impl OnMainThread, this: &NodeCell) -> ak::Utf16String {
     text_whole_text(&main_thread, node)
 }
 
+pub fn encoding_parse_url(
+    cx: impl OnMainThread,
+    this: &NodeCell,
+    url: ak::Utf16StringUnits<'_>,
+) -> Option<liburl_rust::Url> {
+    node(cx, this).document_object().encoding_parse_url(url)
+}
+
+pub fn encoding_parse_and_serialize_url(
+    cx: impl OnMainThread,
+    this: &NodeCell,
+    url: ak::Utf16StringUnits<'_>,
+) -> Option<ak::Utf16String> {
+    node(cx, this).document_object().encoding_parse_and_serialize_url(url)
+}
+
 /// https://html.spec.whatwg.org/multipage/semantics.html#dom-base-href
 pub fn base_element_href(cx: impl OnMainThread, this: &NodeCell) -> ak::Utf16String {
     let (mut main_thread, element) = main_thread_and_node(cx, this);
 
     // 1. Let document be this's node document.
-    let document = element.document();
+    let document = element.document_object();
 
     // 2. Let url be the value of this's href content attribute, if present, or the empty string otherwise.
     const HREF: ReflectedAttribute = ReflectedAttribute::new("href");
@@ -923,9 +982,17 @@ pub fn base_element_href(cx: impl OnMainThread, this: &NodeCell) -> ak::Utf16Str
 
     // 3. Let urlRecord be the result of parsing url with document's fallback base URL, and document's character
     //    encoding. (Thus, the base element isn't affected by other base elements or itself.)
+    let base_url = document.fallback_base_url();
+    let encoding = document.encoding_or_default();
+    let url_record = crate::domurl::parse(url.as_units(), Some(base_url.as_url_ref()), Some(encoding));
+
     // 4. If urlRecord is failure, return url.
+    let Some(url_record) = url_record else {
+        return url;
+    };
+
     // 5. Return the serialization of urlRecord.
-    hooks::parse_and_serialize_url_with_fallback_base_url(&mut main_thread, document, &url).unwrap_or(url)
+    ak::Utf16String::from_ascii(url_record.serialize(liburl_rust::url::ExcludeFragment::No).as_bytes())
 }
 
 /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-legend-form
@@ -1263,19 +1330,19 @@ pub fn text_control_set_selection_range(
 /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-textarea-value
 pub fn text_area_value(cx: impl OnMainThread, this: &NodeCell) -> ak::Utf16String {
     let (_main_thread, text_area) = main_thread_and_node(cx, this);
-    text_area::api_value(text_area)
+    html_text_area_element::api_value(text_area)
 }
 
 /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-textarea-value
 pub fn text_area_set_value(cx: impl OnMainThread, this: &NodeCell, value: ak::Utf16String) {
     let (mut main_thread, text_area) = main_thread_and_node(cx, this);
-    text_area::set_value(&mut main_thread, text_area, value);
+    html_text_area_element::set_value(&mut main_thread, text_area, value);
 }
 
 /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-textarea-defaultvalue
 pub fn text_area_default_value(cx: impl OnMainThread, this: &NodeCell) -> ak::Utf16String {
     let (main_thread, text_area) = main_thread_and_node(cx, this);
-    text_area::default_value(&main_thread, text_area)
+    html_text_area_element::default_value(&main_thread, text_area)
 }
 
 /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-textarea-defaultvalue
@@ -1284,14 +1351,16 @@ pub fn text_area_set_default_value(cx: impl OnMainThread, this: &NodeCell, value
     let value = BorrowedString::of(value);
     // SAFETY: The list lives on the stack of rooted node lists for the call.
     unsafe {
-        with_rooted_node_list(|list| text_area::set_default_value(&mut main_thread, text_area, value, list));
+        with_rooted_node_list(|list| {
+            html_text_area_element::set_default_value(&mut main_thread, text_area, value, list);
+        });
     }
 }
 
 /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-textarea-textlength
 pub fn text_area_text_length(cx: impl OnMainThread, this: &NodeCell) -> u32 {
     let (_main_thread, text_area) = main_thread_and_node(cx, this);
-    text_area::text_length(text_area)
+    html_text_area_element::text_length(text_area)
 }
 
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-fae-form
@@ -1321,9 +1390,9 @@ pub fn set_form_associated_element_form_action(cx: impl OnMainThread, this: &Nod
     form::set_form_action(&mut main_thread, element, value);
 }
 
-/// The getter steps of the IDL attribute of type Element? of the element that reflects `attribute`, which return the
-/// result of running its get the attr-associated element.
-/// https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#reflecting-content-attributes-in-idl-attributes
+/// The result of running get the attr-associated element of the reflected target `target` of the element `this`, which
+/// an IDL attribute of type Element? that reflects `attribute` returns.
+/// https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#attr-associated-element
 ///
 /// # Safety
 ///
@@ -1333,46 +1402,155 @@ pub fn set_form_associated_element_form_action(cx: impl OnMainThread, this: &Nod
 pub unsafe fn attr_associated_element(
     cx: impl OnMainThread,
     this: &NodeCell,
+    target: ReflectedTarget,
     attribute: ReflectedElementAttribute,
 ) -> Option<&NodeCell> {
     let (main_thread, element) = main_thread_and_node(cx, this);
-    let associated = attr_associated::get_the_attr_associated_element(&main_thread, element, attribute)?;
+    let associated = attr_associated::get_the_attr_associated_element(&main_thread, element, target, attribute)?;
     Some(cell_of(this, associated))
 }
 
-pub fn is_descendant_of_any_shadow_including_ancestor(
+/// Hands `append` each of the attr-associated elements of the reflected target `target` of the element `this` for
+/// `attribute`, and returns whether they are not null.
+/// https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#attr-associated-elements
+pub fn attr_associated_elements(
     cx: impl OnMainThread,
-    attr_element: &NodeCell,
     this: &NodeCell,
+    target: ReflectedTarget,
+    attribute: ReflectedElementsAttribute,
+    mut append: impl FnMut(&NodeCell),
 ) -> bool {
-    attr_associated::is_descendant_of_any_shadow_including_ancestor(node(cx, attr_element), node(cx, this))
+    let (main_thread, element) = main_thread_and_node(cx, this);
+    attr_associated::get_the_attr_associated_elements(&main_thread, element, target, attribute, |attr_element| {
+        append(cell_of(this, attr_element));
+    })
 }
 
-/// # Safety
-///
-/// The returned node is only guaranteed to stay alive until the caller next calls into C++, which any entry point that
-/// takes a call context may do, so the caller must root it, as wrapping it does, before then.
-pub unsafe fn first_element_with_id_in_the_same_tree<'a>(
-    cx: impl OnMainThread,
-    this: &'a NodeCell,
-    id: ak::Utf16StringUnits<'_>,
-) -> Option<&'a NodeCell> {
-    let candidate = get_an_element_by_id(node(cx, this).root(), id)?;
-    Some(cell_of(this, candidate))
-}
-
-/// The setter steps of the IDL attribute of type Element? of the element that reflects `attribute`, given `value`.
+/// The setter steps of an IDL attribute of type Element? of the reflected target `target` of the element `this` that
+/// reflects `attribute`, given `value`.
 /// https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#reflecting-content-attributes-in-idl-attributes
 #[inline(always)]
 pub fn set_attr_associated_element(
     cx: impl OnMainThread,
     this: &NodeCell,
+    target: ReflectedTarget,
     attribute: ReflectedElementAttribute,
     value: Option<&NodeCell>,
 ) {
     let mut main_thread = main_thread(cx);
     let (element, value) = (node(cx, this), value.map(|value| node(cx, value)));
-    attr_associated::set_the_attr_associated_element(&mut main_thread, element, attribute, value);
+    attr_associated::set_the_attr_associated_element(&mut main_thread, element, target, attribute, value);
+}
+
+/// The setter steps of an IDL attribute of type FrozenArray<Element>? of the reflected target `target` of the element
+/// `this` that reflects `attribute`, given `value`.
+/// https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#reflecting-content-attributes-in-idl-attributes
+pub fn set_attr_associated_elements(
+    cx: impl OnMainThread,
+    this: &NodeCell,
+    target: ReflectedTarget,
+    attribute: ReflectedElementsAttribute,
+    value: Option<&mut dyn Iterator<Item = &NodeCell>>,
+) {
+    let mut main_thread = main_thread(cx);
+    let element = node(cx, this);
+    let mut value = value.map(|value| value.map(|value| node(cx, value)));
+    attr_associated::set_the_attr_associated_elements(
+        &mut main_thread,
+        element,
+        target,
+        attribute,
+        value.as_mut().map(|value| value as &mut dyn Iterator<Item = NodeRef>),
+    );
+}
+
+/// The entry of the internal content attribute map of the element `this` for `attribute`, if it exists.
+/// https://html.spec.whatwg.org/multipage/custom-elements.html#internal-content-attribute-map
+pub fn internal_content_attribute(
+    cx: impl OnMainThread,
+    this: &NodeCell,
+    attribute: ReflectedAttribute,
+) -> Option<ak::Utf16String> {
+    attr_associated::internal_content_attribute(node(cx, this), attribute.raw())
+}
+
+/// Sets the entry of the internal content attribute map of the element `this` for `attribute` to `value`, or removes it.
+/// https://html.spec.whatwg.org/multipage/custom-elements.html#internal-content-attribute-map
+pub fn set_internal_content_attribute(
+    cx: impl OnMainThread,
+    this: &NodeCell,
+    attribute: ReflectedAttribute,
+    value: Option<ak::Utf16String>,
+) {
+    let (mut main_thread, element) = main_thread_and_node(cx, this);
+    // SAFETY: A ReflectedAttribute is the raw word of an interned name.
+    let name = unsafe { ak::Utf16FlyString::from_raw_borrowed(attribute.raw()) };
+    attr_associated::set_internal_content_attribute(&mut main_thread, element, name, value);
+}
+
+/// What accessibility_report() reports.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AccessibilityReport {
+    /// The accessibility tree of a document, as JSON.
+    Tree,
+    /// The position where each character of a node starts.
+    CharacterOffsets,
+    /// The data that the platform accessibility bridges consume of a node and its subtree.
+    NodeData,
+    /// Where the names and descriptions that a document keeps differ from computing them again.
+    KeptTextMismatches,
+    /// Where the node data that a document keeps differs from computing it again.
+    KeptRecordMismatches,
+    /// Where the text geometry that a document keeps differs from computing it again.
+    KeptGeometryMismatches,
+    /// Where a tree that takes only the changes to that of a document differs from it.
+    ChangeTrackingMismatches,
+    /// The size of the change that the last report of ChangeTrackingMismatches applied.
+    LastChangeSize,
+}
+
+/// What a test asks of the accessibility tree of `this`, a document or a node of one.
+pub fn accessibility_report(cx: impl OnMainThread, this: &NodeCell, report: AccessibilityReport) -> ak::Utf16String {
+    let (mut main_thread, node) = main_thread_and_node(cx, this);
+    let main_thread = &mut main_thread;
+    let report = match report {
+        AccessibilityReport::Tree => return accessibility_testing::dump_tree(main_thread, node),
+        AccessibilityReport::CharacterOffsets => accessibility_testing::character_offsets(main_thread, node),
+        AccessibilityReport::NodeData => accessibility_testing::dump_node_data(main_thread, node),
+        AccessibilityReport::KeptTextMismatches => accessibility_testing::kept_text_mismatches(main_thread, node),
+        AccessibilityReport::KeptRecordMismatches => accessibility_testing::kept_record_mismatches(main_thread, node),
+        AccessibilityReport::KeptGeometryMismatches => {
+            accessibility_testing::kept_geometry_mismatches(main_thread, node)
+        }
+        AccessibilityReport::ChangeTrackingMismatches => {
+            accessibility_testing::change_tracking_mismatches(main_thread, node)
+        }
+        AccessibilityReport::LastChangeSize => accessibility_testing::last_change_size(node),
+    };
+    ak::Utf16String::from_utf8(&report)
+}
+
+/// The name of the role of the element `this`, if it has one.
+/// https://w3c.github.io/core-aam/#roleMappingComputedRole
+pub fn computed_role(cx: impl OnMainThread, this: &NodeCell) -> Option<&'static str> {
+    let (mut main_thread, element) = main_thread_and_node(cx, this);
+    aria_role::role_or_default(&mut main_thread, element).map(aria_role::role_name)
+}
+
+/// The accessible name of `this`.
+/// https://www.w3.org/TR/accname-1.2/#mapping_additional_nd_name
+pub fn accessible_name(cx: impl OnMainThread, this: &NodeCell) -> ak::Utf16String {
+    let (mut main_thread, node) = main_thread_and_node(cx, this);
+    accessible_name::accessible_name(&mut main_thread, node, ShouldComputeRole::Yes).0
+}
+
+/// The aria-level of the element `this` or its default semantics for it, as it serializes: its integer value, or the
+/// empty string when it has none.
+pub fn computed_aria_level(cx: impl OnMainThread, this: &NodeCell) -> ak::Utf16String {
+    let (main_thread, element) = main_thread_and_node(cx, this);
+    aria_attributes::aria_level(&main_thread, element).map_or_else(ak::Utf16String::default, |level| {
+        ak::Utf16String::from_ascii(level.to_string().as_bytes())
+    })
 }
 
 pub use crate::html::button::ButtonMember;
@@ -3641,18 +3819,24 @@ pub fn element_directionality_is_rtl(cx: impl OnMainThread, this: &NodeCell) -> 
 /// https://html.spec.whatwg.org/multipage/canvas.html#dom-canvas-width
 pub fn canvas_width(cx: impl OnMainThread, this: &NodeCell) -> u32 {
     let (main_thread, canvas) = main_thread_and_node(cx, this);
-    crate::html::canvas::width(&main_thread, canvas)
+    crate::html::html_canvas_element::width(&main_thread, canvas)
 }
 
 /// https://html.spec.whatwg.org/multipage/canvas.html#dom-canvas-height
 pub fn canvas_height(cx: impl OnMainThread, this: &NodeCell) -> u32 {
     let (main_thread, canvas) = main_thread_and_node(cx, this);
-    crate::html::canvas::height(&main_thread, canvas)
+    crate::html::html_canvas_element::height(&main_thread, canvas)
 }
 
 /// The canvas context mode of the canvas element, and the cell of its context, if it has one.
 pub fn canvas_context(cx: impl OnMainThread, this: &NodeCell) -> (CanvasContextMode, Option<NonNull<c_void>>) {
-    crate::html::canvas::context(node(cx, this))
+    crate::html::html_canvas_element::context(node(cx, this))
+}
+
+/// What the canvas element keeps about its canvas in the Compositor.
+pub fn canvas_presentation(cx: impl OnMainThread, this: &NodeCell) -> &CanvasPresentation {
+    let (mut main_thread, canvas) = main_thread_and_node(cx, this);
+    crate::html::html_canvas_element::presentation(&mut main_thread, canvas)
 }
 
 /// Sets the canvas context mode of the canvas element, whose mode is none, and binds the context of that mode to it.
@@ -3663,7 +3847,7 @@ pub fn set_canvas_context(
     context: Option<NonNull<c_void>>,
 ) {
     let (mut main_thread, canvas) = main_thread_and_node(cx, this);
-    crate::html::canvas::set_context(&mut main_thread, canvas, mode, context);
+    crate::html::html_canvas_element::set_context(&mut main_thread, canvas, mode, context);
 }
 
 /// https://html.spec.whatwg.org/multipage/embedded-content.html#dom-img-width
@@ -4338,6 +4522,59 @@ pub unsafe fn get_element_by_id<'a>(
     // The getElementById(elementId) method steps are to return the result of getting an element by ID given this and
     // elementId.
     get_an_element_by_id(node, element_id.as_units()).map(|element| cell_of(this, element))
+}
+
+/// https://dom.spec.whatwg.org/#dom-parentnode-queryselector
+///
+/// # Safety
+///
+/// The returned node is only guaranteed to stay alive until the caller next calls into C++, which any entry point that
+/// takes a call context may do, so the caller must root it, as wrapping it does, before then.
+pub unsafe fn query_selector<'a>(
+    cx: impl OnMainThread,
+    this: &'a NodeCell,
+    selectors: &ak::Utf16String,
+) -> Result<Option<&'a NodeCell>, InvalidSelectors> {
+    let (mut main_thread, node) = main_thread_and_node(cx, this);
+    // The querySelector(selectors) method steps are to return the first result of running scope-match a selectors
+    // string selectors against this, if the result is not an empty list; otherwise null.
+    let element = selector_query::query_selector(&mut main_thread, node, selectors)?;
+    Ok(element.map(|element| cell_of(this, element)))
+}
+
+/// Runs `steps` with the elements that querySelectorAll() returns the static result of, which stay alive for the call.
+/// https://dom.spec.whatwg.org/#dom-parentnode-queryselectorall
+pub fn with_query_selector_all<R>(
+    cx: impl OnMainThread,
+    this: &NodeCell,
+    selectors: &ak::Utf16String,
+    steps: impl FnOnce(&RootedNodes<'_>) -> R,
+) -> Result<R, InvalidSelectors> {
+    let (mut main_thread, node) = main_thread_and_node(cx, this);
+    // The querySelectorAll(selectors) method steps are to return the static result of running scope-match a selectors
+    // string selectors against this.
+    selector_query::with_query_selector_all(&mut main_thread, node, selectors, steps)
+}
+
+/// https://dom.spec.whatwg.org/#dom-element-matches
+pub fn matches(cx: impl OnMainThread, this: &NodeCell, selectors: &ak::Utf16String) -> Result<bool, InvalidSelectors> {
+    let (mut main_thread, element) = main_thread_and_node(cx, this);
+    selector_query::matches(&mut main_thread, element, selectors)
+}
+
+/// https://dom.spec.whatwg.org/#dom-element-closest
+///
+/// # Safety
+///
+/// As for [`query_selector`].
+pub unsafe fn closest<'a>(
+    cx: impl OnMainThread,
+    this: &'a NodeCell,
+    selectors: &ak::Utf16String,
+) -> Result<Option<&'a NodeCell>, InvalidSelectors> {
+    let (mut main_thread, element) = main_thread_and_node(cx, this);
+    let found = selector_query::closest(&mut main_thread, element, selectors)?;
+    Ok(found.map(|element| cell_of(this, element)))
 }
 
 /// https://dom.spec.whatwg.org/#dom-document-doctype
@@ -5327,6 +5564,20 @@ pub fn form_element_action(cx: impl OnMainThread, this: &NodeCell) -> ak::Utf16S
 pub fn set_form_element_action(cx: impl OnMainThread, this: &NodeCell, value: ak::Utf16String) {
     let (mut main_thread, form) = main_thread_and_node(cx, this);
     form::set_action(&mut main_thread, form, value);
+}
+
+/// https://html.spec.whatwg.org/multipage/media.html#dom-track-track
+pub fn track_element_text_track(cx: impl OnMainThread, this: &NodeCell) -> NonNull<c_void> {
+    html_track_element::text_track(node(cx, this))
+}
+
+pub fn track_element_parent_is_media_element(cx: impl OnMainThread, this: &NodeCell) -> bool {
+    html_track_element::parent_is_media_element(node(cx, this))
+}
+
+pub fn track_element_fire_load_or_error_event(cx: impl OnMainThread, this: &NodeCell, loaded: bool) {
+    let (mut main_thread, element) = main_thread_and_node(cx, this);
+    html_track_element::fire_load_or_error_event(&mut main_thread, element, loaded);
 }
 
 /// https://html.spec.whatwg.org/multipage/forms.html#dom-form-rellist

@@ -38,7 +38,6 @@
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
 #include <LibWeb/HTML/EventNames.h>
 #include <LibWeb/HTML/HTMLHtmlElement.h>
-#include <LibWeb/HTML/HTMLLinkElement.h>
 #include <LibWeb/HTML/HTMLMetaElement.h>
 #include <LibWeb/HTML/HTMLOptionElement.h>
 #include <LibWeb/HTML/HTMLTemplateElement.h>
@@ -456,20 +455,12 @@ void web_html_the_end_stop_timeout(Platform::Timer& timer)
     timer.stop();
 }
 
-void web_html_parser_did_create_element(DOM::Element& element, DOM::Document& document, bool parsing_fragment, bool has_disabled_attribute)
+void web_html_parser_did_create_media_element(HTMLMediaElement& element)
 {
-    // AD-HOC: Let <link> elements know which document they were originally parsed for.
-    //         This is used for the render-blocking logic.
-    if (auto* link_element = as_if<HTMLLinkElement>(element); link_element && !parsing_fragment) {
-        link_element->set_parser_document(HTMLParser::badge(), document);
-        link_element->set_was_enabled_when_created_by_parser(HTMLParser::badge(), !has_disabled_attribute);
-    }
-
     // https://html.spec.whatwg.org/multipage/media.html#blocked-on-parser
     // When a media element is created by an HTML parser or XML parser, the user agent must set the element's
     // blocked-on-parser flag to true.
-    if (auto* media_element = as_if<HTMLMediaElement>(element))
-        media_element->set_blocked_on_parser();
+    element.set_blocked_on_parser();
 }
 
 void web_html_parser_set_had_duplicate_attribute(DOM::Element& element)
@@ -578,7 +569,6 @@ Optional<Color> parse_legacy_color_value(Utf16View string)
 extern "C" {
 void web_html_parser_perform_a_microtask_checkpoint_if_the_javascript_execution_context_stack_is_empty();
 void web_html_parser_perform_pre_progress_microtask_checkpoint();
-void web_html_parser_document_encoding(DOM::Document&, ReadonlyBytes& out_encoding);
 void web_html_parser_set_document_encoding(DOM::Document&, ReadonlyBytes encoding_name);
 void web_html_parser_set_document_source(DOM::Document&, FlatPtr source);
 void web_html_parser_defer_resume_check(HTMLParser&);
@@ -618,11 +608,6 @@ extern "C" void web_html_parser_defer_resume_check(HTMLParser& parser)
     Platform::EventLoopPlugin::the().deferred_invoke(GC::create_function(GC::Heap::the(), GC::captures(parser), [](HTMLParser& self) {
         Parser::rust_html_parser_run_resume_check(&self);
     }));
-}
-
-extern "C" void web_html_parser_document_encoding(DOM::Document& document, ReadonlyBytes& out_encoding)
-{
-    out_encoding = document.has_encoding() ? TextCodec::get_standardized_encoding(document.encoding().value()).value().bytes() : ReadonlyBytes {};
 }
 
 extern "C" void web_html_parser_set_document_encoding(DOM::Document& document, ReadonlyBytes encoding_name)

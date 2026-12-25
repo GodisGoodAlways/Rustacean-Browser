@@ -24,11 +24,12 @@ use crate::dom::document::CppDocument;
 use crate::event_timing::event_timing::{WindowEventTimingState, WindowEventTimingStateRef};
 use crate::html::window_or_worker_global_scope::CppWindowOrWorkerGlobalScope;
 use crate::media_capture::media_devices::MediaDevices;
+use crate::page::page_client::CppPageClient;
 
 unsafe extern "C" {
     fn web_bindings_for_each_active_window(ctx: *mut c_void, on_window: unsafe extern "C" fn(*mut c_void, *mut c_void));
     pub(crate) fn web_bindings_window_associated_document(window: *mut c_void) -> *mut c_void;
-    fn web_bindings_window_page_id(window: *mut c_void) -> u64;
+    fn web_bindings_window_page_client(window: *mut c_void) -> *mut c_void;
     fn web_bindings_window_pdf_viewer_supported(window: *mut c_void) -> bool;
     fn web_bindings_window_is_webdriver_active(window: *mut c_void) -> bool;
     fn web_bindings_window_media_devices(window: *mut c_void) -> *mut c_void;
@@ -193,8 +194,12 @@ impl CppWindow {
 
     /// The id of the page whose traversable navigable the Window's navigable belongs to.
     pub(crate) fn page_id(&self) -> u64 {
-        // SAFETY: The Window is live.
-        unsafe { web_bindings_window_page_id(self.0.as_ptr()) }
+        self.page_client().id()
+    }
+
+    pub(crate) fn page_client(&self) -> CppPageClient {
+        // SAFETY: The Window is live, and LibWeb returns the live client of its page.
+        unsafe { CppPageClient::from_raw(web_bindings_window_page_client(self.0.as_ptr())) }
     }
 
     /// https://html.spec.whatwg.org/multipage/system-state.html#pdf-viewer-supported

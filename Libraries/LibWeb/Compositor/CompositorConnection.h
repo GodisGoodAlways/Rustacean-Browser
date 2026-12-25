@@ -88,7 +88,6 @@ public:
     Optional<Web::Compositor::PlaceholderCanvasLink> allocate_placeholder_canvas(Gfx::IntSize);
     void release_placeholder_canvas(Compositing::CanvasId);
     void commit_placeholder_canvas(Web::Compositor::PlaceholderCanvasLink, Optional<Compositing::CanvasId> source_canvas_id, Gfx::IntSize, bool origin_clean);
-    Web::Compositor::PlaceholderCanvasPixels get_placeholder_canvas_pixels(Compositing::CanvasId, Gfx::IntRect);
     // Has the compositor rasterize `image` into `target`, and waits for it to.
     bool rasterize_image(Layout::RustFFI::FfiImageRasterization const&, NonnullRefPtr<Gfx::Bitmap> target);
     // Has the compositor rasterize the recording the document of the host took in last into `target`, which holds the

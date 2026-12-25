@@ -626,7 +626,7 @@ void EventLoop::process_input_events() const
                 },
                 [&](Web::MouseEvent const& mouse_event) {
                     if (auto* pointer = mouse_event.pointer_data.ptr(); pointer && pointer->pointer_type != PointerType::Mouse)
-                        return root->event_handler().handle_pointer_event(mouse_event, page.device_to_css_point(mouse_event.position), page.device_to_css_point(mouse_event.screen_position), &remote_target);
+                        return root->event_handler().handle_pointer_event(mouse_event, page.device_to_css_point(mouse_event.position), page.device_to_css_point(mouse_event.screen_position), remote_target);
                     // NB: The event of a lock that ended before the UI heard of it is not where the pointer is. The
                     //     release of a button is the exception: the page would otherwise keep a press that never ends.
                     //     The UI sends it from where the pointer was locked, which is where the cursor shows again.
@@ -994,7 +994,7 @@ Vector<GC::Root<DOM::Document>> EventLoop::take_clock_lanes_and_input_events_in(
         if (owed.pointer.has_value())
             owed.navigable->event_handler().update_hover_at(owed.navigable->page().device_to_css_point(*owed.pointer), hover_target);
         else
-            owed.navigable->event_handler().handle_mouseleave();
+            owed.navigable->event_handler().handle_mouse_input({ .type = MouseInput::Type::Leave });
     }
     // AD-HOC: A hover left stale between the tasks, as the style or layout it reads was pending, follows now. The
     //         update brings the style and layout up to date next, so the hover may bring them up to date first.
@@ -1088,13 +1088,13 @@ void EventLoop::update_the_rendering()
             && !document->has_intersection_observers()
             && !document->has_resize_observers()
             && !document->needs_media_query_list_evaluation()
-            && !document->has_resize_steps_to_run();
+            && !DOM::RustFFI::rust_dom_has_resize_steps_to_run(document);
     });
 
     // FIXME: 5. Remove from docs all Document objects for which the user agent believes that it's preferable to skip updating the rendering for other reasons.
 
     // AD-HOC: A style sheet link only holds the first rendering of its document, see
-    //         HTMLLinkElement::stylesheet_linked_resource_fetch_setup_steps().
+    //         stylesheet_linked_resource_fetch_setup_steps() in Rust/src/html/link.rs.
     for (auto& document : docs)
         document->set_has_been_rendered();
 
@@ -1109,7 +1109,7 @@ void EventLoop::update_the_rendering()
 
     // 8. For each doc of docs, run the resize steps for doc. [CSSOMVIEW]
     for (auto& document : docs) {
-        document->run_the_resize_steps();
+        DOM::RustFFI::rust_dom_run_the_resize_steps(document);
     }
 
     // 9. For each doc of docs, run the scroll steps for doc. [CSSOMVIEW]

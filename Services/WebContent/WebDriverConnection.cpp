@@ -208,7 +208,7 @@ static bool fire_an_event(EventInterface interface, Utf16FlyString const& name, 
         return false;
 
     auto event = interface == EventInterface::MouseEvent
-        ? Web::UIEvents::create_mouse_event(name, {}, 0, 0, 0, 0, Web::HighResolutionTime::unsafe_shared_current_time())
+        ? Web::UIEvents::create_mouse_event(name, Web::HighResolutionTime::unsafe_shared_current_time())
         : Web::DOM::Event::create(Web::HTML::relevant_settings_object(*target), name);
     return target->dispatch_event(event);
 }
@@ -1496,11 +1496,11 @@ Web::WebDriver::Response WebDriverConnection::get_computed_role(String element_i
         auto element = WEBDRIVER_TRY(Web::WebDriver::get_known_element(connection->current_browsing_context(), element_id));
 
         // 4. Let role be the result of computing the WAI-ARIA role of element.
-        auto role = element->role_or_default();
+        auto role = element->computed_role();
 
         // 5. Return success with data role.
         if (role.has_value()) {
-            connection->driver_execution_complete({ Web::ARIA::role_name(*role).to_utf8() });
+            connection->driver_execution_complete({ *role });
             return;
         }
         connection->driver_execution_complete(JsonValue {});
@@ -1523,7 +1523,7 @@ Web::WebDriver::Response WebDriverConnection::get_computed_label(String element_
         auto element = WEBDRIVER_TRY(Web::WebDriver::get_known_element(connection->current_browsing_context(), element_id));
 
         // 4. Let label be the result of a Accessible Name and Description Computation for the Accessible Name of the element.
-        auto label = element->accessible_name(element->document()).release_value_but_fixme_should_propagate_errors();
+        auto label = element->accessible_name();
 
         // 5. Return success with data label.
         connection->driver_execution_complete({ label.to_utf8() });

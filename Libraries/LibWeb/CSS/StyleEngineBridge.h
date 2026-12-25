@@ -38,8 +38,6 @@ using Layout::RustFFI::DocumentHost;
 // The entries of the table in Rust/src/css/style/boundary.rs, which cbindgen cannot see: a macro expands to them. A
 // test there checks each declaration against its row. An AK Span crosses by value as the table's FfiSpan.
 extern "C" {
-void style_engine_set_highlight_observing_elements(DocumentHost const*, u8 kind, ReadonlySpan<StyleNodeID> nodes);
-void style_engine_set_custom_highlight_observing_elements(DocumentHost const*, ReadonlySpan<StyleNodeID> nodes, ReadonlySpan<StyleAtomID> names);
 void style_engine_set_view_transition_classes(DocumentHost const*, StyleNodeID document_element, ReadonlySpan<StyleAtomID> names, ReadonlySpan<StyleAtomID> classes);
 void style_engine_set_fold_id_and_class_name_case(DocumentHost const*, bool fold);
 void style_engine_mark_relation_only_style_node(DocumentHost const*, StyleNodeID node);
@@ -235,7 +233,6 @@ public:
     void note_staged_first_input();
     // The hover moves to `target`, or off the document for none, as the events of a mouse move hover it, once the rest
     // of the recorded input is in place.
-    void record_hover(Optional<StyleNodeID> target);
     void record_element_declaration_delta(StyleEngineFFI::FfiElementDeclarationDelta const&);
     enum StyleReaction : u8 {
         PublishedStyle = 1 << 0,
@@ -245,11 +242,6 @@ public:
     // A style reaction of one element, for the engine to settle where it can. It names what moved,
     // not who computes the element's style again.
     void record_derived_element_style_input_change(StyleNodeID style_node, u8 reaction, u8 inherited_style_groups = 0);
-    // The elements the host shows the highlight pseudo-element of the kind in, which style updates
-    // style that pseudo-element of. Those that start or stop showing it are restyled.
-    void set_highlight_observing_elements(PseudoElement, ReadonlySpan<StyleNodeID>);
-    // The elements the host shows custom highlights in, with the name of each at the same index in `names`.
-    void set_custom_highlight_observing_elements(ReadonlySpan<StyleNodeID> style_nodes, ReadonlySpan<StyleAtomID> names);
     // The classes of the elements a view transition captured, each with the view transition name of its element at the
     // same index in `names`. The named view transition pseudo-elements of the document element are restyled.
     void set_view_transition_classes(StyleNodeID document_element, ReadonlySpan<StyleAtomID> names, ReadonlySpan<StyleAtomID> classes);
@@ -318,12 +310,6 @@ public:
             m_parents_whose_children_changed_beside_flown_transaction.set(parent);
     }
     void discard_style_update_outputs();
-
-    using MatchedRule = StyleEngineFFI::FfiMatchedRule;
-
-    // Every rule that matches one element, user agent rules included, in the order the cascade
-    // applies them. Returns false when matching could not complete.
-    bool matched_rules(Layout::BegunRead const& read, StyleNodeID node, Vector<MatchedRule>&);
 
     // Give the engine the document's @font-face table and cascade memo, when they moved since it was last given them.
     void publish_font_faces(DOM::Document const&);

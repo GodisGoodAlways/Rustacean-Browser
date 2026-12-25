@@ -655,7 +655,7 @@ impl DocumentHost {
 
     /// The element the lanes' hover put the hover on at the pointer move with the input event id `input_event_id`, or
     /// nothing, where a tick of theirs took that move and hovered it, as the last rendering update took them in.
-    pub(super) fn lane_hover_target_for(&self, input_event_id: u64) -> Option<Option<StyleNodeID>> {
+    pub(crate) fn lane_hover_target_for(&self, input_event_id: u64) -> Option<Option<StyleNodeID>> {
         self.lane_move
             .get()
             .filter(|hover_move| input_event_id != 0 && hover_move.input_event_id == input_event_id)
@@ -1116,6 +1116,11 @@ impl DocumentHost {
         // NB: Lanes may tick beside a task that handles a press, and no tick hovers a move older than this event.
         self.ticks.note_input_handled(input_event_id);
         false
+    }
+
+    /// The last pointer input the host took in, excluding moves only the render clock has heard of.
+    pub(crate) fn last_handled_pointer_input_event(&self) -> u64 {
+        self.newest_pointer_input_event.get()
     }
 
     /// Takes the boundary events a hover a rendering update kept owes, where the host handled no mouse move since: where
@@ -1825,10 +1830,10 @@ pub extern "C" fn document_host_read_scope_view(host: &DocumentHost) -> FfiReadS
     }
 }
 
-/// The last pointer input the host took in, excluding moves only the render clock has heard of.
+/// See [`DocumentHost::last_handled_pointer_input_event`], for C++.
 #[unsafe(no_mangle)]
 pub extern "C" fn document_host_last_handled_pointer_input_event(host: &DocumentHost) -> u64 {
-    host.newest_pointer_input_event.get()
+    host.last_handled_pointer_input_event()
 }
 
 /// Whether the frame of `host`'s document flies, where the host has not taken it in yet, whether or not it landed.
@@ -2075,7 +2080,7 @@ mod tests {
     fn clearing_paint_facts_the_rows_never_held_queues_nothing() {
         let (host, viewport) = host_with_fresh_layout();
         crate::painting::paint_changes::set_layer_image_paint_facts(&host, viewport, Vec::new());
-        crate::painting::paint_changes::render_state_clear_search_text(&host);
+        crate::painting::paint_changes::clear_search_text(&host);
         assert!(host.changes.is_empty());
         assert_eq!(host.known_layout_up_to_date_unless_built(), Some(true));
     }

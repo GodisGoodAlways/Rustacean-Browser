@@ -15,7 +15,6 @@
 #include <LibGfx/Matrix4x4.h>
 #include <LibWeb/Animations/RecordHandles.h>
 #include <LibWeb/CSS/Enums.h>
-#include <LibWeb/CSS/VisualViewport.h>
 #include <LibWeb/Compositor/CompositorHost.h>
 #include <LibWeb/Compositor/NavigablePresenter.h>
 #include <LibWeb/DOM/Document.h>
@@ -164,11 +163,10 @@ Compositing::RustFFI::FfiVisualContextTreeInputs visual_context_tree_inputs(DOM:
 {
     Compositing::RustFFI::FfiVisualContextTreeInputs inputs {};
     inputs.device_pixels_per_css_pixel = document.page().client().device_pixels_per_css_pixel();
-    auto const& visual_viewport = *document.visual_viewport();
-    auto offset = visual_viewport.offset().to_type<double>();
+    auto offset = document.visual_viewport_offset().to_type<double>();
     inputs.visual_viewport_offset_x = offset.x();
     inputs.visual_viewport_offset_y = offset.y();
-    inputs.visual_viewport_scale = visual_viewport.scale();
+    inputs.visual_viewport_scale = document.visual_viewport_scale();
     return inputs;
 }
 
@@ -191,11 +189,6 @@ void register_geometry_host(Layout::NodeArena& arena)
             (void)set_scroll_offset(*layout_node, offset, CompositorScrollRequest::OffsetReport); },
     };
     Layout::RustFFI::document_host_set_geometry_host(arena.host(), callbacks);
-}
-
-void rust_update_visual_viewport_transform(Layout::BegunRead const& read, DOM::Document& document)
-{
-    Layout::RustFFI::render_state_update_visual_viewport_transform(document.layout_node_arena().host(), &read, visual_context_tree_inputs(document));
 }
 
 Utf16String serialize_painting_dump(Layout::BegunRead const& read, DOM::Document const& document, DisplayListDumpOptions const& options)
@@ -403,11 +396,12 @@ static void fill_recording_inputs(RecordingInputsStorage& storage, Layout::Begun
     auto device_viewport_rect = navigable_of_document ? navigable_of_document->present_viewport_rect() : Gfx::IntRect {};
     auto has_root_blocking_wheel_event_listener = Painting::has_root_blocking_wheel_event_listener(document);
     auto& inputs = storage.inputs;
-    inputs.find_in_page_dim_opacity = document.page().find_in_page_dim_opacity(document);
+    auto find_in_page_dim = document.page().find_in_page_dim(document);
+    inputs.find_in_page_dim_opacity = find_in_page_dim.opacity;
     // The page counts as dimmed until the fade timer has ended the fade, because that is when the matches of an ended
     // find are cleared. Before then they would be painted as ordinary highlights.
-    inputs.dims_page_for_find_in_page = document.page().is_dimmed_for_find_in_page(document) || document.page().is_fading_find_in_page_dim(document);
-    inputs.find_in_page_current_match_scale = document.page().find_in_page_current_match_scale(document);
+    inputs.dims_page_for_find_in_page = find_in_page_dim.is_dimmed || find_in_page_dim.is_fading;
+    inputs.find_in_page_current_match_scale = find_in_page_dim.current_match_scale;
     auto mark_color_scheme = document.page().preferred_color_scheme();
     inputs.mark_color = CSS::SystemColor::mark(mark_color_scheme);
     inputs.mark_text_color = CSS::SystemColor::mark_text(mark_color_scheme);

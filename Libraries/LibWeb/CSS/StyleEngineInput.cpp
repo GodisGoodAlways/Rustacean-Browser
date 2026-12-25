@@ -5,11 +5,9 @@
  */
 
 #include <LibWeb/Animations/AnimationEffect.h>
-#include <LibWeb/CSS/CSSStyleRule.h>
 #include <LibWeb/CSS/ElementBoxKind.h>
 #include <LibWeb/CSS/Invalidation/FormControlInvalidator.h>
 #include <LibWeb/CSS/Invalidation/PseudoClassInvalidator.h>
-#include <LibWeb/CSS/Selector.h>
 #include <LibWeb/CSS/Sizing.h>
 #include <LibWeb/CSS/StyleComputer.h>
 #include <LibWeb/CSS/StyleEngineInput.h>
@@ -31,7 +29,6 @@
 #include <LibWeb/HTML/HTMLFormElement.h>
 #include <LibWeb/HTML/HTMLImageElement.h>
 #include <LibWeb/HTML/HTMLInputElement.h>
-#include <LibWeb/HTML/HTMLLinkElement.h>
 #include <LibWeb/HTML/HTMLMeterElement.h>
 #include <LibWeb/HTML/HTMLObjectElement.h>
 #include <LibWeb/HTML/HTMLProgressElement.h>
@@ -242,7 +239,7 @@ static void publish_element_replaced_content_input(DOM::Element& element, StyleE
     using Kind = StyleEngineFFI::FfiReplacedContentInputKind;
     auto node = element.style_node_id();
     if (auto const* text_area = as_if<HTML::HTMLTextAreaElement>(element)) {
-        set_replaced_content_input(style_engine, node, Kind::TextArea, 0, text_area->cols(), text_area->rows());
+        set_replaced_content_input(style_engine, node, Kind::TextArea, 0, DOM::RustFFI::rust_html_text_area_cols(text_area), DOM::RustFFI::rust_html_text_area_rows(text_area));
         return;
     }
     if (auto const* image = as_if<HTML::HTMLImageElement>(element)) {
@@ -304,7 +301,7 @@ static void publish_element_replaced_content_input(DOM::Element& element, StyleE
         return;
     }
     if (auto const* canvas = as_if<HTML::HTMLCanvasElement>(element))
-        set_replaced_content_input(style_engine, node, Kind::Canvas, 0, canvas->width(), canvas->height());
+        set_replaced_content_input(style_engine, node, Kind::Canvas, 0, DOM::RustFFI::rust_html_canvas_width(canvas), DOM::RustFFI::rust_html_canvas_height(canvas));
 }
 
 void publish_withheld_element_features(StyleEngine& style_engine, StyleComputer& style_computer, Layout::BegunRead const& read)
@@ -465,9 +462,8 @@ void StyleEngineFFI::web_css_publish_dom_paint_facts_of_arrivals(DOM::Node const
     }
 }
 
-void StyleEngineFFI::web_css_finish_subtree_arrivals(DOM::Node const* document_node, GC::Ref<DOM::Node> const* roots, size_t root_count, bool took_in)
+void StyleEngineFFI::web_css_finish_subtree_arrivals(GC::Ref<DOM::Node> const* roots, size_t root_count)
 {
-    auto& document = const_cast<DOM::Document&>(as<DOM::Document>(*document_node));
     // The insertion that connected a subtree marked it for the layout tree build under the identity it did not have
     // yet, so the mark is made here, as the insertion would have made it.
     for (size_t i = 0; i < root_count; ++i) {
@@ -476,13 +472,6 @@ void StyleEngineFFI::web_css_finish_subtree_arrivals(DOM::Node const* document_n
             continue;
         roots[i]->set_needs_layout_tree_update(true, DOM::SetNeedsLayoutTreeUpdateReason::NodeInsertBefore);
     }
-    if (!took_in)
-        return;
-    // NB: An element shows a highlight only once it has an identity to be named by, which a hidden child can take
-    //     without the tree changing.
-    document.set_needs_highlight_style_update(PseudoElement::Selection);
-    document.set_needs_highlight_style_update(PseudoElement::SearchText);
-    document.set_needs_highlight_style_update(PseudoElement::SpellingError);
 }
 
 void StyleEngineFFI::web_css_republish_context_of_moved_subtree(DOM::Node const* element_node)
@@ -627,10 +616,16 @@ void const* StyleEngineFFI::web_css_style_engine_host(DOM::Node const* document)
     return document_of(document).style_computer().style_engine().host();
 }
 
-void StyleEngineFFI::web_css_lend_media_environment(DOM::Node const* document, void* context, void (*call)(void*, Parser::ValueParserFFI::FfiMediaEnvironment))
+void StyleEngineFFI::web_css_lend_media_environment(DOM::Node const* document_node, MediaEnvironmentReaders readers, void* context, void (*call)(void*, Parser::ValueParserFFI::FfiMediaEnvironment))
 {
-    MediaEnvironmentSnapshot environment { document_of(document) };
-    call(context, environment.ffi_environment(&document_of(document).steady_viewport_for_media_rules()));
+    auto& document = document_of(document_node);
+    MediaEnvironmentSnapshot environment { document };
+    call(context, environment.ffi_environment(readers == MediaEnvironmentReaders::MediaRules ? &document.steady_viewport_for_media_rules() : &document.steady_viewport_for_media_query_lists()));
+}
+
+void StyleEngineFFI::web_css_note_matching_dark_color_scheme_query(DOM::Node const* document)
+{
+    document_of(document).note_matching_dark_color_scheme_query();
 }
 
 void StyleEngineFFI::web_css_take_in_pending_style_arrivals(DOM::Node const* document_node)
@@ -682,12 +677,6 @@ void StyleEngineFFI::web_css_sheet_state_visit_edges(void const* companion, void
 bool StyleEngineFFI::web_css_has_flown_style_update(DOM::Node const* document)
 {
     return document_of(document).has_flown_style_update();
-}
-
-void flush_deferred_style_change_events_for_rule(CSSRule& rule)
-{
-    if (auto* sheet = rule.parent_style_sheet())
-        StyleEngineFFI::rust_sheet_flush_deferred_style_change_events(native_of(sheet));
 }
 
 // The sheet is named rather than asked for, because removing a rule from its list detaches it: by
@@ -777,17 +766,6 @@ void defer_validity_states(DOM::Element& element)
     }
     if (!element_validity_is_withheld(element))
         style_engine->defer_element_validity_states(element);
-}
-
-void move_style_hover(DOM::Document& document, GC::Ptr<DOM::Node> node)
-{
-    if (!document.layout_node_arena_if_created())
-        return;
-    auto const* element = hovered_element_of(node.ptr());
-    Optional<StyleNodeID> target;
-    if (element && element->style_node_id() != no_style_node)
-        target = element->style_node_id();
-    document.style_computer().style_engine().record_hover(target);
 }
 
 void record_element_id_changed(DOM::Element& element, Optional<Utf16FlyString> const& new_value)

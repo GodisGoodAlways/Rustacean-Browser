@@ -42,9 +42,7 @@
 #include <LibWeb/CSS/RustInlineStyleBlocks.h>
 #include <LibWeb/CSS/StyleScope.h>
 #include <LibWeb/CSS/StyleUpdateInputs.h>
-#include <LibWeb/DOM/AccessibilityChangeTracker.h>
 #include <LibWeb/DOM/AnchorNameMap.h>
-#include <LibWeb/DOM/HoverEventData.h>
 #include <LibWeb/DOM/ParentNode.h>
 #include <LibWeb/DOM/Range.h>
 #include <LibWeb/DOM/ShadowRoot.h>
@@ -84,7 +82,6 @@
 
 namespace Web {
 
-class HoverLinkReporter;
 struct RenderingStats;
 
 }
@@ -244,7 +241,6 @@ enum class InvalidateLayoutTreeReason {
     X(HTMLInputElementWidth, true)                  \
     X(HTMLLabelElementActivationBehavior, false)    \
     X(HTMLTextAreaElementHardWrap, false)           \
-    X(HighlightRegistryHighlightsFromPoint, false)  \
     X(InspectAccessibilityTree, false)              \
     X(InspectDOMTree, false)                        \
     X(InspectDevToolsLayoutData, false)             \
@@ -384,26 +380,20 @@ public:
     GC::Ptr<Selection::Selection> get_selection() const;
     // NB: The selection associated with the document, whatever its browsing context.
     GC::Ptr<Selection::Selection> selection_object() const { return m_document_core.selection; }
-    void set_needs_highlight_style_update(CSS::PseudoElement);
-    [[nodiscard]] bool needs_highlight_style_update() const;
-    void update_highlight_style_observability();
+    void request_frame_for_pending_repaint();
 
-    GC::Ptr<Range> find_in_page_active_match() const { return m_find_in_page_active_match; }
-    void set_find_in_page_active_match(GC::Ptr<Range>);
-    void collapse_find_in_page_active_match_if_its_text_changed();
-    Vector<GC::Ref<Range>> const& find_in_page_highlighted_matches() const { return m_find_in_page_highlighted_matches; }
-    void set_find_in_page_highlighted_matches(GC::RootVector<GC::Ref<Range>>);
-    void remove_find_in_page_highlighted_matches_whose_text_changed();
-    void note_find_in_page_dim_changed();
+    // NB: libweb_rust finds what the highlights affect the style of, see Rust/src/dom/highlight_styles.rs.
+    void set_needs_highlight_style_update(u16 flag) { m_document_core.highlight_flags |= flag; }
+    [[nodiscard]] bool needs_highlight_style_update() const { return highlight_styles_may_need_update() && RustFFI::rust_dom_needs_highlight_style_update(this); }
+    void update_highlight_style_observability()
+    {
+        if (highlight_styles_may_need_update())
+            RustFFI::rust_dom_update_highlight_styles(this);
+    }
 
     bool has_spelling_markers() const { return m_document_core.style_flags & RustFFI::DOCUMENT_STYLE_HAS_SPELLING_MARKERS; }
     bool editing_follows_caret() const { return m_document_core.style_flags & RustFFI::DOCUMENT_STYLE_EDITING_FOLLOWS_CARET; }
-    void recompute_search_text_paint_states(Layout::BegunRead const&);
-    void note_spelling_markers_changed();
-    void recompute_spelling_error_paint_states(Layout::BegunRead const&);
-    void recompute_custom_highlight_paint_states(Layout::BegunRead const&);
-    void invalidate_custom_highlights();
-    bool has_custom_highlights() const;
+    bool has_custom_highlights() const { return m_document_core.highlight_flags & RustFFI::DOCUMENT_HIGHLIGHT_HAS_CUSTOM_HIGHLIGHTS; }
 
     WebIDL::ExceptionOr<Utf16String> cookie();
     WebIDL::ExceptionOr<void> set_cookie(Utf16View);
@@ -417,14 +407,12 @@ public:
 
     void set_url(URL::URL const& url);
     URL::URL const& url() const { return m_url; }
-    URL::URL fallback_base_url() const;
-    URL::URL base_url() const;
+    URL::URL const& fallback_base_url() const;
+    URL::URL const& base_url() const;
     Optional<URL::URL> get_the_base_url() const;
     String const& serialized_url() const;
     String const& serialized_base_url() const;
     // What a hover of the render clock tells the page the link it is over with.
-    HoverLinkReporter& hover_link_reporter();
-    void update_hover_link_base();
 
     // Takes in which of the document's base elements are the first with an href attribute and the first with a target
     // attribute, in tree order, which libweb_rust works out where either may have changed (see Rust/src/html/base.rs),
@@ -443,7 +431,6 @@ public:
     void set_opener_policy(HTML::OpenerPolicy policy) { m_opener_policy = move(policy); }
 
     Optional<URL::URL> encoding_parse_url(Utf16View) const;
-    Optional<Utf16String> encoding_parse_and_serialize_url(Utf16View) const;
 
     CSS::StyleComputer& style_computer()
     {
@@ -464,15 +451,8 @@ public:
 
     virtual Utf16FlyString node_name() const override { return "#document"_utf16_fly_string; }
 
-    enum class BoundaryEventTypes {
-        Pointer,
-        Mouse,
-        All,
-    };
-    void set_hovered_node(GC::Ptr<Node>, Optional<HoverEventData> = {});
-    // NB: A removed old target leaves its nearest connected ancestor, whose inclusive ancestors the pointer has not
-    //     left, as removed_old_target_ancestor.
-    void dispatch_boundary_events(GC::Ptr<Node> old_target, GC::Ptr<Node> target, Optional<HoverEventData>, BoundaryEventTypes, GC::Ptr<Node> removed_old_target_ancestor = {});
+    // NB: The Rust bindings move it, see Bindings/Rust/src/ui_events/boundary_events.rs.
+    void set_hovered_node(Node* node) { m_hovered_node = node; }
     Node* hovered_node() { return m_hovered_node.ptr(); }
     Node const* hovered_node() const { return m_hovered_node.ptr(); }
 
@@ -677,9 +657,6 @@ public:
     bool has_paint_state() const { return m_has_paint_state; }
     // Whether the last layout committed a box whose `content-visibility` is `auto`.
     bool has_boxes_with_auto_content_visibility() const;
-
-    GC::Ref<CSS::HighlightRegistry> highlight_registry();
-    CSS::HighlightRegistry* highlight_registry_if_exists() const { return m_highlight_registry.ptr(); }
 
     // NB: The script registry keeps the source as source code, which LibJS compresses while nothing reads it.
     Utf16String source() const { return m_script_registry.document_source(); }
@@ -923,8 +900,8 @@ public:
     void add_pending_css_import_rule(Badge<CSS::StyleSheetImport>, NonnullRefPtr<CSS::StyleSheetImport>);
     void remove_pending_css_import_rule(Badge<CSS::StyleSheetImport>, NonnullRefPtr<CSS::StyleSheetImport>);
     bool has_pending_style_sheet_requests() const { return m_number_of_pending_style_sheet_requests > 0 || !m_pending_css_import_rules.is_empty(); }
-    void increment_number_of_pending_style_sheet_requests(Badge<DocumentLoadEventDelayer>);
-    void decrement_number_of_pending_style_sheet_requests(Badge<DocumentLoadEventDelayer>);
+    void increment_number_of_pending_style_sheet_requests();
+    void decrement_number_of_pending_style_sheet_requests();
 
     bool page_showing() const { return has_loading_flag(RustFFI::DocumentLoadingFlag::PageShowing); }
     void set_page_showing(bool);
@@ -946,8 +923,6 @@ public:
     // https://html.spec.whatwg.org/multipage/interaction.html#update-the-visibility-state
     void update_the_visibility_state(HTML::VisibilityState);
 
-    void run_the_resize_steps();
-    bool has_resize_steps_to_run();
     void run_the_scroll_steps(double frame_timestamp);
 
     u32 increment_video_frame_request_callback_identifier() { return ++m_video_frame_request_callback_identifier; }
@@ -960,12 +935,12 @@ public:
     void release_video_frames_held_for_callbacks();
 
     void evaluate_media_queries_and_report_changes();
-    bool needs_media_query_list_evaluation() const { return m_needs_media_query_list_evaluation; }
+    bool needs_media_query_list_evaluation() const { return m_document_core.needs_media_query_list_evaluation; }
     bool needs_media_rule_evaluation() const { return m_needs_media_rule_evaluation; }
     void evaluate_media_rules_for_style_update() { evaluate_media_rules(); }
     void set_needs_media_query_evaluation()
     {
-        m_needs_media_query_list_evaluation = true;
+        m_document_core.needs_media_query_list_evaluation = true;
         m_needs_media_rule_evaluation = true;
     }
     void set_needs_media_query_evaluation_for_viewport_change();
@@ -974,9 +949,9 @@ public:
     bool has_matching_dark_color_scheme_query() const;
     void note_matching_dark_color_scheme_query();
     void invalidate_dark_color_scheme_query_cache();
-    void add_media_query_list(GC::Ref<CSS::MediaQueryList>);
 
-    GC::Ref<CSS::VisualViewport> visual_viewport();
+    double visual_viewport_scale() const { return m_document_core.visual_viewport.scale; }
+    CSSPixelPoint visual_viewport_offset() const { return m_document_core.visual_viewport.offset; }
     [[nodiscard]] CSSPixelRect viewport_rect() const;
 
     void register_viewport_client(ViewportClient&);
@@ -1069,8 +1044,7 @@ public:
     GC::Ptr<Node> active_favicon() const { return m_active_favicon; }
     bool has_active_favicon() const { return !!m_active_favicon; }
     void update_favicon(HTML::FaviconChangeCause);
-    void set_fallback_svg_favicon(HTML::DecodedImageData&, NonnullRefPtr<Gfx::Bitmap const>, URL::URL icon_url, CSS::PreferredColorScheme);
-    void clear_fallback_svg_favicon() { m_fallback_svg_favicon.clear(); }
+    void set_fallback_svg_favicon(GC::Ptr<HTML::Favicon>);
 
     // https://html.spec.whatwg.org/multipage/dom.html#is-initial-about:blank
     bool is_initial_about_blank() const { return has_loading_flag(RustFFI::DocumentLoadingFlag::IsInitialAboutBlank); }
@@ -1184,69 +1158,17 @@ public:
 
     Utf16String dump_accessibility_tree_as_json();
     Vector<WebView::AccessibilityNodeData> build_accessibility_node_data();
-    // Builds the tree and hands over what changed in it since the tracker's last build: every node whose data changed,
-    // and the IDs of the nodes that are gone. Hands over the whole tree when asked to, and for the tracker's first build
-    // of this document.
-    AccessibilityChangeTracker::Change build_accessibility_tree_change(AccessibilityChangeTracker&, bool whole_tree);
 
-    // The accessible name and description that the accessibility tree reports for an element, kept from one build of
-    // the tree to the next while an assistive technology consumes it, and dropped whenever a change could alter them.
-    struct CachedAccessibleText {
-        String name;
-        String description;
+    // A change to the accessibility tree of a document since it was last asked for one.
+    struct AccessibilityTreeChange {
+        bool is_whole_tree { false };
+        // In tree order.
+        Vector<WebView::AccessibilityNodeData> nodes;
+        Vector<i64> removed_ids;
     };
-    CachedAccessibleText const* cached_accessible_text(Element const&) const;
-    void cache_accessible_text(Element const&, CachedAccessibleText) const;
-    void invalidate_cached_accessibility_data(Node const&, Optional<Utf16FlyString> const& attribute_name = {}, ReadonlySpan<GC::Ref<Node>> added_nodes = {}, ReadonlySpan<GC::Ref<Node>> removed_nodes = {});
-
-    // Fills in the node's data from its kept record and returns the version the record got when it was kept, or returns
-    // 0 when there's none: Every record and geometry kept gets a new version, so the same version means the same data.
-    u64 restore_accessibility_record(Node const&, WebView::AccessibilityNodeData&) const;
-    // Returns the version the record gets, or 0 when it isn't kept.
-    u64 cache_accessibility_record(Node const&, WebView::AccessibilityNodeData const&) const;
-    // Makes a text leaf's style the one kept for every other text leaf with the same, while records are kept.
-    void intern_accessibility_text_style(WebView::AccessibilityShared<WebView::AccessibilityTextStyle>&) const;
-    void invalidate_cached_accessibility_records_after_style_change(Element const&);
-
-    // A text node's character geometry, kept with its record from one build to the next along with what layout
-    // computed it from: The same line content at the same positions gives the same geometry, so it's computed again
-    // only when one of them changes.
-    struct CachedTextGeometry {
-        AK_MAKE_NONCOPYABLE(CachedTextGeometry);
-
-    public:
-        AK_ALLOC_WITH_KMALLOC;
-
-        CachedTextGeometry() = default;
-        CachedTextGeometry(CachedTextGeometry&&) = default;
-        // Releases the references this held, before taking the other's.
-        CachedTextGeometry& operator=(CachedTextGeometry&&);
-        ~CachedTextGeometry();
-
-        // A containing block's line content, which each source holds a reference to, and that block's raw
-        // document-absolute position.
-        struct Source {
-            Layout::RustFFI::InlineContent const* line_content { nullptr };
-            i32 x { 0 };
-            i32 y { 0 };
-            bool operator==(Source const&) const = default;
-        };
-        Vector<Source> sources;
-        u64 version { 0 };
-        WebView::AccessibilityShared<WebView::AccessibilityTextGeometry> geometry;
-    };
-    CachedTextGeometry const* cached_text_geometry(Node const&) const;
-    // Returns the version the geometry gets, or 0 when it isn't kept.
-    u64 cache_text_geometry(Node const&, CachedTextGeometry) const;
-    // For tests: each text node whose kept geometry differs from what computing it again gives.
-    Vector<String> cached_text_geometry_mismatches();
-
-    // For tests: builds that compute every node's data again, without what earlier builds kept.
-    bool accessibility_caches_bypassed() const { return m_accessibility_caches_bypassed; }
-    // For tests: each node whose kept data differs from what computing it again gives.
-    Vector<String> cached_accessibility_record_mismatches();
-    // For tests: each cached name or description that differs from what computing it again gives.
-    Vector<String> cached_accessible_text_mismatches();
+    // Builds the tree and hands over what changed in it since the last call: every node whose data changed, and the IDs
+    // of the nodes that are gone. Hands over the whole tree when asked to, and for the first call.
+    AccessibilityTreeChange build_accessibility_tree_change(bool whole_tree);
 
     void make_active();
 
@@ -1397,7 +1319,6 @@ public:
     // Whether the DOM's SVG paint resources are as the frame being painted saw them: as they were when its layout flew,
     // for a frame that flew.
     bool svg_paint_resources_are_as_painted_frame_saw_them() const;
-    void register_css_box_svg_resource_referrer(Utf16FlyString const& id, Element&);
     void schedule_full_accumulated_visual_context_rebuild(Layout::RustFFI::VisualContextUpdateScope);
     void schedule_accumulated_visual_context_update(Layout::BegunRead const& read, Element&, AccumulatedVisualContextUpdateScope);
     void schedule_accumulated_visual_context_update(Layout::Node const&, AccumulatedVisualContextUpdateScope);
@@ -1471,7 +1392,6 @@ public:
 
     bool has_top_layer_elements() const { return m_document_core.style_flags & RustFFI::DOCUMENT_STYLE_HAS_TOP_LAYER_ELEMENTS; }
     // NB: The removal of a node of the document then tells its event handler, see EventHandler::did_remove_nodes_from().
-    void note_pointer_boundary_target() { m_document_core.style_flags |= RustFFI::DOCUMENT_STYLE_HAS_HAD_POINTER_BOUNDARY_TARGET; }
 
     // Notes that the element joined or left the top layer, for the layout tree update to plan its box again.
     void append_pending_top_layer_membership_change(Element& element) { m_elements_with_pending_top_layer_membership_change.append(element); }
@@ -1501,9 +1421,6 @@ public:
     [[nodiscard]] bool is_pdf_viewer() const { return m_is_pdf_viewer; }
     void set_is_pdf_viewer() { m_is_pdf_viewer = true; }
 
-    Vector<GC::Root<Range>> find_matching_text(Utf16View, CaseSensitivity);
-    GC::Ptr<Range> find_first_matching_text(Utf16View, CaseSensitivity, Optional<BoundaryPoint> const& search_start);
-
     void parse_html_from_a_string(Utf16View, void* configuration = nullptr);
 
     // The DevTools console of the document, a cell of the Rust bindings (see HTML/Scripting/DevToolsConsole.h), or
@@ -1527,7 +1444,7 @@ public:
     // The navigable whose active document this document, created for a navigation, is to become, until it does.
     GC::Ptr<HTML::LocalNavigable> navigable_awaiting_activation() const { return m_navigable_awaiting_activation.ptr(); }
 
-    void set_needs_repaint(Badge<Node, Painting::BoxViewRepaintAccess, HTML::LocalNavigable, CSS::VisualViewport, Web::EventHandler>, InvalidateDisplayList should_invalidate_display_list = InvalidateDisplayList::PaintCommandsAndHitTestList)
+    void set_needs_repaint(Badge<Node, Painting::BoxViewRepaintAccess, HTML::LocalNavigable, Web::EventHandler>, InvalidateDisplayList should_invalidate_display_list = InvalidateDisplayList::PaintCommandsAndHitTestList)
     {
         set_needs_repaint(should_invalidate_display_list);
     }
@@ -1554,7 +1471,6 @@ public:
     // frame of the compositor's shows them.
     Optional<Painting::HitTestQuery> prepare_hit_test_query(Layout::BegunRead const& read, Optional<i64> visual_animation_sample_time_nanoseconds = {});
     Optional<Painting::HitTestResult> hit_test(Layout::BegunRead const& read, CSSPixelPoint, Optional<i64> visual_animation_sample_time_nanoseconds = {});
-    TraversalDecision hit_test_all(Layout::BegunRead const& read, CSSPixelPoint, Function<TraversalDecision(Painting::HitTestResult)> const&);
 
     void set_caret_hit_test_debug_rect(Optional<CSSPixelRect>);
 
@@ -1597,7 +1513,6 @@ public:
     bool has_editing_history() const { return m_document_core.flags & RustFFI::DOCUMENT_HAS_EDITING_HISTORY; }
     // https://w3c.github.io/editing/docs/execCommand/#state-override
     bool has_command_overrides() const { return m_document_core.editing_flags & RustFFI::DOCUMENT_EDITING_HAS_COMMAND_OVERRIDES; }
-    bool is_running_editing_command_action() const { return m_document_core.editing_flags & RustFFI::DOCUMENT_EDITING_RUNNING_COMMAND_ACTION; }
 
     GC::Ptr<DOM::Document> container_document() const;
 
@@ -1664,12 +1579,6 @@ public:
     void invalidate_content_blocker_style_sheet();
     bool content_blocker_style_sheet_may_need_refresh_for_class_or_id(Utf16FlyString const* id, ReadonlySpan<Utf16FlyString> class_names);
 
-    RefPtr<SelectorQuery const> selector_query_for(Utf16String const&) const;
-    QuerySelectorResultCache& query_selector_result_cache();
-
-    // Whether the aria-labelledby or aria-describedby of an element in the tree of root references id.
-    bool tree_references_element_from_aria(Node const& root, Element const&) const;
-
     GC::Ptr<HTML::CustomElementRegistry> custom_element_registry() const;
     void set_custom_element_registry(GC::Ptr<HTML::CustomElementRegistry>);
     GC::Ptr<HTML::CustomElementRegistry> effective_global_custom_element_registry() const;
@@ -1725,8 +1634,6 @@ private:
 
     void cancel_active_refresh();
 
-    Vector<GC::Root<Range>> find_matching_text(Utf16View, CaseSensitivity, Optional<BoundaryPoint> const& search_start, bool first_match_only);
-
     bool update_is_fully_active() const;
     bool compute_is_fully_active() const;
 
@@ -1751,7 +1658,6 @@ private:
     friend struct CompositorAnimationUpdatePass;
 
     void svg_resource_id_changed(Utf16FlyString const&);
-    void rebuild_css_box_svg_resource_referrers(Utf16FlyString const& id);
 
     void finish_animated_style_update();
     void service_compositor_animation_wakeup(double timestamp);
@@ -1764,7 +1670,6 @@ private:
     GC::Ref<GC::ForeignCell> adopted_style_sheets() const;
 
     void set_needs_repaint(InvalidateDisplayList = InvalidateDisplayList::PaintCommandsAndHitTestList);
-    void request_frame_for_pending_repaint();
 
     virtual void finalize() override final;
 
@@ -1845,13 +1750,7 @@ private:
     GC::Ref<Page> m_page;
     GC::Ptr<CSS::StyleComputer> m_style_computer;
     GC::Ptr<Node> m_active_favicon;
-    struct FallbackSVGFavicon {
-        GC::Ref<HTML::DecodedImageData> image;
-        NonnullRefPtr<Gfx::Bitmap const> bitmap;
-        URL::URL url;
-        CSS::PreferredColorScheme color_scheme;
-    };
-    Optional<FallbackSVGFavicon> m_fallback_svg_favicon;
+    GC::Ptr<HTML::Favicon> m_fallback_svg_favicon;
     GC::Ptr<HTML::BrowsingContext> m_browsing_context;
     URL::URL m_url;
     mutable Optional<String> m_serialized_url;
@@ -1934,17 +1833,6 @@ private:
     GC::Ptr<Element> m_active_element;
     GC::Ptr<Element> m_target_element;
     GC::Ptr<Element> m_accessibility_focus_target;
-    mutable HashMap<UniqueNodeID, CachedAccessibleText> m_cached_accessible_text;
-    // The elements whose cached text can depend on nodes other than their inclusive ancestors and descendants: on
-    // label elements, on the elements whose IDs m_ids_referenced_by_cached_accessible_text holds, or on any node.
-    mutable HashTable<UniqueNodeID> m_cached_accessible_text_depending_on_labels;
-    mutable HashTable<UniqueNodeID> m_cached_accessible_text_depending_on_referenced_ids;
-    mutable HashTable<UniqueNodeID> m_cached_accessible_text_depending_on_any_node;
-    mutable HashTable<Utf16FlyString> m_ids_referenced_by_cached_accessible_text;
-    struct AccessibilityRecordCache;
-    mutable OwnPtr<AccessibilityRecordCache> m_accessibility_record_cache;
-    bool m_accessibility_caches_bypassed { false };
-
     HashMap<CSS::StyleNodeID, u64> m_animated_custom_property_changes_in_stabilization_epoch;
     u64 m_animated_custom_property_moves_in_stabilization_epoch { 0 };
     HashMap<CSS::StyleNodeID, u64> m_size_container_moves_in_stabilization_epoch;
@@ -1984,23 +1872,9 @@ private:
 
     bool m_window_is_taken_over_after_unload { false };
 
-    // Used by run_the_resize_steps().
-    Optional<Gfx::IntSize> m_last_viewport_size;
-    struct VisualViewportState {
-        double scale { 1.0 };
-        CSSPixelSize size;
-
-        bool operator==(VisualViewportState const& other) const = default;
-    };
-    VisualViewportState visual_viewport_state();
-    Optional<VisualViewportState> m_last_visual_viewport_state;
-
     HashTable<ViewportClient*> m_viewport_clients;
 
     // Used by evaluate_media_queries_and_report_changes().
-    bool m_needs_media_query_list_evaluation { false };
-    // Whether the media query lists are being evaluated, which a change listener can add to but must not compact.
-    bool m_evaluating_media_query_lists { false };
     bool m_needs_media_rule_evaluation { false };
 
     // The viewport sizes over which what was evaluated last answers the same. Evaluating in the environments lent to
@@ -2013,7 +1887,6 @@ private:
     bool m_script_matched_dark_color_scheme { false };
     mutable u64 m_dark_color_scheme_query_generation { 0 };
     mutable Optional<bool> m_style_sheets_match_dark_color_scheme;
-    Vector<GC::Weak<CSS::MediaQueryList>> m_media_query_lists;
 
     bool m_has_completed_style_update { false };
     // NB: Declared beside the flags above, so that they pack without padding.
@@ -2050,8 +1923,6 @@ private:
     // https://html.spec.whatwg.org/multipage/dom.html#concept-document-about-base-url
     Optional<URL::URL> m_about_base_url;
 
-    RefPtr<HoverLinkReporter> m_hover_link_reporter;
-
     // https://dom.spec.whatwg.org/#document-base-url-override
     Optional<URL::URL> m_base_url_override;
 
@@ -2066,9 +1937,6 @@ private:
 
     // https://drafts.csswg.org/css-font-loading/#font-source
     GC::Ref<GC::ForeignCell> m_font_computer;
-
-    // https://drafts.csswg.org/css-highlight-api-1/#highlight-registry
-    GC::Ptr<CSS::HighlightRegistry> m_highlight_registry;
 
     bool m_completely_loaded_deferred { false };
 
@@ -2102,37 +1970,16 @@ private:
 
     // https://w3c.github.io/selection-api/#dfn-selection
 
-    // https://html.spec.whatwg.org/multipage/interaction.html#fip-active-match
-    GC::Ptr<Range> m_find_in_page_active_match;
-    bool m_selection_states_are_stale { false };
-    bool m_search_text_states_are_stale { false };
-    bool m_spelling_error_states_are_stale { false };
-    bool m_custom_highlight_states_are_stale { false };
-    bool m_has_registered_custom_highlight_ranges { false };
-    bool m_custom_highlight_observers_read_static_ranges { false };
-    u64 m_custom_highlight_states_dom_tree_version { 0 };
-    u64 m_custom_highlight_states_character_data_version { 0 };
-    u64 m_custom_highlight_states_row_generation { 0 };
-    Utf16String m_find_in_page_active_match_text;
-    Vector<GC::Ref<Range>> m_find_in_page_highlighted_matches;
-    Vector<Utf16String> m_find_in_page_highlighted_match_texts;
-    u64 m_find_in_page_highlighted_matches_dom_tree_version { 0 };
-    u64 m_find_in_page_highlighted_matches_character_data_version { 0 };
-
-    struct HighlightStyleObservability {
-        bool observable { false };
-        bool needs_update { true };
-    };
-    Array<HighlightStyleObservability, 4> m_highlight_style_observability;
-    // The DOM tree version of the document when the states above last took a change to the tree into account, by all
-    // starting to need an update.
-    u64 m_highlight_style_observability_dom_tree_version { 0 };
-    HighlightStyleObservability& highlight_style_observability(CSS::PseudoElement);
-    HighlightStyleObservability const& highlight_style_observability(CSS::PseudoElement) const;
-    void mark_highlight_styles_for_dom_tree_changes();
-    void update_highlight_style_observability(CSS::PseudoElement);
-    bool custom_highlight_static_ranges_may_have_changed() const;
-    u64 m_custom_highlight_observers_character_data_version { 0 };
+    // OPTIMIZATION: Settled highlight styles, which nearly every style update finds, are known without calling into Rust.
+    bool highlight_styles_may_need_update() const
+    {
+        constexpr u16 flags = RustFFI::DOCUMENT_HIGHLIGHT_SELECTION_STYLE_NEEDS_UPDATE
+            | RustFFI::DOCUMENT_HIGHLIGHT_SEARCH_TEXT_STYLE_NEEDS_UPDATE
+            | RustFFI::DOCUMENT_HIGHLIGHT_SPELLING_ERROR_STYLE_NEEDS_UPDATE
+            | RustFFI::DOCUMENT_HIGHLIGHT_CUSTOM_STYLE_NEEDS_UPDATE
+            | RustFFI::DOCUMENT_HIGHLIGHT_CUSTOM_OBSERVERS_READ_STATIC_RANGES;
+        return m_document_core.highlight_flags & flags || m_document_core.highlight_styles_dom_tree_version != dom_tree_version();
+    }
 
     // NB: These make finding the first <base href> or <base target> element O(1).
     GC::Ptr<HTML::HTMLBaseElement> m_first_base_element_with_href_in_tree_order;
@@ -2145,8 +1992,6 @@ private:
     // https://html.spec.whatwg.org/multipage/images.html#list-of-available-images
     // NB: libweb_rust keeps the list, which the document owns.
     DOM::RustFFI::AvailableImages* m_list_of_available_images { nullptr };
-
-    GC::Ptr<CSS::VisualViewport> m_visual_viewport;
 
     GC::Ptr<GC::ForeignCell> m_intersection_observers;
 
@@ -2211,10 +2056,6 @@ private:
     };
     ParserStartHold m_parser_start_hold { ParserStartHold::None };
     GC::Ptr<Platform::Timer> m_parser_start_hold_cap;
-
-    // The elements whose CSS box's `clip-path` named each id when their style was last published.
-    HashMap<Utf16FlyString, GC::WeakHashSet<Element>> m_css_box_svg_resource_referrers;
-    size_t m_css_box_svg_resource_referrers_sweep_size { 64 };
 
     AnchorNameMap m_anchor_name_map;
 
@@ -2322,25 +2163,6 @@ private:
     void const* m_rust_custom_property_registry { nullptr };
     bool m_rust_custom_property_registry_synced { false };
     bool m_custom_property_environments_need_republishing { false };
-
-    // Cache of parsed selector queries for querySelectorAll/querySelector/matches/closest.
-    // A null value means the selector string failed to parse.
-    mutable OrderedHashMap<Utf16String, RefPtr<SelectorQuery const>> m_selector_query_cache;
-    // The text and the query of the cache entry that the last lookup found, until the cache next changes.
-    mutable Utf16String const* m_last_selector_query_text { nullptr };
-    mutable SelectorQuery const* m_last_selector_query { nullptr };
-
-    // Cache of querySelectorAll results, validated lazily against the query root's dom_tree_version/character_data_version.
-    GC::Ptr<QuerySelectorResultCache> m_query_selector_result_cache;
-
-    // The ids that aria-labelledby and aria-describedby reference in a tree, validated lazily against the tree's
-    // dom_tree_version. Computing accessible names asks this for the parent and the ancestors of every text node.
-    struct ElementsReferencedFromAria {
-        u64 dom_tree_version { 0 };
-        HashTable<Utf16FlyString> ids;
-        HashTable<UniqueNodeID> explicitly_set_elements;
-    };
-    mutable GC::WeakHashMap<Node, ElementsReferencedFromAria> m_elements_referenced_from_aria;
 
     Vector<GC::Ref<GC::Cell>> m_web_extension_contexts;
     ClipboardAccessGrantedByEmbedder m_clipboard_access_granted_by_embedder;

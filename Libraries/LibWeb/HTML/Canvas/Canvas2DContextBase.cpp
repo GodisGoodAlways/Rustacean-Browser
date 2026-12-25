@@ -27,13 +27,13 @@
 #include <LibWeb/HTML/HTMLImageElement.h>
 #include <LibWeb/HTML/HTMLVideoElement.h>
 #include <LibWeb/HTML/ImageBitmap.h>
+#include <LibWeb/HTML/LocalNavigable.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/HTML/WindowOrWorkerGlobalScope.h>
 #include <LibWeb/HTML/WorkerGlobalScope.h>
 #include <LibWeb/Layout/LayoutRustFFI.h>
 #include <LibWeb/Page/Page.h>
-#include <LibWeb/SVG/FragmentIdentifier.h>
 #include <LibWeb/SVG/SVGDecodedImageData.h>
 #include <LibWeb/SVG/SVGFEImageElement.h>
 #include <LibWeb/SVG/SVGFilterElement.h>
@@ -132,12 +132,12 @@ static HTMLCanvasElement& canvas_from(void* canvas)
 
 void web_canvas_2d_canvas_did_change_content(void* canvas)
 {
-    canvas_from(canvas).did_change_canvas_content();
+    canvas_content_changed(canvas_from(canvas));
 }
 
 void web_canvas_2d_canvas_did_create_backing_storage(void* canvas)
 {
-    canvas_from(canvas).did_create_canvas_backing_storage();
+    did_create_canvas_backing_storage(canvas_from(canvas));
 }
 
 static bool transport_for(Page& page, Compositor::CompositorHost::Canvas2DTransport* out_transport)
@@ -214,11 +214,27 @@ void web_canvas_2d_canvas_font_environment(void* canvas, bool update_layout, Can
 void web_canvas_2d_canvas_environment(void* canvas, bool with_color_style, double* out_viewport_width, double* out_viewport_height, CSS::StyleValueFFI::FfiColorResolutionStyle* out_color_style)
 {
     auto& canvas_element = canvas_from(canvas);
-    auto viewport_rect = canvas_element.canvas_viewport_rect();
+    CSSPixelRect viewport_rect;
+    if (auto navigable = canvas_element.navigable())
+        viewport_rect = navigable->viewport_rect();
     *out_viewport_width = viewport_rect.width().to_double();
     *out_viewport_height = viewport_rect.height().to_double();
-    if (with_color_style)
-        *out_color_style = canvas_element.canvas_color_resolution_style().to_ffi();
+    if (with_color_style) {
+        canvas_element.document().update_style_for_element(canvas_element, DOM::Document::StyleUpdateMode::OnlyIfNeeded);
+        *out_color_style = CSS::ColorResolutionStyle::for_element(canvas_element).to_ffi();
+    }
+}
+
+static Utf16String decode_svg_fragment_identifier(Utf16View fragment)
+{
+    auto units = reinterpret_cast<u16 const*>(fragment.utf16_span().data());
+    return Utf16String::adopt_raw(Layout::RustFFI::rust_svg_decode_fragment_identifier(units, fragment.length_in_code_units()));
+}
+
+static Utf16String decode_svg_fragment_identifier(StringView fragment)
+{
+    auto text = Utf16String::from_utf8_with_replacement_character(fragment, Utf16String::WithBOMHandling::No);
+    return decode_svg_fragment_identifier(text.utf16_view());
 }
 
 bool web_canvas_2d_canvas_resolve_filter_reference(void* canvas, FlatPtr url_string, void* sink, bool* origin_clean, size_t* primitives_used)
@@ -228,13 +244,13 @@ bool web_canvas_2d_canvas_resolve_filter_reference(void* canvas, FlatPtr url_str
     auto const url = Utf16String::from_raw(url_string);
     Utf16String fragment;
     if (url.utf16_view().starts_with('#')) {
-        fragment = SVG::decode_fragment_identifier(url.utf16_view().substring_view(1));
+        fragment = decode_svg_fragment_identifier(url.utf16_view().substring_view(1));
     } else {
         auto parsed_url = document.encoding_parse_url(url);
         if (!parsed_url.has_value() || !parsed_url->fragment().has_value()
             || !parsed_url->equals(document.url(), URL::ExcludeFragment::Yes))
             return false;
-        fragment = SVG::decode_fragment_identifier(*parsed_url->fragment());
+        fragment = decode_svg_fragment_identifier(*parsed_url->fragment());
     }
     if (fragment.is_empty())
         return false;
@@ -264,7 +280,7 @@ bool web_canvas_2d_canvas_resolve_filter_reference(void* canvas, FlatPtr url_str
                 *origin_clean = false;
         }
     }
-    auto bitmap_size = canvas_element.bitmap_size_for_canvas();
+    auto bitmap_size = canvas_bitmap_size(canvas_element);
     Layout::RustFFI::rust_svg_filter_push_primitives(filter, sink, bitmap_size.width(), bitmap_size.height());
     return true;
 }

@@ -306,7 +306,6 @@ public:
     [[nodiscard]] bool has_a_rendering_opportunity() const;
 
     Utf16String selected_text() const;
-    Utf16String selected_html_for_clipboard() const;
     void copy_selection();
     void cut_selection();
     void select_all();
@@ -593,8 +592,8 @@ private:
 extern "C" {
 
 // Defined in Bindings/Rust/src/html/navigable_scrolling/exports.rs.
-GC::ForeignCell* web_navigable_scrolling_create(LocalNavigable&, DOM::Document* active_document, GC::ForeignCell* visual_viewport, ScrollingWork const** work);
-void web_navigable_scrolling_set_active_document(GC::ForeignCell&, DOM::Document*, GC::ForeignCell* visual_viewport);
+GC::ForeignCell* web_navigable_scrolling_create(LocalNavigable&, DOM::Document* active_document, ScrollingWork const** work);
+void web_navigable_scrolling_set_active_document(GC::ForeignCell&, DOM::Document*);
 bool web_navigable_scrolling_store_scroll_offset(GC::ForeignCell&, Web::AsyncScrollNodeStableID, CSSPixelPoint, Painting::CompositorScrollRequest);
 void web_navigable_scrolling_did_store_viewport_scroll_offset(GC::ForeignCell&, Web::AsyncScrollNodeStableID, Painting::CompositorScrollRequest, bool moved);
 bool web_navigable_scrolling_re_snap(GC::ForeignCell&, DOM::Document&, u32 slot, DOM::Node const* focused_node, DOM::Element const* targeted_element);
@@ -606,7 +605,6 @@ void web_navigable_scrolling_follow_async_scroll_operation(GC::ForeignCell&, Com
 void web_navigable_scrolling_wait_for_async_scroll_operation(GC::ForeignCell&, Compositing::AsyncScrollOperationID, WebIDL::Promise*, bool navigable_is_gone);
 void web_navigable_scrolling_wait_for_wheel_scrolls(GC::ForeignCell&, void* receiver, void (*append)(void*, WebIDL::Promise*));
 void web_navigable_scrolling_snap_user_scroll_gestures_that_awaited_layout(GC::ForeignCell&);
-bool web_navigable_scrolling_leave_hover_update_to_end_of_user_scroll(GC::ForeignCell&);
 enum class ScrollingTeardown : u8 {
     HoverUpdate,
     Destroyed,
@@ -625,14 +623,9 @@ void web_navigable_scrolling_give_back_unsent_scroll_requests(GC::ForeignCell&, 
 void web_navigable_scrolling_scroll_for_key(GC::ForeignCell&, DOM::Document&, DOM::Node const* scroll_target, u32 key, u8 scroll);
 double web_navigable_scrolling_viewport_page_step(DOM::Document&);
 void web_navigable_scrolling_scroll_by_wheel_step(GC::ForeignCell&, DOM::Document&, u32 slot, double delta_x, double delta_y, bool& performed_default_action);
-void web_navigable_scrolling_start_auto_scroll(GC::ForeignCell&, DOM::Document&, u32 caret_slot);
 // Moves `mouse` to where the pointer of the selection the auto scroll scrolls for goes.
-void web_navigable_scrolling_move_auto_scroll_pointer(GC::ForeignCell&, CSSPixelPoint* mouse);
-bool web_navigable_scrolling_auto_scroll_scrollport(GC::ForeignCell&, CSSPixelRect*);
 // Runs a tick of the auto scroll and the middle button scroll, and answers whether to extend the selection to
 // `selection_point` after the auto scroll scrolled.
-bool web_navigable_scrolling_run_auto_scrolls(GC::ForeignCell&, double frame_timestamp, bool is_handling_mouse_selection, CSSPixelPoint* selection_point);
-bool web_navigable_scrolling_start_middle_button_scroll(GC::ForeignCell&, DOM::Document&, u32 hit_slot, CSSPixelPoint const* origin, CSSPixelPoint const* screen_origin);
 void web_navigable_scrolling_move_middle_button_scroll_pointer(GC::ForeignCell&, CSSPixelPoint const* screen_position);
 enum class VisualViewportZoom : u8 {
     Reset,

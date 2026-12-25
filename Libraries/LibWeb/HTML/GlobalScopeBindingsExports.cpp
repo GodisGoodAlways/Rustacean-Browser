@@ -12,7 +12,6 @@
 #include <LibWeb/Bindings/WrapperWorld.h>
 #include <LibWeb/CSS/CSSStyleProperties.h>
 #include <LibWeb/CSS/MediaQueryList.h>
-#include <LibWeb/CSS/VisualViewport.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Element.h>
 #include <LibWeb/DOM/Event.h>
@@ -63,7 +62,6 @@ enum class GlobalScopeObject : u8 {
     History,
     Navigation,
     FrameElement,
-    VisualViewport,
     Event,
     LocalStorage,
     SessionStorage,
@@ -145,7 +143,6 @@ size_t web_html_event_loop_termination_nesting_level();
 void web_html_window_page_did_request_alert(DOM::EventTarget*, FlatPtr message);
 bool web_html_window_page_did_request_confirm(DOM::EventTarget*, FlatPtr message);
 bool web_html_window_page_did_request_prompt(DOM::EventTarget*, FlatPtr message, FlatPtr default_, FlatPtr* result);
-bool web_html_window_find(DOM::EventTarget*, FlatPtr string);
 bool web_html_window_open(DOM::RustFFI::HookException*, DOM::EventTarget*, FlatPtr url, FlatPtr target, FlatPtr features, WindowProxy** result);
 WindowProxy* web_html_window_cross_origin_window_proxy(DOM::EventTarget*, RemoteWindow*, WindowCrossOriginValue);
 Location* web_html_remote_window_location(RemoteWindow*);
@@ -201,8 +198,6 @@ bool web_html_global_scope_object(DOM::RustFFI::HookException* exception, DOM::E
             return object_to_wrap(as_window(target).navigation());
         case GlobalScopeObject::FrameElement:
             return object_to_wrap(GC::Ptr { const_cast<DOM::Element*>(as_window(target).frame_element().ptr()) });
-        case GlobalScopeObject::VisualViewport:
-            return object_to_wrap(as_window(target).visual_viewport());
         case GlobalScopeObject::Event: {
             auto event = as_window(target).event(*wrapper_world);
             if (!event.has<GC::Ref<DOM::Event>>())
@@ -298,11 +293,6 @@ bool web_html_window_page_did_request_prompt(DOM::EventTarget* target, FlatPtr m
         return false;
     *result = answer.release_value().to_raw_leaked();
     return true;
-}
-
-bool web_html_window_find(DOM::EventTarget* target, FlatPtr string)
-{
-    return as_window(target).find(Utf16String::from_raw(string));
 }
 
 bool web_html_window_open(DOM::RustFFI::HookException* exception, DOM::EventTarget* target, FlatPtr url, FlatPtr window_target, FlatPtr features, WindowProxy** result)

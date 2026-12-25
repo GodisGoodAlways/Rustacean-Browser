@@ -29,7 +29,6 @@
 #include <LibWeb/HTML/CORSSettingAttribute.h>
 #include <LibWeb/HTML/EventNames.h>
 #include <LibWeb/HTML/HTMLImageElement.h>
-#include <LibWeb/HTML/HTMLLinkElement.h>
 #include <LibWeb/HTML/HTMLPictureElement.h>
 #include <LibWeb/HTML/HTMLSourceElement.h>
 #include <LibWeb/HTML/LocalNavigable.h>
@@ -591,10 +590,6 @@ size_t HTMLImageElement::rust_image_request_step(DOM::Node* node, DOM::RustFFI::
         return 0;
     case TakeResourceFromNavigationResponse:
         return bit_cast<FlatPtr>(exchange(image.m_resource_from_navigation_response, nullptr).ptr());
-    case EncodingParseAndSerializeUrl:
-        if (auto url_string = image.document().encoding_parse_and_serialize_url(url()); url_string.has_value())
-            return url_string.release_value().into_raw();
-        return 0;
     case ClearLoadEventDelayer:
         image.m_load_event_delayer.clear();
         return 0;

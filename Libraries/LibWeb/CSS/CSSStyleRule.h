@@ -10,7 +10,6 @@
 #include <LibWeb/Bindings/CSSStyleRule.h>
 #include <LibWeb/CSS/CSSGroupingRule.h>
 #include <LibWeb/CSS/RustDeclarationBlock.h>
-#include <LibWeb/CSS/Selector.h>
 
 namespace Web::CSS {
 
@@ -18,11 +17,7 @@ class CSSStyleRule final : public CSSGroupingRule {
     WEB_RUST_INTERFACE(CSSStyleRule, css_style_rule)
 
 public:
-    SelectorList selectors() const;
-    SelectorList absolutized_selectors() const;
     RustDeclarationBlock declaration() const;
-
-    Utf16String selector_text() const;
 };
 
 template<>

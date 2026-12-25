@@ -40,6 +40,7 @@ pub(crate) mod animations;
 pub mod crypto;
 pub(crate) mod css;
 pub mod dom;
+pub mod domurl;
 pub mod editing;
 pub mod html;
 pub(crate) mod layout;
@@ -69,6 +70,7 @@ pub use css::parser::value_parser::{
 };
 pub use css::rule::cssom;
 pub use css::rule::{NativeRule, NativeRuleList, NativeRuleType, RuleInsertionResult, RuleRemovalResult};
+pub use css::style::sheet_input::media_queries_match_document;
 /// The state and the steps of font faces and font computers that are not objects.
 pub mod fonts {
     pub use crate::css::media_features::FfiViewportSize;
@@ -84,6 +86,7 @@ pub mod fonts {
     pub use crate::css::style::{PublishedFontFaces, scope_sheets::ScopeSheet};
     pub use crate::css::style_compute::FfiLengthResolutionContext;
 }
+pub use css::style::applied_rules;
 pub use css::style::computed_style_read;
 pub use css::style::scope_sheets;
 pub use css::style::sheet_input;

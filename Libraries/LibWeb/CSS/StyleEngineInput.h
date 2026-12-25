@@ -38,7 +38,6 @@ class StyleEngine;
 
 // Settle a style-change boundary deferred by a geometry read before mutating a rule's declaration
 // block. Constructed sheets can have copies in multiple document engines.
-WEB_API void flush_deferred_style_change_events_for_rule(CSSRule&);
 
 // Translates DOM and CSSOM mutations into StyleEngine's typed semantic inputs.
 //
@@ -52,7 +51,6 @@ WEB_API void flush_deferred_style_change_events_for_rule(CSSRule&);
 WEB_API void record_document_tree_tracked(DOM::Document&);
 
 // The hover moves to the element `node` is, or is inside of, or off the document for none.
-void move_style_hover(DOM::Document&, GC::Ptr<DOM::Node> node);
 
 WEB_API void publish_withheld_element_features(StyleEngine&, StyleComputer&, Layout::BegunRead const&);
 

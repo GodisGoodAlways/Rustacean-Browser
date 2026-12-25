@@ -153,7 +153,6 @@ public:
     Variant<GC::Ref<DOM::Event>, Empty> event(Bindings::WrapperWorld const&) const;
 
     WebIDL::ExceptionOr<GC::Ref<CSS::MediaQueryList>> match_media(Utf16View query);
-    [[nodiscard]] GC::Ptr<CSS::VisualViewport> visual_viewport();
 
     void update_layout_that_sizes_viewport();
     i32 inner_width() const;
@@ -204,8 +203,6 @@ public:
 
     [[nodiscard]] Vector<Utf16FlyString> supported_property_names() const override;
     [[nodiscard]] virtual bool is_supported_property_name(Utf16FlyString const&) const override;
-
-    bool find(Utf16View string);
 
     static void for_each_active(Function<IterationDecision(Window&)> callback);
 

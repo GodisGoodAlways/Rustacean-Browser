@@ -15,6 +15,8 @@ use crate::css::counter_style::CounterStyleRules;
 use crate::css::parser::syntax_parser::parse_shared_stylesheet;
 use crate::css::parser::value_parser::{ParseContext, RandomFunctionIndex};
 use crate::css::rule::NativeRuleList;
+use crate::css::selector_parser::{SelectorParsingMode, SelectorType, StyleNestingParent, parse_selector_list};
+use crate::css::selector_serialization::serialize_a_group_of_selectors;
 use crate::css::style_compute::FfiLengthResolutionContext;
 use crate::css::style_sheet::{NativeStyleSheet, NativeStyleSheetFlag};
 use crate::dom::bindings::OnMainThread;
@@ -393,7 +395,7 @@ pub enum FfiScopeSheets {
     InjectedUser,
 }
 
-pub(super) fn for_each_sheet(scope: NodeRef, which: FfiScopeSheets, callback: &mut dyn FnMut(&NativeStyleSheet)) {
+pub(crate) fn for_each_sheet(scope: NodeRef, which: FfiScopeSheets, callback: &mut dyn FnMut(&NativeStyleSheet)) {
     let Some(data) = field_of(scope).get() else {
         return;
     };
@@ -1065,21 +1067,6 @@ pub(crate) fn shadow_root_adopted_sheets_moved(shadow_root: NodeRef, attach: boo
     });
 }
 
-/// Associates `sheet`, a sheet of a live state, with `link`, a link element.
-///
-/// # Safety
-///
-/// The link must be live, and the call made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_link_associate_style_sheet(
-    link: &NodeCell,
-    sheet: &NativeStyleSheet,
-    origin_clean: bool,
-) {
-    // SAFETY: Guaranteed by the caller.
-    crate::html::link::associate_style_sheet(unsafe { node(link) }, ScopeSheet::new(sheet), origin_clean);
-}
-
 #[derive(Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
 pub enum FfiNonAuthorSheets {
@@ -1102,7 +1089,12 @@ fn set_flag(scope: NodeRef, flag: u16, value: bool) {
     flags.set(if value { flags.get() | flag } else { flags.get() & !flag });
 }
 
-fn non_author_sheets(document: NodeRef, which: FfiNonAuthorSheets, callback: &mut dyn FnMut(&NativeStyleSheet)) {
+/// Calls `callback` with each sheet of the origin `which` names that cascades in `document`.
+pub(crate) fn non_author_sheets(
+    document: NodeRef,
+    which: FfiNonAuthorSheets,
+    callback: &mut dyn FnMut(&NativeStyleSheet),
+) {
     unsafe extern "C" fn call(callback: *mut c_void, sheet: &NativeStyleSheet) {
         // SAFETY: The context is the callback below, for the duration of the call.
         let callback = unsafe { &mut *callback.cast::<&mut dyn FnMut(&NativeStyleSheet)>() };
@@ -1750,4 +1742,28 @@ pub unsafe extern "C" fn rust_style_scope_parent(scope: &NodeCell) -> *const Nod
 pub unsafe extern "C" fn rust_style_scope_sheet_changed(scope: &NodeCell, has_counter_style_rules: bool) {
     // SAFETY: Guaranteed by the caller.
     scope_sheet_changed(unsafe { node(scope) }, has_counter_style_rules);
+}
+
+/// The selector list `text`, a live Utf16String, as CSSOM serializes it, which `serialized` receives. Returns false for
+/// a text that is no selector list.
+///
+/// # Safety
+///
+/// `text` must be the raw value of a live Utf16String.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_css_serialize_selector_text(text: usize, serialized: &mut usize) -> bool {
+    // SAFETY: Guaranteed by the caller.
+    let text = unsafe { ak::Utf16String::from_raw_borrowed(text) };
+    let selectors = parse_selector_list(
+        text.as_units(),
+        &[],
+        SelectorType::Standalone,
+        SelectorParsingMode::Standard,
+    );
+    let Ok(selectors) = selectors else {
+        return false;
+    };
+    let selectors = selectors.into_list(StyleNestingParent::None);
+    *serialized = serialize_a_group_of_selectors(&selectors, None).into_raw();
+    true
 }

@@ -12,7 +12,6 @@
 #include <LibWeb/DOM/Position.h>
 #include <LibWeb/DOM/Range.h>
 #include <LibWeb/DOM/Text.h>
-#include <LibWeb/HTML/FormAssociatedElement.h>
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/Layout/Node.h>
 #include <LibWeb/Page/Page.h>
@@ -60,8 +59,8 @@ bool web_selection_contains_node(Selection const*, void* node, bool allow_partia
 size_t web_selection_to_string(Selection const*);
 u8 web_selection_focus_affinity(Selection const*);
 
-// Called by Bindings/Rust/src/selection/selection.rs.
-bool web_selection_stringify_text_control_or_update_layout(void* document, bool range_has_contents, size_t* text);
+// Defined in Bindings/Rust/src/page/find_in_page.rs.
+void web_page_find_in_page_clear_active_match(GC::ForeignCell const*);
 }
 
 static DOM::Document& document_from_abi(void* document)
@@ -94,7 +93,8 @@ void RustSelectionHooks::selection_range_changed(DOM::Node* document_node, DOM::
     if (old_range)
         old_range->set_associated_with_selection(false);
 
-    document.page().clear_find_in_page_active_match();
+    if (auto find_in_page_session = document.page().find_in_page_session())
+        web_page_find_in_page_clear_active_match(find_in_page_session.ptr());
 
     if (range)
         range->set_associated_with_selection(true);
@@ -138,36 +138,6 @@ i32 RustSelectionHooks::window_inner_height(DOM::Node* document_node)
 {
     auto window = as<DOM::Document>(*document_node).window();
     return window ? window->inner_height() : 0;
-}
-
-static Optional<Utf16String> form_control_selected_text_for_stringifier(DOM::Document const& document)
-{
-    // FIXME: According to https://bugzilla.mozilla.org/show_bug.cgi?id=85686#c69,
-    // sometimes you want the selection from a previously focused form text, probably
-    // when a button or context menu has temporarily stolen focus but page scripts
-    // still expect window.getSelection() to have the goodies.
-
-    auto const* form_element = as_if<HTML::FormAssociatedTextControlElement>(document.active_element());
-    if (!form_element)
-        return {};
-    return form_element->selected_text_for_stringifier();
-}
-
-bool web_selection_stringify_text_control_or_update_layout(void* document_pointer, bool range_has_contents, size_t* text)
-{
-    auto& document = document_from_abi(document_pointer);
-
-    // https://w3c.github.io/selection-api/#dom-selection-stringifier
-    // If the selection is within a textarea or input element, it must return the
-    // selected substring in its value.
-    if (auto form_text = form_control_selected_text_for_stringifier(document); form_text.has_value()) {
-        *text = form_text.release_value().into_raw();
-        return true;
-    }
-
-    if (range_has_contents)
-        document.update_layout(DOM::UpdateLayoutReason::NavigableSelectedText);
-    return false;
 }
 
 // https://w3c.github.io/selection-api/#dom-selection-modify
@@ -221,11 +191,6 @@ TextAffinity Selection::focus_affinity() const { return static_cast<TextAffinity
 WebIDL::ExceptionOr<void> Selection::set_base_and_extent(GC::Ref<DOM::Node> anchor_node, unsigned anchor_offset, GC::Ref<DOM::Node> focus_node, unsigned focus_offset)
 {
     return throw_selection_exception(web_selection_set_base_and_extent(this, to_abi(*anchor_node), anchor_offset, to_abi(*focus_node), focus_offset));
-}
-
-Optional<Utf16String> Selection::try_form_control_selected_text_for_stringifier() const
-{
-    return form_control_selected_text_for_stringifier(document());
 }
 
 GC::Ptr<DOM::Position> Selection::cursor_position() const

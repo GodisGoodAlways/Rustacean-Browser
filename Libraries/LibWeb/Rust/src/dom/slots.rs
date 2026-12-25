@@ -40,8 +40,6 @@ use super::element_objects::PayloadClass;
 use super::element_objects::RustPayload;
 use super::element_objects::payload_class;
 use super::hooks;
-use super::hooks::SLOT_CHANGE_INVALIDATE;
-use super::hooks::SLOT_CHANGE_SIGNAL;
 use super::id_map::IdMapField;
 use super::links;
 use super::links::SubtreeRoots;
@@ -61,6 +59,7 @@ use super::strings::raw_strings_equal;
 use super::strings::units_equal;
 use crate::css::style::slot_assignment;
 use crate::html::custom_element_registry::CustomElementRegistryMember;
+use crate::html::document_accessibility;
 use crate::html::inertness;
 use crate::stage::MainThread;
 
@@ -425,6 +424,7 @@ fn assigned_slot_changed(
     new_slot: Option<NodeRef>,
 ) {
     hooks::assigned_slot_changed(main_thread, slottable, old_slot, new_slot);
+    document_accessibility::assigned_slot_changed(main_thread, slottable, old_slot);
     inertness::update_inertness_after_assigned_slot_change(main_thread, slottable, old_slot, new_slot);
 }
 
@@ -767,13 +767,14 @@ pub(super) fn assign_slottables(main_thread: &mut MainThread<'_>, slot: NodeRef)
     //         slot projects its slottables, and which Text nodes are among them. A changed assignment also invalidates
     //         the slot's layout and style.
     if assignment_changed {
-        hooks::slot_changed(main_thread, slot, SLOT_CHANGE_SIGNAL);
+        signal_a_slot_change(main_thread, slot);
     }
     if slot.core().style_node_id().is_some() {
         slot_assignment::record_slot_assignment_changed(main_thread, slot);
     }
     if assignment_changed {
-        hooks::slot_changed(main_thread, slot, SLOT_CHANGE_INVALIDATE);
+        document_accessibility::invalidate_node(main_thread, slot);
+        hooks::slot_assignment_changed(main_thread, slot);
     }
 }
 
@@ -865,7 +866,9 @@ fn change_assigned_slot(
     }
     assigned_slot_changed(main_thread, slottable, old_slot, new_slot);
     set_needs_assignment(main_thread, changed_slot, shadow_root);
-    hooks::slot_changed(main_thread, changed_slot, SLOT_CHANGE_SIGNAL | SLOT_CHANGE_INVALIDATE);
+    signal_a_slot_change(main_thread, changed_slot);
+    document_accessibility::invalidate_node(main_thread, changed_slot);
+    hooks::slot_assignment_changed(main_thread, changed_slot);
 }
 
 /// https://dom.spec.whatwg.org/#signal-a-slot-change
@@ -873,7 +876,8 @@ fn signal_a_slot_change(main_thread: &mut MainThread<'_>, slot: NodeRef) {
     // To signal a slot change, for a slot slot:
     // 1. Append slot to slot's relevant agent's signal slots.
     // 2. Queue a mutation observer microtask.
-    hooks::slot_changed(main_thread, slot, SLOT_CHANGE_SIGNAL);
+    // NB: The bindings, which keep the agent's signal slots, do both.
+    hooks::signal_a_slot_change(main_thread, slot);
 }
 
 /// Whether `slot`, a slot of the shadow tree of `shadow_root`, has no assigned nodes, which are brought up to date
@@ -1157,7 +1161,7 @@ pub(crate) fn assign(main_thread: &mut MainThread<'_>, slot: NodeRef, nodes: &[N
     }
 
     // NB: A name that comes from content can come from the nodes assigned to a slot.
-    hooks::invalidate_cached_accessibility_data(main_thread, slot);
+    document_accessibility::invalidate_node(main_thread, slot);
 
     // 1. For each node of this's manually assigned nodes, set node's manual slot assignment to null.
     let mut index = 0;

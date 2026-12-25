@@ -4,9 +4,6 @@ set(SOURCES
     Animations/Animatable.cpp
     Animations/AnimationEffect.cpp
     Animations/RecordHandles.cpp
-    ARIA/ARIAMixin.cpp
-    ARIA/ReflectedElementsBindingsExports.cpp
-    ARIA/Roles.cpp
     Bindings/HostDefined.cpp
     Bindings/MainThreadVM.cpp
     Bindings/PlatformObject.cpp
@@ -17,7 +14,6 @@ set(SOURCES
     Bindings/Wrappable.cpp
     Bindings/WrapperWorld.cpp
     Clipboard/Clipboard.cpp
-    Clipboard/ClipboardEvent.cpp
     Compositor/Canvas2DStreamFFI.cpp
     Compositor/CompositorConnection.cpp
     Compositor/CompositorHost.cpp
@@ -49,7 +45,6 @@ set(SOURCES
     CSS/EasingFunction.cpp
     CSS/Fetch.cpp
     CSS/FontLoading.cpp
-    CSS/HighlightRegistry.cpp
     CSS/Invalidation/AttributeInvalidator.cpp
     CSS/Invalidation/EmbeddedContentInvalidator.cpp
     CSS/Invalidation/ElementStateInvalidator.cpp
@@ -65,12 +60,10 @@ set(SOURCES
     CSS/Parser/Parser.cpp
     CSS/Parser/RustValueParsing.cpp
     CSS/Parser/RustSyntaxParsing.cpp
-    CSS/Parser/SelectorParsing.cpp
     CSS/Screen.cpp
     CSS/Selector.cpp
     CSS/Serialize.cpp
     CSS/Sizing.cpp
-    CSS/DevToolsAppliedStyleRules.cpp
     CSS/StyleComputer.cpp
     CSS/StyleEngineBridge.cpp
     CSS/StyleEngineInput.cpp
@@ -89,12 +82,10 @@ set(SOURCES
     CSS/SyntaxHighlighter/SyntaxHighlighter.cpp
     CSS/URL.cpp
     CSS/UpdateStyle.cpp
-    CSS/VisualViewport.cpp
     DOM/AbortController.cpp
     DOM/AbortSignal.cpp
     DOM/AbstractElement.cpp
     DOM/AbstractRange.cpp
-    DOM/AccessibilityChangeTracker.cpp
     DOM/AccessibilityTree.cpp
     DOM/AdoptedStyleSheets.cpp
     DOM/AnchorNameMap.cpp
@@ -107,7 +98,6 @@ set(SOURCES
     DOM/CommitMessages.cpp
     DOM/CustomEvent.cpp
     DOM/Document.cpp
-    DOM/DocumentHighlightStyles.cpp
     DOM/DocumentBindingsExports.cpp
     DOM/DocumentFragment.cpp
     DOM/DocumentLoadEventDelayer.cpp
@@ -124,7 +114,6 @@ set(SOURCES
     DOM/Event.cpp
     DOM/EventDispatcher.cpp
     DOM/EventTarget.cpp
-    DOM/MutationObserver.cpp
     DOM/MutationType.cpp
     DOM/NamedNodeMap.cpp
     DOM/Node.cpp
@@ -140,7 +129,6 @@ set(SOURCES
     DOM/QualifiedName.cpp
     DOM/Range.cpp
     DOM/RootedNodeList.cpp
-    DOM/SelectorQuery.cpp
     DOM/ShadowRoot.cpp
     DOM/Slottable.cpp
     DOM/StaticRange.cpp
@@ -216,6 +204,7 @@ set(SOURCES
     HTML/EventLoop/Task.cpp
     HTML/EventLoop/TaskQueue.cpp
     HTML/EventSource.cpp
+    HTML/Favicon.cpp
     HTML/FormAssociatedElement.cpp
     HTML/FormControlInfrastructure.cpp
     HTML/FormDataEvent.cpp
@@ -227,7 +216,6 @@ set(SOURCES
     HTML/HTMLDocument.cpp
     HTML/HTMLElement.cpp
     HTML/HTMLEmbedElement.cpp
-    HTML/HTMLHtmlElement.cpp
     HTML/HTMLIFrameElement.cpp
     HTML/HTMLImageElement.cpp
     HTML/HTMLInputElement.cpp
@@ -243,6 +231,7 @@ set(SOURCES
     HTML/HTMLTrackElement.cpp
     HTML/HTMLVideoElement.cpp
     HTML/ImageBitmap.cpp
+    HTML/LinkHeaders.cpp
     HTML/LocalNavigable.cpp
     HTML/LocalTraversableNavigable.cpp
     HTML/Location.cpp
@@ -328,7 +317,6 @@ set(SOURCES
     IndexedDB/Inspection.cpp
     IndexedDB/RustIntegration.cpp
     Infra/JSON.cpp
-    Internals/InternalGamepad.cpp
     Internals/Internals.cpp
     Internals/InternalsBase.cpp
     Internals/WebUI.cpp
@@ -374,7 +362,7 @@ set(SOURCES
     Page/EventHandler.cpp
     Page/Page.cpp
     Page/PageCursor.cpp
-    Page/PageHoverLink.cpp
+    Page/PointersExports.cpp
     Page/RenderingStats.cpp
     Page/ScreenWakeLockHandle.cpp
     Painting/BoxViews.cpp
@@ -429,7 +417,6 @@ set(SOURCES
     UIEvents/KeyboardEvent.cpp
     UIEvents/MouseEvent.cpp
     UIEvents/PointerTypes.cpp
-    UIEvents/Touch.cpp
     UIEvents/UIEvent.cpp
     ViewTransition/ViewTransition.cpp
     WebLocks/AbstractOperations.cpp
@@ -611,6 +598,7 @@ generate_rust_ffi_headers(
         HTML/HTMLBaseElement.h
         HTML/HTMLBodyElement.h
         HTML/HTMLButtonElement.h
+        HTML/HTMLCanvasElement.h
         HTML/HTMLDListElement.h
         HTML/HTMLDataElement.h
         HTML/HTMLDataListElement.h
@@ -627,10 +615,12 @@ generate_rust_ffi_headers(
         HTML/HTMLHRElement.h
         HTML/HTMLHeadElement.h
         HTML/HTMLHeadingElement.h
+        HTML/HTMLHtmlElement.h
         HTML/HTMLIFrameElement.h
         HTML/HTMLLIElement.h
         HTML/HTMLLabelElement.h
         HTML/HTMLLegendElement.h
+        HTML/HTMLLinkElement.h
         HTML/HTMLMapElement.h
         HTML/HTMLMarqueeElement.h
         HTML/HTMLMenuElement.h
@@ -665,6 +655,7 @@ generate_rust_ffi_headers(
         HTML/HTMLTemplateElement.h
         HTML/HTMLTimeElement.h
         HTML/HTMLTitleElement.h
+        HTML/HTMLTrackElement.h
         HTML/HTMLUListElement.h
         HTML/HTMLUnknownElement.h
         MathML/MathMLAnchorElement.h

@@ -1736,9 +1736,7 @@ mod tests {
     }
 
     fn serialize(selector: &SelectorRef) -> Vec<u16> {
-        crate::css::selector_serialization::serialize_selector_without_namespaces(&RustSelector {
-            selector: selector.clone(),
-        })
+        crate::css::selector_serialization::serialize_selector_without_namespaces(selector)
     }
 
     #[test]

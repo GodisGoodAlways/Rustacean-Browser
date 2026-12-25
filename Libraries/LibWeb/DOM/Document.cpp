@@ -38,7 +38,6 @@
 #include <LibURL/Origin.h>
 #include <LibURL/Parser.h>
 #include <LibUnicode/Segmenter.h>
-#include <LibWeb/ARIA/AttributeNames.h>
 #include <LibWeb/Animations/RecordHandles.h>
 #include <LibWeb/Bindings/CSS.h>
 #include <LibWeb/Bindings/Document.h>
@@ -49,13 +48,11 @@
 #include <LibWeb/CSS/ComputedValues.h>
 #include <LibWeb/CSS/CustomPropertyRegistration.h>
 #include <LibWeb/CSS/FontComputer.h>
-#include <LibWeb/CSS/HighlightRegistry.h>
 #include <LibWeb/CSS/Invalidation/ElementStateInvalidator.h>
 #include <LibWeb/CSS/Invalidation/LinkInvalidator.h>
 #include <LibWeb/CSS/Invalidation/MediaQueryInvalidator.h>
 #include <LibWeb/CSS/Invalidation/PseudoClassInvalidator.h>
 #include <LibWeb/CSS/Length.h>
-#include <LibWeb/CSS/MediaQueryList.h>
 #include <LibWeb/CSS/Parser/Parser.h>
 #include <LibWeb/CSS/PropertyID.h>
 #include <LibWeb/CSS/PropertyNameAndID.h>
@@ -67,13 +64,11 @@
 #include <LibWeb/CSS/StyleValues/ColorStyleValue.h>
 #include <LibWeb/CSS/StyleValues/StyleValue.h>
 #include <LibWeb/CSS/StyleValues/StyleValueList.h>
-#include <LibWeb/CSS/VisualViewport.h>
 #include <LibWeb/ComputedValuesRustFFI.h>
 #include <LibWeb/ContentSecurityPolicy/BlockingAlgorithms.h>
 #include <LibWeb/ContentSecurityPolicy/Directives/HTMLIntegration.h>
 #include <LibWeb/Crypto/Crypto.h>
 #include <LibWeb/DOM/AbstractElement.h>
-#include <LibWeb/DOM/AccessibilityTree.h>
 #include <LibWeb/DOM/AdoptedStyleSheets.h>
 #include <LibWeb/DOM/Attr.h>
 #include <LibWeb/DOM/BindingsGlue.h>
@@ -90,13 +85,11 @@
 #include <LibWeb/DOM/ElementFactory.h>
 #include <LibWeb/DOM/Event.h>
 #include <LibWeb/DOM/EventDispatcher.h>
-#include <LibWeb/DOM/MutationObserver.h>
 #include <LibWeb/DOM/MutationType.h>
 #include <LibWeb/DOM/NodeList.h>
 #include <LibWeb/DOM/Position.h>
 #include <LibWeb/DOM/ProcessingInstruction.h>
 #include <LibWeb/DOM/Range.h>
-#include <LibWeb/DOM/SelectorQuery.h>
 #include <LibWeb/DOM/ShadowRoot.h>
 #include <LibWeb/DOM/Text.h>
 #include <LibWeb/DOM/Utils.h>
@@ -131,8 +124,10 @@
 #include <LibWeb/HTML/HTMLImageElement.h>
 #include <LibWeb/HTML/HTMLInputElement.h>
 #include <LibWeb/HTML/HTMLLabelElement.h>
+#include <LibWeb/HTML/Favicon.h>
 #include <LibWeb/HTML/HTMLLegendElement.h>
 #include <LibWeb/HTML/HTMLLinkElement.h>
+#include <LibWeb/HTML/LinkHeaders.h>
 #include <LibWeb/HTML/HTMLMediaElement.h>
 #include <LibWeb/HTML/HTMLMetaElement.h>
 #include <LibWeb/HTML/HTMLSlotElement.h>
@@ -155,6 +150,7 @@
 #include <LibWeb/HTML/NavigationParams.h>
 #include <LibWeb/HTML/Numbers.h>
 #include <LibWeb/HTML/Parser/HTMLParser.h>
+#include <LibWeb/HTML/Parser/RustUtf16View.h>
 #include <LibWeb/HTML/PopStateEvent.h>
 #include <LibWeb/HTML/RemoteNavigable.h>
 #include <LibWeb/HTML/Scripting/Agent.h>
@@ -206,9 +202,6 @@
 #include <LibWeb/UIEvents/CompositionEvent.h>
 #include <LibWeb/UIEvents/EventNames.h>
 #include <LibWeb/UIEvents/KeyboardEvent.h>
-#include <LibWeb/UIEvents/MouseEvent.h>
-#include <LibWeb/UIEvents/PointerTypes.h>
-#include <LibWeb/UIEvents/Touch.h>
 #include <LibWeb/WebDriver/BiDi/BiDi.h>
 #include <LibWeb/WebExtensions/ContentScripts.h>
 #include <LibWeb/WebExtensions/ExtensionAPI.h>
@@ -223,8 +216,6 @@
 #include <LibWebCommon/HTML/PolicyContainers.h>
 #include <LibWebCommon/Infra/CharacterTypes.h>
 #include <LibWebCommon/Infra/Strings.h>
-#include <LibWebCommon/UIEvents/KeyCode.h>
-#include <LibWebCommon/UIEvents/MouseButton.h>
 #include <LibWebCommon/WebDriver/UserPrompt.h>
 #include <LibWebCommon/WebView/AccessibilityNodeData.h>
 
@@ -251,6 +242,10 @@ void web_animation_dispatch_pending_animation_events(Document*, Animations::Rust
 // Defined in Rust/src/dom/document_loading.rs.
 void rust_dom_document_populate_with_html_head_and_body(Document&);
 
+// Defined in Bindings/Rust/src/page/find_in_page.rs.
+void web_page_find_in_page_did_drop_highlighted_matches(GC::ForeignCell const*);
+void web_page_find_in_page_forget_document(GC::ForeignCell const*, Document const*);
+
 // Defined in Bindings/Rust/src/paint_timing/paint_timing.rs.
 bool web_rust_paint_timing_has_reported_paint(Document const&, bool contentful);
 
@@ -265,6 +260,9 @@ struct ShownImageData;
 ShownImageData* web_rust_css_image_resources_shown_image_data(GC::ForeignCell&);
 bool web_rust_css_image_resources_shows_image_data_of(ShownImageData const&, HTML::SharedResourceRequest const*);
 void web_rust_css_image_resources_destroy_shown_image_data(ShownImageData*);
+
+// Defined in Bindings/Rust/src/css/document_media_query_lists.rs.
+void web_media_query_lists_evaluate_and_report_changes(DOM::Document*);
 
 // Defined in Bindings/Rust/src/resize_observer/document_resize_observers.rs.
 bool web_rust_document_resize_observers_is_empty(GC::ForeignCell*);
@@ -285,170 +283,6 @@ bool web_rust_document_has_active_view_transition(Document const&);
 void web_rust_document_perform_pending_transition_operations(Document const&);
 void web_rust_document_view_transition_page_visibility_change_steps(Document const&);
 void web_rust_document_update_view_transition_pseudo_element_styles(Document const&);
-}
-
-struct AccessibilityTextStyleTraits : public DefaultTraits<WebView::AccessibilityShared<WebView::AccessibilityTextStyle>> {
-    static unsigned hash(WebView::AccessibilityShared<WebView::AccessibilityTextStyle> const& style) { return style->hash(); }
-};
-
-// What a node's record keeps of its data: the fields that stay the same from one build to the next until a change to the
-// node or its style could alter them. A build computes the rest again: the bounds, focus, caret, selection, parent,
-// children and text geometry. The ID is the node's.
-// OPTIMIZATION: One of these stays alive for every node of the tree, so it leaves those out rather than keeping a whole
-//               AccessibilityNodeData with them at their defaults.
-struct KeptAccessibilityNodeData {
-    explicit KeptAccessibilityNodeData(WebView::AccessibilityNodeData const& data)
-        : role(data.role)
-        , name(data.name)
-        , display(data.display)
-        , details(data.details)
-        , text_style(data.text_style)
-        , heading_level(data.heading_level)
-        , hierarchical_level(data.hierarchical_level)
-        , checked_state(data.checked_state)
-        , expanded_state(data.expanded_state)
-        , pressed_state(data.pressed_state)
-        , is_disabled(data.is_disabled)
-        , is_selected(data.is_selected)
-        , is_editable(data.is_editable)
-        , is_multi_line(data.is_multi_line)
-        , is_password(data.is_password)
-        , is_read_only(data.is_read_only)
-        , is_required(data.is_required)
-        , is_invalid(data.is_invalid)
-        , is_multi_selectable(data.is_multi_selectable)
-        , is_visited(data.is_visited)
-    {
-    }
-
-    void restore(UniqueNodeID id, WebView::AccessibilityNodeData& data) const
-    {
-        data.id = static_cast<i64>(id.value());
-        data.role = role;
-        data.name = name;
-        data.display = display;
-        data.details = details;
-        data.text_style = text_style;
-        data.heading_level = heading_level;
-        data.hierarchical_level = hierarchical_level;
-        data.checked_state = checked_state;
-        data.expanded_state = expanded_state;
-        data.pressed_state = pressed_state;
-        data.is_disabled = is_disabled;
-        data.is_selected = is_selected;
-        data.is_editable = is_editable;
-        data.is_multi_line = is_multi_line;
-        data.is_password = is_password;
-        data.is_read_only = is_read_only;
-        data.is_required = is_required;
-        data.is_invalid = is_invalid;
-        data.is_multi_selectable = is_multi_selectable;
-        data.is_visited = is_visited;
-    }
-
-    Utf16FlyString role;
-    String name;
-    Utf16FlyString display;
-    WebView::AccessibilityShared<WebView::AccessibilityNodeDetails> details;
-    WebView::AccessibilityShared<WebView::AccessibilityTextStyle> text_style;
-    i32 heading_level;
-    i32 hierarchical_level;
-    WebView::AccessibilityNodeData::CheckedState checked_state;
-    WebView::AccessibilityNodeData::ExpandedState expanded_state;
-    WebView::AccessibilityNodeData::PressedState pressed_state;
-    bool is_disabled;
-    bool is_selected;
-    bool is_editable;
-    bool is_multi_line;
-    bool is_password;
-    bool is_read_only;
-    bool is_required;
-    bool is_invalid;
-    bool is_multi_selectable;
-    bool is_visited;
-};
-// A field added to AccessibilityNodeData has to be either kept above or computed again on every build.
-static_assert(sizeof(WebView::AccessibilityNodeData) == 144);
-
-struct Document::AccessibilityRecordCache {
-    AK_ALLOC_WITH_KMALLOC;
-    struct Record {
-        KeptAccessibilityNodeData data;
-        u64 version { 0 };
-        OwnPtr<CachedTextGeometry> text_geometry;
-    };
-    HashMap<UniqueNodeID, Record> records;
-    u64 next_version { 1 };
-
-    // One style for all the text leaves that have the same. It holds the styles of the records and of the trees handed
-    // over, and lets go of the ones nothing else holds whenever it has grown to twice the size it last had after that.
-    HashTable<WebView::AccessibilityShared<WebView::AccessibilityTextStyle>, AccessibilityTextStyleTraits> text_styles;
-    size_t text_styles_size_after_trim { 0 };
-
-    // OPTIMIZATION: Dropping the records of a whole subtree is put off until the records are next read, so that a
-    //               subtree that's asked to drop its records many times between two reads is walked only once. The
-    //               parser inserting a table's rows and cells one at a time drops the whole table's records each time.
-    HashTable<UniqueNodeID> subtrees_to_drop;
-
-    void drop_subtrees_to_drop()
-    {
-        if (subtrees_to_drop.is_empty())
-            return;
-        for (auto id : subtrees_to_drop) {
-            auto* root = Node::from_unique_id(id);
-            if (!root)
-                continue;
-            drop_records_of_flat_tree_subtree(*root);
-        }
-        subtrees_to_drop.clear();
-    }
-
-    // The records of a subtree go with those of the content slotted into it, whose roles can take their context from
-    // the elements around its slot.
-    void drop_records_of_flat_tree_subtree(Node& root)
-    {
-        root.for_each_shadow_including_inclusive_descendant([&](Node& descendant) {
-            records.remove(descendant.unique_id());
-            if (auto const* slot = as_if<HTML::HTMLSlotElement>(descendant)) {
-                for (auto const& assigned_node : HTML::assigned_nodes_internal(*slot)) {
-                    if (!assigned_node->is_shadow_including_inclusive_descendant_of(root))
-                        drop_records_of_flat_tree_subtree(*assigned_node);
-                }
-            }
-            return TraversalDecision::Continue;
-        });
-    }
-
-    void clear()
-    {
-        records.clear();
-        subtrees_to_drop.clear();
-        text_styles.clear();
-        text_styles_size_after_trim = 0;
-    }
-};
-
-static void release_text_geometry_sources(Vector<Document::CachedTextGeometry::Source>& sources)
-{
-    for (auto const& source : sources)
-        Layout::RustFFI::layout_release_inline_content(source.line_content);
-    sources.clear();
-}
-
-Document::CachedTextGeometry& Document::CachedTextGeometry::operator=(CachedTextGeometry&& other)
-{
-    if (this == &other)
-        return *this;
-    release_text_geometry_sources(sources);
-    sources = move(other.sources);
-    version = other.version;
-    geometry = move(other.geometry);
-    return *this;
-}
-
-Document::CachedTextGeometry::~CachedTextGeometry()
-{
-    release_text_geometry_sources(sources);
 }
 
 static CSS::ComputedValuesFFI::FfiUtf16View ffi_utf16_view(Utf16View view)
@@ -734,7 +568,7 @@ WebIDL::ExceptionOr<GC::Ref<Document>> Document::create_and_initialize(Type type
     //        with document.
 
     // 25. Process link headers given document, navigationParams's response, and "pre-media".
-    HTML::HTMLLinkElement::process_link_headers(*document, navigation_params.response->header_list(), creation_url, HTML::HTMLLinkElement::LinkHeaderPhase::PreMedia);
+    HTML::process_link_headers(*document, navigation_params.response->header_list(), creation_url, HTML::LinkHeaderPhase::PreMedia);
 
     // FIXME: 26. If navigable is a top-level traversable, then process the `Speculation-Rules` header given document
     //        and navigationParams's response.
@@ -1082,8 +916,7 @@ void Document::visit_edges(Cell::Visitor& visitor)
     for (auto const& grid_highlight : m_grid_highlights)
         visitor.visit(grid_highlight.node);
     visitor.visit(m_active_favicon);
-    if (m_fallback_svg_favicon.has_value())
-        visitor.visit(m_fallback_svg_favicon->image);
+    visitor.visit(m_fallback_svg_favicon);
     visitor.visit(m_browsing_context);
     visitor.visit(m_active_element);
     visitor.visit(m_focus_visibility_request_target);
@@ -1097,21 +930,12 @@ void Document::visit_edges(Cell::Visitor& visitor)
     visitor.visit(m_browsing_context);
 
     visitor.visit(m_font_computer);
-    visitor.visit(m_highlight_registry);
-    visitor.visit(m_find_in_page_active_match);
-    visitor.visit(m_find_in_page_highlighted_matches);
     visitor.visit(m_first_base_element_with_href_in_tree_order);
     visitor.visit(m_first_base_element_with_target_in_tree_order);
     visitor.visit(m_lazy_load_intersection_observer);
     visitor.visit(m_intersection_observers);
     visitor.visit(m_resize_observers);
     visitor.visit(m_video_viewport_intersection_observer);
-    visitor.visit(m_visual_viewport);
-    // A MediaQueryList with change listeners must outlive its last script reference to receive change events.
-    for (auto const& media_query_list : m_media_query_lists) {
-        if (media_query_list && media_query_list->has_change_listener())
-            visitor.visit(media_query_list.ptr());
-    }
     visitor.visit(m_list_owners_pending_item_renumber);
     visitor.visit(m_list_owners_with_stale_item_counters);
 
@@ -1127,7 +951,6 @@ void Document::visit_edges(Cell::Visitor& visitor)
     }
 
     m_anchor_name_map.visit_edges(visitor);
-    visitor.visit(m_query_selector_result_cache);
     if (m_layout_node_arena)
         m_layout_node_arena->visit_edges(visitor);
 
@@ -1241,125 +1064,12 @@ GC::Ptr<Selection::Selection> Document::get_selection() const
     return m_document_core.selection;
 }
 
-void Document::set_find_in_page_active_match(GC::Ptr<Range> active_match)
-{
-    if (m_find_in_page_active_match == active_match)
-        return;
-    m_find_in_page_active_match = active_match;
-    m_find_in_page_active_match_text = active_match ? active_match->to_string() : Utf16String {};
-    set_needs_highlight_style_update(CSS::PseudoElement::SearchText);
-    // The boxes the match paints through are found at the next read of the paint state: the match may change beside a
-    // frame in flight, which holds the boxes.
-    m_search_text_states_are_stale = true;
-    request_frame_for_pending_repaint();
-}
-
-void Document::note_find_in_page_dim_changed()
-{
-    m_search_text_states_are_stale = true;
-    request_frame_for_pending_repaint();
-}
-
 void Document::note_selection_changed()
 {
-    m_selection_states_are_stale = true;
+    m_document_core.highlight_flags |= RustFFI::DOCUMENT_HIGHLIGHT_SELECTION_STATES_ARE_STALE;
     request_frame_for_pending_repaint();
     if (editing_follows_caret())
         Editing::queue_editing_tasks(*this, RustFFI::rust_editing_did_change_selection(this));
-}
-
-void Document::update_highlight_states_if_needed(Layout::BegunRead const& read)
-{
-    // A document without a browsing context has no selection.
-    if (exchange(m_selection_states_are_stale, false) && has_committed_viewport_box()) {
-        auto selection = get_selection();
-        auto range = selection ? selection->range() : nullptr;
-        RustFFI::rust_paint_selection_states(this, layout_node_arena().host(), &read, range.ptr());
-        // The viewport's box paints again too, not just the display list.
-        Node::set_needs_repaint(InvalidateDisplayList::PaintCommands);
-    }
-    if (exchange(m_search_text_states_are_stale, false) && has_committed_viewport_box()) {
-        recompute_search_text_paint_states(read);
-        Node::set_needs_repaint(InvalidateDisplayList::PaintCommands);
-    }
-    if (exchange(m_spelling_error_states_are_stale, false) && has_committed_viewport_box()) {
-        recompute_spelling_error_paint_states(read);
-        Node::set_needs_repaint(InvalidateDisplayList::PaintCommands);
-    }
-    if (m_has_registered_custom_highlight_ranges && !m_custom_highlight_states_are_stale) {
-        auto row_generation = m_layout_node_arena ? Layout::RustFFI::render_state_custom_highlight_row_generation(m_layout_node_arena->host(), &read) : 0;
-        m_custom_highlight_states_are_stale = dom_tree_version() != m_custom_highlight_states_dom_tree_version
-            || character_data_version() != m_custom_highlight_states_character_data_version
-            || row_generation != m_custom_highlight_states_row_generation;
-    }
-    if (m_custom_highlight_states_are_stale && has_committed_viewport_box()) {
-        m_custom_highlight_states_are_stale = false;
-        recompute_custom_highlight_paint_states(read);
-        Node::set_needs_repaint(InvalidateDisplayList::PaintCommands);
-    }
-}
-
-bool Document::has_custom_highlights() const
-{
-    return m_highlight_registry && m_highlight_registry->has_highlights();
-}
-
-void Document::invalidate_custom_highlights()
-{
-    // https://drafts.csswg.org/css-highlight-api-1/#repaint
-    // The addition or removal of a custom highlight in the highlight registry, or of a range in a registered custom
-    // highlight, must cause the user agent to reevaluate the rendering, and to repaint if appropriate. The user agent
-    // must also repaint highlights as needed in response to changes by the author to the priority, or to the boundary
-    // points of Ranges of a registered custom highlight.
-    m_custom_highlight_states_are_stale = true;
-    set_needs_highlight_style_update(CSS::PseudoElement::Highlight);
-    bool has_ranges = m_highlight_registry && m_highlight_registry->has_ranges();
-    if (has_ranges != m_has_registered_custom_highlight_ranges) {
-        m_has_registered_custom_highlight_ranges = has_ranges;
-        if (m_layout_node_arena)
-            Layout::RustFFI::render_state_set_has_registered_custom_highlight_ranges(m_layout_node_arena->host(), has_ranges);
-    }
-    // This repaint is asynchronous, and the APIs mentioned above must not block while waiting for the repaint to
-    // happen.
-    request_frame_for_pending_repaint();
-}
-
-void Document::recompute_custom_highlight_paint_states(Layout::BegunRead const& read)
-{
-    m_custom_highlight_states_dom_tree_version = dom_tree_version();
-    m_custom_highlight_states_character_data_version = character_data_version();
-    m_custom_highlight_states_row_generation = 0;
-    if (m_layout_node_arena) {
-        Layout::RustFFI::render_state_set_has_registered_custom_highlight_ranges(m_layout_node_arena->host(), m_has_registered_custom_highlight_ranges);
-        m_custom_highlight_states_row_generation = Layout::RustFFI::render_state_custom_highlight_row_generation(m_layout_node_arena->host(), &read);
-    }
-    if (!has_custom_highlights()) {
-        Layout::RustFFI::render_state_clear_custom_highlights(layout_node_arena().host());
-        return;
-    }
-    Painting::recompute_custom_highlight_states(read, *this, *m_highlight_registry);
-}
-
-void Document::set_find_in_page_highlighted_matches(GC::RootVector<GC::Ref<Range>> matches)
-{
-    if (matches.is_empty() && m_find_in_page_highlighted_matches.is_empty())
-        return;
-    m_find_in_page_highlighted_matches = move(matches);
-    m_find_in_page_highlighted_match_texts.clear_with_capacity();
-    for (auto const& match : m_find_in_page_highlighted_matches)
-        m_find_in_page_highlighted_match_texts.append(match->to_string());
-    set_needs_highlight_style_update(CSS::PseudoElement::SearchText);
-    m_search_text_states_are_stale = true;
-    request_frame_for_pending_repaint();
-}
-
-void Document::recompute_search_text_paint_states(Layout::BegunRead const& read)
-{
-    if (!m_find_in_page_active_match && m_find_in_page_highlighted_matches.is_empty()) {
-        Layout::RustFFI::render_state_clear_search_text(layout_node_arena().host());
-        return;
-    }
-    RustFFI::rust_paint_search_text_states(this, layout_node_arena().host(), &read, m_find_in_page_active_match.ptr(), m_find_in_page_highlighted_matches.span(), page().is_dimmed_for_find_in_page(*this));
 }
 
 static Optional<Bindings::ScrollLogicalPosition> scroll_position_for_snap_alignment(CSS::StyleValue const& value)
@@ -1422,68 +1132,9 @@ static void scroll_element_fragment_into_view(Document& document, Element& eleme
     web_dom_scroll_into_view(&element, nullptr, Bindings::ScrollBehavior::Auto, block, inline_);
 }
 
-static bool realign_find_in_page_match_to_its_text(Range& match, Utf16String const& text)
+void Document::update_highlight_states_if_needed(Layout::BegunRead const& read)
 {
-    if (match.collapsed())
-        return false;
-    auto current_text = match.to_string();
-    if (current_text == text)
-        return true;
-    auto* start_text = as_if<Text>(*match.start_container());
-    if (!start_text || !current_text.utf16_view().ends_with(text.utf16_view()))
-        return false;
-    auto new_start_offset = match.start_offset() + (current_text.length_in_code_units() - text.length_in_code_units());
-    if (new_start_offset > start_text->length_in_utf16_code_units())
-        return false;
-    MUST(match.set_start(*start_text, new_start_offset));
-    return true;
-}
-
-void Document::collapse_find_in_page_active_match_if_its_text_changed()
-{
-    auto match = m_find_in_page_active_match;
-    if (!match || match->collapsed() || realign_find_in_page_match_to_its_text(*match, m_find_in_page_active_match_text))
-        return;
-    set_find_in_page_active_match(Range::create(match->start_container(), match->start_offset(), match->start_container(), match->start_offset()));
-}
-
-void Document::note_spelling_markers_changed()
-{
-    set_needs_highlight_style_update(CSS::PseudoElement::SpellingError);
-    // The boxes the markers paint through are found at the next read of the paint state, as for find-in-page matches.
-    m_spelling_error_states_are_stale = true;
-    request_frame_for_pending_repaint();
-}
-
-void Document::recompute_spelling_error_paint_states(Layout::BegunRead const& read)
-{
-    if (!has_spelling_markers()) {
-        Layout::RustFFI::render_state_clear_spelling_errors(layout_node_arena().host());
-        return;
-    }
-    RustFFI::rust_paint_spelling_error_states(this, layout_node_arena().host(), &read);
-}
-
-void Document::remove_find_in_page_highlighted_matches_whose_text_changed()
-{
-    if (m_find_in_page_highlighted_matches.is_empty())
-        return;
-    if (dom_tree_version() == m_find_in_page_highlighted_matches_dom_tree_version
-        && character_data_version() == m_find_in_page_highlighted_matches_character_data_version)
-        return;
-    m_find_in_page_highlighted_matches_dom_tree_version = dom_tree_version();
-    m_find_in_page_highlighted_matches_character_data_version = character_data_version();
-
-    GC::RootVector<GC::Ref<Range>> matches;
-    for (size_t i = 0; i < m_find_in_page_highlighted_matches.size(); ++i) {
-        auto const& match = m_find_in_page_highlighted_matches[i];
-        if (realign_find_in_page_match_to_its_text(*match, m_find_in_page_highlighted_match_texts[i]))
-            matches.append(match);
-    }
-    if (matches.size() != m_find_in_page_highlighted_matches.size())
-        set_find_in_page_highlighted_matches(move(matches));
-    if (m_find_in_page_highlighted_matches.is_empty() && !page().has_find_in_page_highlighted_matches())
-        page().stop_dimming_for_find_in_page();
+    RustFFI::rust_dom_update_highlight_states_if_needed(this, &read);
 }
 
 // NB: The document open steps run these steps of LibWeb, see Bindings/Rust/src/dom/document.rs.
@@ -1616,6 +1267,7 @@ GC::Ptr<HTML::HTMLTitleElement> Document::title_element()
 void Document::update_has_mutation_listener()
 {
     auto& page = this->page();
+    m_document_core.accessibility_interested = page.accessibility_interested();
     if (page.accessibility_interested() || page.listen_for_dom_mutations() || RustFFI::rust_translation_has_translator(this))
         m_document_core.flags |= RustFFI::DOCUMENT_HAS_MUTATION_LISTENER;
     else
@@ -1879,8 +1531,8 @@ void Document::set_id(HTML::CrossProcessId id)
 void Document::set_url(URL::URL const& url)
 {
     // Link URLs resolve against the document's URL.
-    if (m_accessibility_record_cache)
-        m_accessibility_record_cache->clear();
+    if (m_document_core.accessibility_interested)
+        RustFFI::rust_accessibility_forget_records(this);
     // OPTIMIZATION: Avoid unnecessary work if the URL is already set.
     if (m_url == url)
         return;
@@ -1902,7 +1554,7 @@ void Document::set_url(URL::URL const& url)
 }
 
 // https://html.spec.whatwg.org/multipage/urls-and-fetching.html#fallback-base-url
-URL::URL Document::fallback_base_url() const
+URL::URL const& Document::fallback_base_url() const
 {
     // 1. If document's URL matches about:blank or matches about:srcdoc, and document's about base URL is non-null,
     //    then return document's about base URL.
@@ -1914,7 +1566,7 @@ URL::URL Document::fallback_base_url() const
 }
 
 // https://html.spec.whatwg.org/multipage/urls-and-fetching.html#document-base-url
-URL::URL Document::base_url() const
+URL::URL const& Document::base_url() const
 {
     // 1. If document has a descendant base element that has an href attribute, then return the frozen base URL of the
     //    first such base element in tree order.
@@ -1951,50 +1603,12 @@ String const& Document::serialized_base_url() const
     return *m_serialized_base_url;
 }
 
-HoverLinkReporter& Document::hover_link_reporter()
-{
-    if (!m_hover_link_reporter)
-        m_hover_link_reporter = HoverLinkReporter::create(page().hover_link(), unique_id());
-    return *m_hover_link_reporter;
-}
-
-void Document::update_hover_link_base()
-{
-    auto& reporter = hover_link_reporter();
-    auto encoding = encoding_or_default();
-    if (!reporter.resolves_as(serialized_base_url(), encoding))
-        reporter.set_base(base_url(), move(encoding));
-}
-
-// https://html.spec.whatwg.org/multipage/urls-and-fetching.html#encoding-parsing-a-url
 Optional<URL::URL> Document::encoding_parse_url(Utf16View url) const
 {
-    // 1. Let encoding be UTF-8.
-    // 2. If environment is a Document object, then set encoding to environment's character encoding.
-    auto encoding = encoding_or_default();
-
-    // 3. Otherwise, if environment's relevant global object is a Window object, set encoding to environment's relevant
-    //    global object's associated Document's character encoding.
-
-    // 4. Let baseURL be environment's base URL, if environment is a Document object; otherwise environment's API base URL.
-    auto base_url = this->base_url();
-
-    // 5. Return the result of applying the URL parser to url, with baseURL and encoding.
-    return DOMURL::parse(url, base_url, encoding.utf16_view());
-}
-
-// https://html.spec.whatwg.org/multipage/urls-and-fetching.html#encoding-parsing-and-serializing-a-url
-Optional<Utf16String> Document::encoding_parse_and_serialize_url(Utf16View url) const
-{
-    // 1. Let url be the result of encoding-parsing a URL given url, relative to environment.
-    auto parsed_url = encoding_parse_url(url);
-
-    // 2. If url is failure, then return failure.
-    if (!parsed_url.has_value())
+    URL::URL result;
+    if (!RustFFI::rust_dom_document_encoding_parse_url(this, HTML::utf16_view_to_ffi(url), &result, URL::URL::set_from_rust_callback))
         return {};
-
-    // 3. Return the result of applying the URL serializer to url.
-    return utf16_string_from_url_ascii(parsed_url->serialize());
+    return result;
 }
 
 void Document::invalidate_layout_tree(InvalidateLayoutTreeReason reason)
@@ -2127,13 +1741,10 @@ void Document::after_layout_commit(Layout::BegunRead const& read, LayoutTreeChan
     // NB: Called during layout update.
     set_needs_to_record_display_list();
 
-    // A tree update can replace layout nodes referenced by selection state.
-    if (auto range = get_selection()->range())
-        RustFFI::rust_paint_selection_states(this, layout_node_arena().host(), &read, range.ptr());
-    collapse_find_in_page_active_match_if_its_text_changed();
-    remove_find_in_page_highlighted_matches_whose_text_changed();
-    recompute_search_text_paint_states(read);
-    recompute_spelling_error_paint_states(read);
+    if (RustFFI::rust_dom_update_highlights_after_layout_commit(this, &read)) {
+        if (auto find_in_page_session = page().find_in_page_session())
+            web_page_find_in_page_did_drop_highlighted_matches(find_in_page_session.ptr());
+    }
 
     // Broadcast the current viewport rect to any new committed boxes, so they know whether
     // they're visible or not.
@@ -2792,8 +2403,6 @@ void Document::set_quirks_mode(QuirksMode mode)
 
     // Quirks mode changes how id and class selectors match, so cached query results must not survive it.
     bump_dom_tree_version();
-    if (m_query_selector_result_cache)
-        m_query_selector_result_cache->clear();
 
     // The data that new elements can adopt holds declarations of style attributes parsed in the old mode.
     drop_shared_element_data_cache();
@@ -3404,277 +3013,9 @@ Layout::Node* Document::highlighted_layout_node(Layout::BegunRead const& read)
     return element.pseudo_element_unsafe_layout_node(read, m_highlighted_pseudo_element.value());
 }
 
-static Node* find_common_flat_tree_ancestor(Node* a, Node* b)
+void RustFFI::web_dom_document_set_hovered_node(Node const* document, Node const* node)
 {
-    if (!a || !b)
-        return nullptr;
-
-    if (a == b)
-        return a;
-
-    GC::RootHashTable<Node*> ancestors;
-    for (auto* node = a; node; node = node->flat_tree_parent())
-        ancestors.set(node);
-
-    for (auto* node = b; node; node = node->flat_tree_parent()) {
-        if (ancestors.contains(node))
-            return node;
-    }
-
-    return nullptr;
-}
-
-static void populate_mouse_event_options_from_hover_event_data(UIEvents::MouseEventOptions& options, HoverEventData const& hover_event_data, GC::Ptr<HTML::WindowProxy> window_proxy)
-{
-    options.ctrl_key = hover_event_data.modifiers & UIEvents::KeyModifier::Mod_Ctrl;
-    options.shift_key = hover_event_data.modifiers & UIEvents::KeyModifier::Mod_Shift;
-    options.alt_key = hover_event_data.modifiers & UIEvents::KeyModifier::Mod_Alt;
-    options.meta_key = hover_event_data.modifiers & UIEvents::KeyModifier::Mod_Super;
-    options.screen_x = hover_event_data.screen_position.x().to_double();
-    options.screen_y = hover_event_data.screen_position.y().to_double();
-    options.client_x = hover_event_data.viewport_position.x().to_double();
-    options.client_y = hover_event_data.viewport_position.y().to_double();
-    options.view = window_proxy;
-    // NB: Boundary events are not moves, so their movementX and movementY stay 0.
-    options.button = UIEvents::mouse_button_to_button_code(static_cast<UIEvents::MouseButton>(hover_event_data.button));
-    options.buttons = hover_event_data.buttons;
-}
-
-static CSSPixelPoint hover_event_page_offset(Optional<HoverEventData> const& hover_event_data)
-{
-    if (hover_event_data.has_value())
-        return hover_event_data->page_offset;
-    return {};
-}
-
-static CSSPixelPoint hover_event_offset_for_target(Layout::BegunRead const& read, Optional<HoverEventData> const& hover_event_data, Node const& target)
-{
-    if (!hover_event_data.has_value())
-        return {};
-
-    // Boundary events are dispatched in a batch, and earlier listeners in the batch can invalidate layout. The event
-    // offsets still need to be based on the layout tree that was used for the platform hit-test, so avoid helpers that
-    // assert layout is up to date.
-    auto* layout_node = target.unsafe_layout_node(read);
-    if (!layout_node)
-        return hover_event_data->viewport_position;
-
-    if (!Painting::has_committed_box(*layout_node))
-        return hover_event_data->viewport_position;
-
-    return Painting::mouse_event_offset(*layout_node, hover_event_data->viewport_position);
-}
-
-void Document::set_hovered_node(GC::Ptr<Node> node, Optional<HoverEventData> hover_event_data)
-{
-    dispatch_boundary_events(m_hovered_node, node, hover_event_data, BoundaryEventTypes::All);
-}
-
-void Document::dispatch_boundary_events(GC::Ptr<Node> old_hovered_node, GC::Ptr<Node> node, Optional<HoverEventData> hover_event_data, BoundaryEventTypes types, GC::Ptr<Node> removed_old_target_ancestor)
-{
-    // The style's hover follows the node the events hover. A hover beside the host may have moved it already, while
-    // the hovered node of the events stayed.
-    CSS::move_style_hover(*this, node);
-    m_hovered_node = node;
-    if (node)
-        note_pointer_boundary_target();
-    if (old_hovered_node == node && !removed_old_target_ancestor)
-        return;
-    Layout::ForcedReadScope read { *this };
-    // https://w3c.github.io/pointerevents/#firing-events-using-the-pointerevent-interface
-    // If the previousTarget at any point will no longer be connected, update the previousTarget to the nearest still
-    // connected parent following the event path corresponding to dispatching events to the previousTarget, and set the
-    // needsOverEvent flag to true.
-    // INTEROP: Other engines fire no out event at that parent, and no enter events at its ancestors, which the pointer
-    //          never left.
-    auto left_node = old_hovered_node ? old_hovered_node : removed_old_target_ancestor;
-    // AD-HOC: The boundary event steps in the Pointer Events spec walk the target's inclusive ancestors, which stop at
-    //         the shadow root and ignore slot assignment. Chromium and Gecko walk the flat tree instead, so content
-    //         assigned to a slot is inside the elements around that slot.
-    auto* common_ancestor = find_common_flat_tree_ancestor(left_node.ptr(), node.ptr());
-    GC::Ptr<HTML::WindowProxy> window_proxy;
-    if (auto navigable = this->navigable())
-        window_proxy = navigable->active_window_proxy();
-    auto page_offset = hover_event_page_offset(hover_event_data);
-
-    struct HoverEventTarget {
-        GC::Ref<Node> node;
-        CSSPixelPoint offset;
-
-        void visit_edges(GC::Cell::Visitor& visitor) { visitor.visit(node); }
-    };
-
-    auto make_hover_event_target = [&](Node& target) {
-        return HoverEventTarget { target, hover_event_offset_for_target(read, hover_event_data, target) };
-    };
-
-    // Boundary event listeners can invalidate layout while the batch is still being dispatched. Compute all offsets
-    // against the layout and paint trees from the original platform hit-test before firing the first event.
-    Optional<CSSPixelPoint> old_hovered_node_offset;
-    if (old_hovered_node)
-        old_hovered_node_offset = hover_event_offset_for_target(read, hover_event_data, *old_hovered_node);
-
-    Optional<CSSPixelPoint> hovered_node_offset;
-    if (node)
-        hovered_node_offset = hover_event_offset_for_target(read, hover_event_data, *node);
-
-    GC::RootVector<HoverEventTarget> left_ancestors;
-    for (auto* target = left_node.ptr(); target && target != common_ancestor; target = target->flat_tree_parent())
-        left_ancestors.append(make_hover_event_target(*target));
-
-    GC::RootVector<HoverEventTarget> entered_ancestors;
-    for (auto* target = node.ptr(); target && target != common_ancestor; target = target->flat_tree_parent())
-        entered_ancestors.append(make_hover_event_target(*target));
-
-    auto current_event_time_stamp = [&] {
-        return HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(*this));
-    };
-    auto create_pointer_event = [&](Utf16FlyString const& event_name, UIEvents::PointerEventOptions options, CSSPixelPoint offset) {
-        // https://w3c.github.io/pointerevents/#the-button-property
-        // Neither buttons nor touch/pen contact changed since last event
-        options.button = -1;
-        // https://w3c.github.io/pointerevents/#dom-pointerevent-pressure
-        options.pressure = options.buttons ? UIEvents::active_pressure_default_in_active_button_state : 0;
-        return UIEvents::create_pointer_event(event_name, options,
-            page_offset.x().to_double(), page_offset.y().to_double(),
-            offset.x().to_double(), offset.y().to_double(),
-            current_event_time_stamp());
-    };
-    auto create_mouse_event = [&](Utf16FlyString const& event_name, UIEvents::MouseEventOptions const& options, CSSPixelPoint offset) {
-        return UIEvents::create_mouse_event(event_name, options,
-            page_offset.x().to_double(), page_offset.y().to_double(),
-            offset.x().to_double(), offset.y().to_double(),
-            current_event_time_stamp());
-    };
-
-    // https://w3c.github.io/pointerevents/#the-pointerout-event
-    if (types != BoundaryEventTypes::Mouse && old_hovered_node && old_hovered_node != node) {
-        UIEvents::PointerEventOptions pointer_event_options;
-        pointer_event_options.bubbles = true;
-        pointer_event_options.cancelable = true;
-        pointer_event_options.composed = true;
-        pointer_event_options.related_target = node;
-        pointer_event_options.is_primary = true;
-        pointer_event_options.pointer_type = UIEvents::PointerTypes::Mouse;
-        pointer_event_options.view = window_proxy;
-        if (hover_event_data.has_value())
-            populate_mouse_event_options_from_hover_event_data(pointer_event_options, *hover_event_data, window_proxy);
-        auto offset = *old_hovered_node_offset;
-        auto event = create_pointer_event(UIEvents::EventNames::pointerout, move(pointer_event_options), offset);
-        old_hovered_node->dispatch_event(event);
-    }
-
-    // https://w3c.github.io/uievents/#mouseout
-    if (types != BoundaryEventTypes::Pointer && old_hovered_node && old_hovered_node != node) {
-        UIEvents::MouseEventOptions mouse_event_options;
-        mouse_event_options.bubbles = true;
-        mouse_event_options.cancelable = true;
-        mouse_event_options.composed = true;
-        mouse_event_options.related_target = node;
-        mouse_event_options.view = window_proxy;
-        if (hover_event_data.has_value())
-            populate_mouse_event_options_from_hover_event_data(mouse_event_options, *hover_event_data, window_proxy);
-        auto offset = *old_hovered_node_offset;
-        auto event = create_mouse_event(UIEvents::EventNames::mouseout, mouse_event_options, offset);
-        old_hovered_node->dispatch_event(event);
-    }
-
-    // https://w3c.github.io/pointerevents/#the-pointerleave-event
-    if (types != BoundaryEventTypes::Mouse && !left_ancestors.is_empty()) {
-        for (auto const& target : left_ancestors) {
-            UIEvents::PointerEventOptions pointer_event_options;
-            pointer_event_options.related_target = node;
-            pointer_event_options.is_primary = true;
-            pointer_event_options.pointer_type = UIEvents::PointerTypes::Mouse;
-            pointer_event_options.view = window_proxy;
-            if (hover_event_data.has_value())
-                populate_mouse_event_options_from_hover_event_data(pointer_event_options, *hover_event_data, window_proxy);
-            auto offset = target.offset;
-            auto event = create_pointer_event(UIEvents::EventNames::pointerleave, move(pointer_event_options), offset);
-            target.node->dispatch_event(event);
-        }
-    }
-
-    // https://w3c.github.io/uievents/#mouseleave
-    if (types != BoundaryEventTypes::Pointer && !left_ancestors.is_empty()) {
-        for (auto const& target : left_ancestors) {
-            UIEvents::MouseEventOptions mouse_event_options;
-            mouse_event_options.related_target = node;
-            if (hover_event_data.has_value())
-                populate_mouse_event_options_from_hover_event_data(mouse_event_options, *hover_event_data, window_proxy);
-            auto offset = target.offset;
-            auto event = create_mouse_event(UIEvents::EventNames::mouseleave, mouse_event_options, offset);
-            target.node->dispatch_event(event);
-        }
-    }
-
-    // https://w3c.github.io/pointerevents/#the-pointerover-event
-    if (types != BoundaryEventTypes::Mouse && node && node != old_hovered_node) {
-        UIEvents::PointerEventOptions pointer_event_options;
-        pointer_event_options.bubbles = true;
-        pointer_event_options.cancelable = true;
-        pointer_event_options.composed = true;
-        pointer_event_options.related_target = old_hovered_node;
-        pointer_event_options.is_primary = true;
-        pointer_event_options.pointer_type = UIEvents::PointerTypes::Mouse;
-        pointer_event_options.view = window_proxy;
-        if (hover_event_data.has_value())
-            populate_mouse_event_options_from_hover_event_data(pointer_event_options, *hover_event_data, window_proxy);
-        auto offset = *hovered_node_offset;
-        auto event = create_pointer_event(UIEvents::EventNames::pointerover, move(pointer_event_options), offset);
-        node->dispatch_event(event);
-    }
-
-    // https://w3c.github.io/uievents/#mouseover
-    if (types != BoundaryEventTypes::Pointer && node && node != old_hovered_node) {
-        UIEvents::MouseEventOptions mouse_event_options;
-        mouse_event_options.bubbles = true;
-        mouse_event_options.cancelable = true;
-        mouse_event_options.composed = true;
-        mouse_event_options.related_target = old_hovered_node;
-        mouse_event_options.view = window_proxy;
-        if (hover_event_data.has_value())
-            populate_mouse_event_options_from_hover_event_data(mouse_event_options, *hover_event_data, window_proxy);
-        auto offset = *hovered_node_offset;
-        auto event = create_mouse_event(UIEvents::EventNames::mouseover, mouse_event_options, offset);
-        node->dispatch_event(event);
-    }
-
-    // https://w3c.github.io/pointerevents/#the-pointerenter-event
-    // https://w3c.github.io/uievents/#mouseenter
-    // Enter events are dispatched from ancestor to descendant.
-    // Leave events are dispatched in the opposite order.
-    if (!entered_ancestors.is_empty()) {
-        for (auto target : entered_ancestors.in_reverse()) {
-            auto offset = target.offset;
-            if (types != BoundaryEventTypes::Mouse) {
-                UIEvents::PointerEventOptions pointer_event_options;
-                pointer_event_options.related_target = old_hovered_node;
-                pointer_event_options.is_primary = true;
-                pointer_event_options.pointer_type = UIEvents::PointerTypes::Mouse;
-                pointer_event_options.view = window_proxy;
-                if (hover_event_data.has_value())
-                    populate_mouse_event_options_from_hover_event_data(pointer_event_options, *hover_event_data, window_proxy);
-                auto pointer_event = create_pointer_event(UIEvents::EventNames::pointerenter, move(pointer_event_options), offset);
-                target.node->dispatch_event(pointer_event);
-            }
-            if (types != BoundaryEventTypes::Pointer) {
-                UIEvents::MouseEventOptions mouse_event_options;
-                mouse_event_options.related_target = old_hovered_node;
-                if (hover_event_data.has_value())
-                    populate_mouse_event_options_from_hover_event_data(mouse_event_options, *hover_event_data, window_proxy);
-                auto mouse_event = create_mouse_event(UIEvents::EventNames::mouseenter, mouse_event_options, offset);
-                target.node->dispatch_event(mouse_event);
-            }
-        }
-    }
-}
-
-GC::Ref<CSS::HighlightRegistry> Document::highlight_registry()
-{
-    if (!m_highlight_registry)
-        m_highlight_registry = CSS::HighlightRegistry::create(*this);
-    return *m_highlight_registry;
+    const_cast<Document&>(as<Document>(*document)).set_hovered_node(const_cast<Node*>(node));
 }
 
 void Document::set_source(Utf16String source)
@@ -3710,6 +3051,24 @@ HTML::EnvironmentSettingsObject& Document::relevant_settings_object() const
         return window->relevant_settings_object();
     auto& global_scope = HTML::relevant_window_or_worker_global_scope(*m_relevant_global_event_target);
     return HTML::relevant_settings_object(global_scope);
+}
+
+RustFfiHtmlUtf16View RustFFI::web_dom_document_encoding(Node const* node)
+{
+    auto const& document = as<Document>(*node);
+    if (!document.has_encoding())
+        return {};
+    return HTML::utf16_view_to_ffi(document.encoding().value().utf16_view());
+}
+
+URL::FFI::RustUrl RustFFI::web_dom_document_base_url(Node const* document)
+{
+    return as<Document>(*document).base_url().to_rust();
+}
+
+URL::FFI::RustUrl RustFFI::web_dom_document_fallback_base_url(Node const* document)
+{
+    return as<Document>(*document).fallback_base_url().to_rust();
 }
 
 bool RustFFI::web_dom_document_content_type_is_xhtml(Node* document)
@@ -3761,6 +3120,16 @@ void RustFFI::web_dom_document_report_navigable_state_to_remote_container(Node* 
         navigable->report_state_to_remote_container();
 }
 
+void RustFFI::web_dom_document_increment_number_of_pending_style_sheet_requests(Node* document)
+{
+    as<Document>(*document).increment_number_of_pending_style_sheet_requests();
+}
+
+void RustFFI::web_dom_document_decrement_number_of_pending_style_sheet_requests(Node* document)
+{
+    as<Document>(*document).decrement_number_of_pending_style_sheet_requests();
+}
+
 DocumentType const* Document::doctype() const
 {
     return first_child_of_type<DocumentType>();
@@ -3796,8 +3165,6 @@ void RustFFI::web_dom_document_did_change_focused_area(Node* document, Node* foc
 
 void Document::did_change_focused_area(GC::Ptr<Node> node)
 {
-    set_needs_highlight_style_update(CSS::PseudoElement::Selection);
-
     auto* new_focused_element = as_if<Element>(node.ptr());
     if (new_focused_element)
         new_focused_element->did_receive_focus();
@@ -4524,7 +3891,7 @@ void Document::report_finished_loading()
         navigable->restore_pending_persisted_state_for_completed_document(*this);
     if (navigable && navigable->is_traversable()) {
         if (!is_decoded_svg()) {
-            HTML::HTMLLinkElement::load_fallback_favicon_if_needed(*this);
+            HTML::load_fallback_favicon_if_needed(*this);
             navigable->page().client().page_did_finish_loading(navigable->id(), id());
         }
     } else {
@@ -4876,57 +4243,6 @@ void Document::update_the_visibility_state(HTML::VisibilityState visibility_stat
     }
 }
 
-Document::VisualViewportState Document::visual_viewport_state()
-{
-    auto const& visual_viewport = *this->visual_viewport();
-    return { visual_viewport.scale(), { visual_viewport.width(), visual_viewport.height() } };
-}
-
-bool Document::has_resize_steps_to_run()
-{
-    return m_last_viewport_size != viewport_rect().size().to_type<int>() || m_last_visual_viewport_state != visual_viewport_state();
-}
-
-// https://drafts.csswg.org/cssom-view/#document-run-the-resize-steps
-void Document::run_the_resize_steps()
-{
-    // 1. If doc’s viewport has had its width or height changed
-    //    (e.g. as a result of the user resizing the browser window, or changing the page zoom scale factor,
-    //    or an iframe element’s dimensions are changed) since the last time these steps were run,
-    //    fire an event named resize at the Window object associated with doc.
-    // 2. If the VisualViewport associated with doc has had its scale, width, or height properties changed
-    //    since the last time these steps were run, fire an event named resize at the VisualViewport.
-
-    auto viewport_size = viewport_rect().size().to_type<int>();
-    auto visual_viewport_state = this->visual_viewport_state();
-    bool is_initial_size = !m_last_viewport_size.has_value();
-
-    bool viewport_size_changed = m_last_viewport_size != viewport_size;
-    bool visual_viewport_state_changed = m_last_visual_viewport_state != visual_viewport_state;
-
-    if (!viewport_size_changed && !visual_viewport_state_changed)
-        return;
-
-    m_last_viewport_size = viewport_size;
-    m_last_visual_viewport_state = visual_viewport_state;
-
-    if (!is_initial_size) {
-        if (viewport_size_changed) {
-            auto window_resize_event = DOM::Event::create(
-                UIEvents::EventNames::resize,
-                HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(*this)));
-            window()->dispatch_event(window_resize_event);
-        }
-
-        if (visual_viewport_state_changed) {
-            auto visual_viewport_resize_event = DOM::Event::create(
-                UIEvents::EventNames::resize,
-                HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(*this)));
-            visual_viewport()->event_target()->dispatch_event(visual_viewport_resize_event);
-        }
-    }
-}
-
 void Document::schedule_marquee_frame(GC::Ref<Element> marquee, u64 generation)
 {
     m_pending_marquee_frames.append({ marquee, generation });
@@ -5016,21 +4332,6 @@ void Document::note_matching_dark_color_scheme_query()
         set_needs_repaint(InvalidateDisplayList::PaintCommands);
 }
 
-void Document::add_media_query_list(GC::Ref<CSS::MediaQueryList> media_query_list)
-{
-    // NB: A list that was collected leaves an entry that only the next evaluation of the lists removes, which a document
-    //     that gets no rendering updates never runs. Remove them before the vector grows, and leave it at least half
-    //     empty, so that this takes constant time per list on average. A change listener that runs while the lists are
-    //     evaluated only appends, as the evaluation walks the vector by index.
-    if (!m_evaluating_media_query_lists && m_media_query_lists.size() == m_media_query_lists.capacity()) {
-        m_media_query_lists.remove_all_matching([](auto& it) { return !it; });
-        if (m_media_query_lists.size() > m_media_query_lists.capacity() / 2)
-            m_media_query_lists.ensure_capacity(m_media_query_lists.capacity() * 2);
-    }
-    m_media_query_lists.append(media_query_list);
-    m_needs_media_query_list_evaluation = true;
-}
-
 static constexpr CSS::Parser::ValueParserFFI::FfiSteadyViewport every_viewport {
     .wider_than = -AK::Infinity<double>,
     .narrower_than = AK::Infinity<double>,
@@ -5041,28 +4342,17 @@ static constexpr CSS::Parser::ValueParserFFI::FfiSteadyViewport every_viewport {
 // https://drafts.csswg.org/cssom-view/#evaluate-media-queries-and-report-changes
 void Document::evaluate_media_queries_and_report_changes()
 {
-    if (!m_needs_media_query_list_evaluation && !m_needs_media_rule_evaluation)
+    if (!m_document_core.needs_media_query_list_evaluation && !m_needs_media_rule_evaluation)
         return;
 
-    bool evaluate_media_query_lists = m_needs_media_query_list_evaluation;
-    m_needs_media_query_list_evaluation = false;
+    bool evaluate_media_query_lists = m_document_core.needs_media_query_list_evaluation;
+    m_document_core.needs_media_query_list_evaluation = false;
 
     if (evaluate_media_query_lists) {
         m_steady_viewport_for_media_query_lists = every_viewport;
         update_favicon(HTML::FaviconChangeCause::MediaQuery);
 
-        // NOTE: Not in the spec, but we take this opportunity to prune null WeakPtrs.
-        m_media_query_lists.remove_all_matching([](auto& it) {
-            return !it;
-        });
-
-        // 1. For each MediaQueryList object target that has doc as its document,
-        //    in the order they were created, oldest first, run these substeps:
-        TemporaryChange evaluating_media_query_lists { m_evaluating_media_query_lists, true };
-        for (auto& media_query_list_ptr : m_media_query_lists) {
-            if (GC::Ptr<CSS::MediaQueryList> media_query_list = media_query_list_ptr.ptr())
-                media_query_list->evaluate_and_report_change();
-        }
+        web_media_query_lists_evaluate_and_report_changes(this);
 
         for_each_viewport_client([](ViewportClient& client) {
             client.did_evaluate_media_queries();
@@ -5081,7 +4371,7 @@ void Document::set_needs_media_query_evaluation_for_viewport_change()
         return window && window->inner_width() > steady.wider_than && window->inner_width() < steady.narrower_than
             && window->inner_height() > steady.taller_than && window->inner_height() < steady.shorter_than;
     };
-    m_needs_media_query_list_evaluation |= !is_steady(m_steady_viewport_for_media_query_lists);
+    m_document_core.needs_media_query_list_evaluation |= !is_steady(m_steady_viewport_for_media_query_lists);
     m_needs_media_rule_evaluation |= !is_steady(m_steady_viewport_for_media_rules);
 }
 
@@ -5194,7 +4484,7 @@ void Document::unregister_document_observer(Badge<DocumentObserver>, DocumentObs
     VERIFY(was_removed);
 }
 
-void Document::increment_number_of_pending_style_sheet_requests(Badge<DocumentLoadEventDelayer>)
+void Document::increment_number_of_pending_style_sheet_requests()
 {
     ++m_number_of_pending_style_sheet_requests;
     set_rendering_pending(*this, RenderingPendingReason::StyleSheetLoads, m_number_of_pending_style_sheet_requests + m_pending_css_import_rules.size());
@@ -5202,7 +4492,7 @@ void Document::increment_number_of_pending_style_sheet_requests(Badge<DocumentLo
     page().client().request_frame_for(*this);
 }
 
-void Document::decrement_number_of_pending_style_sheet_requests(Badge<DocumentLoadEventDelayer>)
+void Document::decrement_number_of_pending_style_sheet_requests()
 {
     VERIFY(m_number_of_pending_style_sheet_requests);
     --m_number_of_pending_style_sheet_requests;
@@ -5320,21 +4610,22 @@ static GC::Ptr<HTML::HTMLLinkElement> select_favicon(Document& document)
     // declared in tree order at the time that the user agent collected the list of icons.
     GC::Ptr<HTML::HTMLLinkElement> selected;
     head->for_each_in_subtree_of_type<HTML::HTMLLinkElement>([&](auto& link) {
-        if (!link.has_loaded_icon())
+        auto favicon = HTML::Favicon::of_link_element(link);
+        if (!favicon)
             return TraversalDecision::Continue;
-        auto media = link.media();
+        auto media = link.get_attribute_value(HTML::AttributeNames::media);
         if (!media.is_empty() && !CSS::RustMediaList::parse(media).evaluate(document))
             return TraversalDecision::Continue;
-        if (!selected || link.associated_favicon()->bitmap->size().area() >= selected->associated_favicon()->bitmap->size().area())
+        if (!selected || favicon->bitmap().size().area() >= HTML::Favicon::of_link_element(*selected)->bitmap().size().area())
             selected = link;
         return TraversalDecision::Continue;
     });
     return selected;
 }
 
-void Document::set_fallback_svg_favicon(HTML::DecodedImageData& image, NonnullRefPtr<Gfx::Bitmap const> bitmap, URL::URL icon_url, CSS::PreferredColorScheme color_scheme)
+void Document::set_fallback_svg_favicon(GC::Ptr<HTML::Favicon> favicon)
 {
-    m_fallback_svg_favicon = FallbackSVGFavicon { image, move(bitmap), move(icon_url), color_scheme };
+    m_fallback_svg_favicon = favicon;
 }
 
 void Document::update_favicon(HTML::FaviconChangeCause cause)
@@ -5347,29 +4638,22 @@ void Document::update_favicon(HTML::FaviconChangeCause cause)
     bool changed = link.ptr() != m_active_favicon.ptr();
     m_active_favicon = link;
     if (link) {
-        if (!link->update_svg_icon_for_color_scheme() && !changed && cause == HTML::FaviconChangeCause::MediaQuery)
+        auto& favicon = *HTML::Favicon::of_link_element(*link);
+        if (!favicon.update_svg_for_color_scheme(page().preferred_color_scheme()) && !changed && cause == HTML::FaviconChangeCause::MediaQuery)
             return;
-        auto const& favicon = *link->associated_favicon();
-        navigable->page().client().page_did_change_favicon(id(), favicon.url, *favicon.bitmap, cause);
+        navigable->page().client().page_did_change_favicon(id(), favicon.url(), favicon.bitmap(), cause);
         return;
     }
 
-    if (!m_fallback_svg_favicon.has_value()) {
+    if (!m_fallback_svg_favicon) {
         if (changed)
             navigable->page().client().page_did_change_favicon(id(), {}, {}, cause);
         return;
     }
-    auto& fallback = *m_fallback_svg_favicon;
-    auto color_scheme = page().preferred_color_scheme();
-    if (fallback.color_scheme != color_scheme) {
-        if (auto bitmap = HTML::HTMLLinkElement::rasterize_svg_favicon(*fallback.image, color_scheme)) {
-            fallback.bitmap = bitmap.release_nonnull();
-            fallback.color_scheme = color_scheme;
-            changed = true;
-        }
-    }
+    if (m_fallback_svg_favicon->update_svg_for_color_scheme(page().preferred_color_scheme()))
+        changed = true;
     if (changed)
-        navigable->page().client().page_did_change_favicon(id(), fallback.url, *fallback.bitmap, cause);
+        navigable->page().client().page_did_change_favicon(id(), m_fallback_svg_favicon->url(), m_fallback_svg_favicon->bitmap(), cause);
 }
 
 void Document::set_window(HTML::Window& window)
@@ -5673,11 +4957,8 @@ void Document::destroy()
     abort();
 
     m_page->notifications_document_destroyed(*this);
-    if (!m_find_in_page_highlighted_matches.is_empty()) {
-        set_find_in_page_highlighted_matches({});
-        if (!page().has_find_in_page_highlighted_matches())
-            page().stop_dimming_for_find_in_page();
-    }
+    if (auto find_in_page_session = m_page->find_in_page_session())
+        web_page_find_in_page_forget_document(find_in_page_session.ptr(), this);
     stop_compositor_animation_timers();
     cancel_active_refresh();
 
@@ -6326,404 +5607,6 @@ GC::Ref<DOM::Document> Document::appropriate_template_contents_owner_document()
     return *this;
 }
 
-Utf16String Document::dump_accessibility_tree_as_json()
-{
-    return accessibility_tree_as_json(*this);
-}
-
-AccessibilityChangeTracker::Change Document::build_accessibility_tree_change(AccessibilityChangeTracker& tracker, bool whole_tree)
-{
-    auto document_id = static_cast<i64>(unique_id().value());
-    AccessibilityChangeTracker::Change change;
-    change.is_whole_tree = whole_tree || tracker.needs_whole_tree(document_id);
-    tracker.begin(document_id, change.is_whole_tree);
-    DOM::build_accessibility_node_data(*this, change.nodes, &tracker);
-    change.removed_ids = tracker.end();
-    return change;
-}
-
-Vector<WebView::AccessibilityNodeData> Document::build_accessibility_node_data()
-{
-    Vector<WebView::AccessibilityNodeData> nodes;
-    DOM::build_accessibility_node_data(*this, nodes, nullptr);
-    return nodes;
-}
-
-Document::CachedAccessibleText const* Document::cached_accessible_text(Element const& element) const
-{
-    return m_cached_accessible_text.get(element.unique_id()).map([](auto& text) { return &text; }).value_or(nullptr);
-}
-
-void Document::cache_accessible_text(Element const& element, CachedAccessibleText text) const
-{
-    auto id = element.unique_id();
-    m_cached_accessible_text.set(id, move(text));
-
-    // An element's name and description can come from nodes other than its inclusive ancestors and descendants. A
-    // labelable element's come from its label elements.
-    if (auto const* html_element = as_if<HTML::HTMLElement>(element); html_element && html_element->is_labelable())
-        m_cached_accessible_text_depending_on_labels.set(id);
-
-    // An element's come from the elements it references by ID with aria-labelledby or aria-describedby.
-    auto referenced_any_id = false;
-    for (auto const& attribute : { ARIA::AttributeNames::aria_labelled_by, ARIA::AttributeNames::aria_described_by }) {
-        auto value = element.get_attribute(attribute);
-        if (!value.has_value())
-            continue;
-        // The attribute is a list of IDs separated by ASCII whitespace.
-        auto view = value->utf16_view();
-        size_t token_start = 0;
-        for (size_t i = 0; i <= view.length_in_code_units(); ++i) {
-            if (i < view.length_in_code_units() && !is_ascii_space(view.code_unit_at(i)))
-                continue;
-            if (i > token_start) {
-                m_ids_referenced_by_cached_accessible_text.set(Utf16FlyString::from_utf16(view.substring_view(token_start, i - token_start)));
-                referenced_any_id = true;
-            }
-            token_start = i + 1;
-        }
-    }
-    if (referenced_any_id)
-        m_cached_accessible_text_depending_on_referenced_ids.set(id);
-
-    // And the elements set through element reflection or ElementInternals can be anywhere, so they're dropped on any
-    // change at all.
-    if (element.aria_labelled_by_elements().has_value() || element.aria_described_by_elements().has_value() || element.is_custom())
-        m_cached_accessible_text_depending_on_any_node.set(id);
-}
-
-u64 Document::restore_accessibility_record(Node const& node, WebView::AccessibilityNodeData& data) const
-{
-    if (!m_accessibility_record_cache || m_accessibility_caches_bypassed)
-        return 0;
-    m_accessibility_record_cache->drop_subtrees_to_drop();
-    auto it = m_accessibility_record_cache->records.find(node.unique_id());
-    if (it == m_accessibility_record_cache->records.end())
-        return 0;
-    it->value.data.restore(it->key, data);
-    return it->value.version;
-}
-
-u64 Document::cache_accessibility_record(Node const& node, WebView::AccessibilityNodeData const& record) const
-{
-    if (m_accessibility_caches_bypassed)
-        return 0;
-    if (!m_accessibility_record_cache)
-        m_accessibility_record_cache = make<AccessibilityRecordCache>();
-    m_accessibility_record_cache->drop_subtrees_to_drop();
-    auto version = m_accessibility_record_cache->next_version++;
-    m_accessibility_record_cache->records.set(node.unique_id(), { KeptAccessibilityNodeData { record }, version, {} });
-    return version;
-}
-
-void Document::intern_accessibility_text_style(WebView::AccessibilityShared<WebView::AccessibilityTextStyle>& style) const
-{
-    if (!m_accessibility_record_cache || m_accessibility_caches_bypassed || style.is_default())
-        return;
-    auto& cache = *m_accessibility_record_cache;
-    if (auto it = cache.text_styles.find(style); it != cache.text_styles.end()) {
-        style = *it;
-        return;
-    }
-    if (cache.text_styles.size() >= max(cache.text_styles_size_after_trim * 2, static_cast<size_t>(256))) {
-        cache.text_styles.remove_all_matching([](auto const& kept) { return kept.ref_count() == 1; });
-        cache.text_styles_size_after_trim = cache.text_styles.size();
-    }
-    cache.text_styles.set(style);
-}
-
-Document::CachedTextGeometry const* Document::cached_text_geometry(Node const& node) const
-{
-    if (!m_accessibility_record_cache || m_accessibility_caches_bypassed)
-        return nullptr;
-    m_accessibility_record_cache->drop_subtrees_to_drop();
-    auto it = m_accessibility_record_cache->records.find(node.unique_id());
-    if (it == m_accessibility_record_cache->records.end() || !it->value.text_geometry)
-        return nullptr;
-    return it->value.text_geometry.ptr();
-}
-
-u64 Document::cache_text_geometry(Node const& node, CachedTextGeometry geometry) const
-{
-    // The geometry goes with the node's record, so whatever drops the record drops the geometry too.
-    if (!m_accessibility_record_cache || m_accessibility_caches_bypassed)
-        return 0;
-    m_accessibility_record_cache->drop_subtrees_to_drop();
-    auto it = m_accessibility_record_cache->records.find(node.unique_id());
-    if (it == m_accessibility_record_cache->records.end())
-        return 0;
-    geometry.version = m_accessibility_record_cache->next_version++;
-    auto version = geometry.version;
-    it->value.text_geometry = make<CachedTextGeometry>(move(geometry));
-    return version;
-}
-
-static bool is_table_structure(Element const& element)
-{
-    return is<HTML::HTMLTableElement>(element) || is<HTML::HTMLTableSectionElement>(element)
-        || is<HTML::HTMLTableRowElement>(element) || is<HTML::HTMLTableCellElement>(element)
-        || is<HTML::HTMLTableCaptionElement>(element) || is<HTML::HTMLTableColElement>(element);
-}
-
-void Document::invalidate_cached_accessibility_data(Node const& node, Optional<Utf16FlyString> const& attribute_name, ReadonlySpan<GC::Ref<Node>> added_nodes, ReadonlySpan<GC::Ref<Node>> removed_nodes)
-{
-    auto* records = m_accessibility_record_cache ? &m_accessibility_record_cache->records : nullptr;
-    if (m_cached_accessible_text.is_empty() && (!records || records->is_empty()))
-        return;
-    auto drop_text_and_record = [&](UniqueNodeID id) {
-        m_cached_accessible_text.remove(id);
-        if (records)
-            records->remove(id);
-    };
-    auto drop_records_of_subtree = [&](Node const& root) {
-        if (!records || records->is_empty())
-            return;
-        m_accessibility_record_cache->subtrees_to_drop.set(root.unique_id());
-    };
-
-    auto touches_labels = false;
-    auto touches_referenced_ids = false;
-    auto touches_table_structure = false;
-    auto touches_base_url = false;
-    auto touches_legend = false;
-    auto note_element = [&](Element const& element) {
-        if (is<HTML::HTMLLabelElement>(element))
-            touches_labels = true;
-        if (auto const* html_element = as_if<HTML::HTMLElement>(element); html_element && html_element->is_labelable())
-            touches_labels = true;
-        if (auto const& id = element.id(); id.has_value() && m_ids_referenced_by_cached_accessible_text.contains(*id))
-            touches_referenced_ids = true;
-        if (is_table_structure(element))
-            touches_table_structure = true;
-        if (is<HTML::HTMLBaseElement>(element))
-            touches_base_url = true;
-        if (is<HTML::HTMLLegendElement>(element))
-            touches_legend = true;
-    };
-
-    // An element's name can come from its content, so a change to a node can change the name of every element that
-    // contains it, across shadow roots too. And so can the names that come from the label elements and the elements
-    // referenced by ID that contain it. Content comes from the flat tree, so the walk goes up the flat tree, and up the
-    // DOM from a node that isn't in it (an unassigned light child, e.g.).
-    auto note_ancestor = [&](Node const& ancestor) {
-        drop_text_and_record(ancestor.unique_id());
-        if (auto const* element = as_if<Element>(ancestor)) {
-            if (is<HTML::HTMLLabelElement>(*element))
-                touches_labels = true;
-            if (auto const& id = element->id(); id.has_value() && m_ids_referenced_by_cached_accessible_text.contains(*id))
-                touches_referenced_ids = true;
-        }
-    };
-    for (auto const* ancestor = &node; ancestor;) {
-        note_ancestor(*ancestor);
-        auto const* flat_tree_parent = ancestor->flat_tree_parent();
-        ancestor = flat_tree_parent ? flat_tree_parent : ancestor->parent_or_shadow_host();
-    }
-
-    if (attribute_name.has_value()) {
-        // Changing an ID or a label's for attribute can change which element a label or a reference goes to.
-        if (*attribute_name == HTML::AttributeNames::id || *attribute_name == HTML::AttributeNames::for_) {
-            touches_labels = true;
-            touches_referenced_ids = true;
-        }
-        // Some of an element's attributes can change the data of its descendants too: their roles (which can follow
-        // the element's role, and its name), whether they're disabled, whether they're editable, and a details
-        // element's summary's expanded state.
-        auto const& name = *attribute_name;
-        auto reaches_descendants = name == ARIA::AttributeNames::role || name == HTML::AttributeNames::disabled
-            || name == HTML::AttributeNames::contenteditable || name == ARIA::AttributeNames::aria_label
-            || name == ARIA::AttributeNames::aria_labelled_by || name == HTML::AttributeNames::title
-            || name == HTML::AttributeNames::open || name == HTML::AttributeNames::inert;
-        if (reaches_descendants)
-            drop_records_of_subtree(node);
-        if (*attribute_name == HTML::AttributeNames::colspan || *attribute_name == HTML::AttributeNames::rowspan
-            || *attribute_name == HTML::AttributeNames::headers || *attribute_name == HTML::AttributeNames::scope
-            || *attribute_name == HTML::AttributeNames::span)
-            touches_table_structure = true;
-        if (is<HTML::HTMLBaseElement>(node) && *attribute_name == HTML::AttributeNames::href)
-            touches_base_url = true;
-    }
-
-    // And so can inserting or removing a label, a labelable element, or an element with a referenced ID.
-    for (auto const& added : added_nodes) {
-        added->for_each_shadow_including_inclusive_descendant([&](Node const& descendant) {
-            if (auto const* element = as_if<Element>(descendant))
-                note_element(*element);
-            return TraversalDecision::Continue;
-        });
-    }
-    for (auto const& removed : removed_nodes) {
-        // The data of a removed node is never asked for again (until it's inserted somewhere, as if new), so drop it.
-        removed->for_each_shadow_including_inclusive_descendant([&](Node const& descendant) {
-            drop_text_and_record(descendant.unique_id());
-            m_cached_accessible_text_depending_on_labels.remove(descendant.unique_id());
-            m_cached_accessible_text_depending_on_referenced_ids.remove(descendant.unique_id());
-            m_cached_accessible_text_depending_on_any_node.remove(descendant.unique_id());
-            if (auto const* element = as_if<Element>(descendant))
-                note_element(*element);
-            return TraversalDecision::Continue;
-        });
-    }
-
-    // A dependent element's name can decide its role (a region needs one), and its descendants' roles can follow its
-    // role (a header inside a region isn't a banner), so their records go too.
-    auto drop = [&](HashTable<UniqueNodeID>& ids) {
-        for (auto id : ids) {
-            drop_text_and_record(id);
-            if (auto* dependent = Node::from_unique_id(id))
-                drop_records_of_subtree(*dependent);
-        }
-        ids.clear();
-    };
-    if (touches_labels)
-        drop(m_cached_accessible_text_depending_on_labels);
-    if (touches_referenced_ids) {
-        drop(m_cached_accessible_text_depending_on_referenced_ids);
-        m_ids_referenced_by_cached_accessible_text.clear();
-    }
-    drop(m_cached_accessible_text_depending_on_any_node);
-
-    // A cell's place in its table, and the headers it reports, come from the rows and cells around it.
-    if (touches_table_structure) {
-        for (auto const* ancestor = &node; ancestor; ancestor = ancestor->parent()) {
-            if (is<HTML::HTMLTableElement>(*ancestor)) {
-                drop_records_of_subtree(*ancestor);
-                break;
-            }
-        }
-    }
-
-    // Whether a fieldset disables a control can depend on which of its legends is first.
-    if (touches_legend) {
-        for (auto const* ancestor = &node; ancestor; ancestor = ancestor->parent()) {
-            if (is<HTML::HTMLFieldSetElement>(*ancestor)) {
-                drop_records_of_subtree(*ancestor);
-                break;
-            }
-        }
-    }
-
-    // Link URLs resolve against the document's base URL.
-    if (touches_base_url && records)
-        m_accessibility_record_cache->clear();
-}
-
-void Document::invalidate_cached_accessibility_records_after_style_change(Element const& element)
-{
-    if (!m_accessibility_record_cache)
-        return;
-    auto& records = m_accessibility_record_cache->records;
-
-    // A style change can change the states an element reports (the ones its style follows through pseudo-classes, like
-    // :checked), and the formatting its text reports.
-    records.remove(element.unique_id());
-    for (auto const* child = element.first_child(); child; child = child->next_sibling()) {
-        if (child->is_text())
-            records.remove(child->unique_id());
-    }
-
-    // And an element in a shadow tree can be part of how its host presents its value (a range input's slider, e.g.).
-    for (auto const* shadow_root = as_if<ShadowRoot>(element.root()); shadow_root && shadow_root->host(); shadow_root = as_if<ShadowRoot>(shadow_root->host()->root()))
-        records.remove(shadow_root->host()->unique_id());
-}
-
-Vector<String> Document::cached_accessibility_record_mismatches()
-{
-    update_layout(UpdateLayoutReason::InspectAccessibilityTree);
-    if (!m_accessibility_record_cache)
-        return {};
-    // The build below bypasses the cache, so it doesn't drop the records that are waiting to be dropped.
-    m_accessibility_record_cache->drop_subtrees_to_drop();
-
-    // Leave out what every build computes again anyway.
-    auto kept_part = [](WebView::AccessibilityNodeData data) {
-        data.parent_id = -1;
-        data.child_ids.clear();
-        data.bounds = {};
-        data.is_focused = false;
-        data.text_geometry.clear();
-        data.caret_offset = -1;
-        data.selection_start = -1;
-        data.selection_end = -1;
-        if (data.details->text_control_selection_utf16.has_value()) {
-            data.details.ensure().text_control_selection_utf16.clear();
-            data.details.ensure().text_control_origin = {};
-        }
-        return data;
-    };
-
-    m_accessibility_caches_bypassed = true;
-    auto fresh = build_accessibility_node_data();
-    m_accessibility_caches_bypassed = false;
-
-    Vector<String> mismatches;
-    for (auto const& data : fresh) {
-        auto cached = m_accessibility_record_cache->records.find(UniqueNodeID { data.id });
-        if (cached == m_accessibility_record_cache->records.end())
-            continue;
-        WebView::AccessibilityNodeData restored;
-        cached->value.data.restore(cached->key, restored);
-        if (kept_part(move(restored)) == kept_part(data))
-            continue;
-        auto* node = Node::from_unique_id(UniqueNodeID { data.id });
-        auto const* element = as_if<Element>(node);
-        mismatches.append(MUST(String::formatted("{} \"{}\" (role {}): the kept data differs from computing it again",
-            element ? element->local_name().to_utf16_string().to_utf8() : "#text"_string, data.name, data.role)));
-    }
-    quick_sort(mismatches);
-    return mismatches;
-}
-
-Vector<String> Document::cached_text_geometry_mismatches()
-{
-    update_layout(UpdateLayoutReason::InspectAccessibilityTree);
-    if (!m_accessibility_record_cache)
-        return {};
-
-    // A build that reuses the kept geometry wherever it's still good, against one that computes all of it again.
-    auto kept = build_accessibility_node_data();
-    m_accessibility_caches_bypassed = true;
-    auto fresh = build_accessibility_node_data();
-    m_accessibility_caches_bypassed = false;
-
-    HashMap<i64, WebView::AccessibilityNodeData const*> fresh_by_id;
-    for (auto const& data : fresh)
-        fresh_by_id.set(data.id, &data);
-    Vector<String> mismatches;
-    for (auto const& data : kept) {
-        auto fresh_data = fresh_by_id.get(data.id);
-        if (!fresh_data.has_value())
-            continue;
-        auto const& computed = **fresh_data;
-        if (data.bounds == computed.bounds && data.text_geometry == computed.text_geometry)
-            continue;
-        mismatches.append(MUST(String::formatted("#text \"{}\": the kept geometry differs from computing it again", data.name)));
-    }
-    quick_sort(mismatches);
-    return mismatches;
-}
-
-Vector<String> Document::cached_accessible_text_mismatches()
-{
-    update_layout(UpdateLayoutReason::InspectAccessibilityTree);
-    Vector<String> mismatches;
-    for (auto const& [id, cached] : m_cached_accessible_text) {
-        auto* element = as_if<Element>(Node::from_unique_id(id));
-        if (!element) {
-            mismatches.append(MUST(String::formatted("node {} is gone, but its text is still cached", id.value())));
-            continue;
-        }
-        auto computed = compute_accessible_text(*element, *this);
-        if (computed.name != cached.name || computed.description != cached.description) {
-            mismatches.append(MUST(String::formatted("<{}{}>: cached \"{}\" / \"{}\", but computed \"{}\" / \"{}\"",
-                element->local_name(), element->id().has_value() ? MUST(String::formatted(" id={}", *element->id())) : String {},
-                cached.name, cached.description, computed.name, computed.description)));
-        }
-    }
-    quick_sort(mismatches);
-    return mismatches;
-}
-
 // https://html.spec.whatwg.org/multipage/browsing-the-web.html#make-active
 void Document::make_active()
 {
@@ -6788,10 +5671,7 @@ void Document::set_initial_visibility_state(HTML::VisibilityState visibility_sta
 
     // AD-HOC: Record the initial viewport and visual viewport state so that if the viewport changes before the
     //         first rendering update (e.g. in our fullscreen tests), change events are still fired.
-    if (!m_last_viewport_size.has_value()) {
-        m_last_viewport_size = viewport_rect().size().to_type<int>();
-        m_last_visual_viewport_state = visual_viewport_state();
-    }
+    RustFFI::rust_dom_record_initial_viewport_sizes(this);
 }
 
 CSSPixelRect Document::viewport_rect() const
@@ -6799,13 +5679,6 @@ CSSPixelRect Document::viewport_rect() const
     if (auto const navigable = this->navigable())
         return navigable->viewport_rect();
     return CSSPixelRect {};
-}
-
-GC::Ref<CSS::VisualViewport> Document::visual_viewport()
-{
-    if (!m_visual_viewport)
-        m_visual_viewport = CSS::VisualViewport::create(*this);
-    return *m_visual_viewport;
 }
 
 void Document::register_viewport_client(ViewportClient& client)
@@ -7903,8 +6776,8 @@ void Document::set_design_mode_enabled_state(bool design_mode_enabled)
         return;
 
     // Design mode makes the whole document editable.
-    if (m_accessibility_record_cache)
-        m_accessibility_record_cache->clear();
+    if (m_document_core.accessibility_interested)
+        RustFFI::rust_accessibility_forget_records(this);
 
     struct PreviousReadWriteState {
         GC::Ptr<Element> element;
@@ -8187,49 +7060,6 @@ void Document::process_pending_top_layer_layout_changes(Layout::BegunRead const&
     // NB: The box an element that left the top layer had in the viewport's list may no longer be bound to the element,
     //     so the viewport's list is planned again whatever the elements' marks find.
     set_needs_layout_tree_update(true, SetNeedsLayoutTreeUpdateReason::TopLayerMembershipChange);
-}
-
-Vector<GC::Root<Range>> Document::find_matching_text(Utf16View query, CaseSensitivity case_sensitivity)
-{
-    return find_matching_text(query, case_sensitivity, {}, false);
-}
-
-GC::Ptr<Range> Document::find_first_matching_text(Utf16View query, CaseSensitivity case_sensitivity, Optional<BoundaryPoint> const& search_start)
-{
-    auto matches = find_matching_text(query, case_sensitivity, search_start, true);
-    if (matches.is_empty())
-        return nullptr;
-    return matches.first().ptr();
-}
-
-Vector<GC::Root<Range>> Document::find_matching_text(Utf16View query, CaseSensitivity case_sensitivity, Optional<BoundaryPoint> const& search_start, bool first_match_only)
-{
-    Layout::ForcedReadScope read { *this };
-    // Ensure the layout tree exists before searching for text matches.
-    update_layout(UpdateLayoutReason::DocumentFindMatchingText);
-
-    if (!layout_node(read))
-        return {};
-
-    // NB: The search compares positions in the flat tree, which reads the assigned nodes of slots.
-    if (search_start.has_value())
-        assign_slottables_if_needed();
-
-    auto query_view = Layout::RustFFI::FfiUtf16View {
-        .latin1 = query.has_latin1_storage() ? query.latin1_span().data() : nullptr,
-        .utf16 = query.has_latin1_storage() ? nullptr : reinterpret_cast<u16 const*>(query.utf16_span().data()),
-        .length = query.length_in_code_units(),
-    };
-    // NB: libweb_rust finds the matches and the text nodes they lie in, see Rust/src/layout/script_entries.rs.
-    Vector<GC::Root<Range>> matches;
-    Layout::RustFFI::layout_script_find_matching_text(
-        layout_node(read)->document_host(), Layout::Node::slot_id(layout_node(read)), this, query_view,
-        case_sensitivity == CaseSensitivity::CaseSensitive,
-        search_start.has_value() ? search_start->node.ptr() : nullptr, search_start.has_value() ? search_start->offset : 0,
-        first_match_only, &matches, [](void* context, Node const* start, size_t start_offset, Node const* end, size_t end_offset) {
-            static_cast<Vector<GC::Root<Range>>*>(context)->append(Range::create(const_cast<Node&>(*start), start_offset, const_cast<Node&>(*end), end_offset));
-        });
-    return matches;
 }
 
 // https://dom.spec.whatwg.org/#document-allow-declarative-shadow-roots
@@ -8699,49 +7529,11 @@ void Document::request_frame_for_pending_repaint()
         container->document().request_frame_for_pending_repaint();
 }
 
-// NB: libweb_rust republishes the patterns whose `href` chain passes through the ID, and keeps the elements whose
-//     markers the ID names, see Rust/src/svg/referrers.rs.
+// NB: libweb_rust republishes the patterns whose `href` chain passes through the ID, and keeps the elements whose style
+//     names the ID, see Rust/src/svg/referrers.rs.
 void Document::svg_resource_id_changed(Utf16FlyString const& id)
 {
-    rebuild_css_box_svg_resource_referrers(id);
     RustFFI::rust_svg_resource_id_changed(this, id.raw_identity());
-}
-
-static void remove_stale_css_box_svg_resource_referrers(Utf16FlyString const& id, GC::WeakHashSet<Element>& referrers)
-{
-    GC::RootVector<GC::Ref<Element>> stale_referrers;
-    for (auto& referrer : referrers) {
-        if (!Layout::css_box_references_svg_resource(referrer, id))
-            stale_referrers.append(referrer);
-    }
-    for (auto& referrer : stale_referrers)
-        referrers.remove(*referrer);
-}
-
-void Document::register_css_box_svg_resource_referrer(Utf16FlyString const& id, Element& element)
-{
-    m_css_box_svg_resource_referrers.ensure(id).set(element);
-    if (m_css_box_svg_resource_referrers.size() <= m_css_box_svg_resource_referrers_sweep_size)
-        return;
-    m_css_box_svg_resource_referrers.remove_all_matching([](auto const& id, auto& referrers_of_id) {
-        remove_stale_css_box_svg_resource_referrers(id, referrers_of_id);
-        return referrers_of_id.is_empty();
-    });
-    m_css_box_svg_resource_referrers_sweep_size = max<size_t>(64, m_css_box_svg_resource_referrers.size() * 2);
-}
-
-void Document::rebuild_css_box_svg_resource_referrers(Utf16FlyString const& id)
-{
-    auto referrers = m_css_box_svg_resource_referrers.find(id);
-    if (referrers == m_css_box_svg_resource_referrers.end())
-        return;
-    remove_stale_css_box_svg_resource_referrers(id, referrers->value);
-    for (auto& referrer : referrers->value) {
-        if (referrer.is_connected())
-            referrer.set_needs_layout_tree_update(true, SetNeedsLayoutTreeUpdateReason::SVGResourceReferenceChange);
-    }
-    if (referrers->value.is_empty())
-        m_css_box_svg_resource_referrers.remove(referrers);
 }
 
 void Document::note_svg_paint_resources_changed()
@@ -8891,7 +7683,7 @@ static double pinch_zoom_scale_of_top_level_document_of(Document const& document
     auto top_level_document = top_level_navigable->active_document();
     if (!top_level_document)
         return 1;
-    return top_level_document->visual_viewport()->scale();
+    return top_level_document->visual_viewport_scale();
 }
 
 // NB: The compositor rasters a navigable that another one draws at the scale that one draws it at, which takes in every
@@ -8998,14 +7790,6 @@ Optional<Painting::HitTestResult> Document::hit_test(Layout::BegunRead const& re
 
     // 4. Return null.
     return {};
-}
-
-TraversalDecision Document::hit_test_all(Layout::BegunRead const& read, CSSPixelPoint position, Function<TraversalDecision(Painting::HitTestResult)> const& callback)
-{
-    auto query = prepare_hit_test_query(read);
-    if (!query.has_value())
-        return TraversalDecision::Continue;
-    return query->hit_test_all(read, position, callback);
 }
 
 Unicode::Segmenter& Document::grapheme_segmenter() const
@@ -9220,8 +8004,8 @@ Optional<Painting::ElementSnapshot> Document::snapshot_element(Element& element,
     (void)Layout::RustFFI::render_state_visual_context_tree_structural_epoch(layout_node_arena().host(), read);
 
     element.for_each_shadow_including_inclusive_descendant([](Node& node) {
-        if (auto* canvas = as_if<HTML::HTMLCanvasElement>(node); canvas && canvas->context_mode() == HTML::HTMLCanvasElement::ContextMode::TwoD)
-            canvas->prepare_for_compositing();
+        if (auto* canvas = as_if<HTML::HTMLCanvasElement>(node); canvas && HTML::canvas_context_mode(*canvas) == HTML::CanvasContextMode::TwoD)
+            HTML::prepare_canvas_for_compositing(*canvas);
         return TraversalDecision::Continue;
     });
     page().compositor_host().flush_canvas_2d_stream();
@@ -9593,116 +8377,6 @@ void Document::remove_pending_css_import_rule(Badge<CSS::StyleSheetImport>, Nonn
         set_rendering_pending(*this, RenderingPendingReason::NeedsRenderingUpdate, 1);
         page().client().request_frame_for(*this);
     }
-}
-
-static bool contains_named_namespace(CSS::SelectorList const& selectors)
-{
-    return selectors.contains([](auto const& selector) { return selector->contains_named_namespace(); });
-}
-
-RefPtr<SelectorQuery const> Document::selector_query_for(Utf16String const& selector_text) const
-{
-    static constexpr size_t MAX_SELECTOR_QUERY_CACHE_SIZE = 512;
-
-    auto mark_used = [](SelectorQuery const* query) {
-        if (query)
-            query->mark_used();
-    };
-
-    // NB: A script that builds the same selector text again for each call asks with a string that has no hash yet,
-    //     which this answers without hashing it.
-    if (m_last_selector_query_text && selector_text == *m_last_selector_query_text) {
-        mark_used(m_last_selector_query);
-        return m_last_selector_query;
-    }
-
-    // NB: A string remembers its hash, so a script asking with the same string again does not hash its text again.
-    if (auto it = m_selector_query_cache.find(selector_text); it != m_selector_query_cache.end()) {
-        m_last_selector_query_text = &it->key;
-        m_last_selector_query = it->value;
-        mark_used(it->value);
-        return it->value;
-    }
-
-    // NB: The cache changes below, which moves its entries.
-    m_last_selector_query_text = nullptr;
-    m_last_selector_query = nullptr;
-
-    auto maybe_selectors = parse_selector(CSS::Parser::ParsingParams { *this }, selector_text);
-
-    // "Note: Support for namespaces within selectors is not planned and will not be added."
-    if (maybe_selectors.has_value() && contains_named_namespace(maybe_selectors.value()))
-        maybe_selectors.clear();
-
-    RefPtr<SelectorQuery const> query;
-    if (maybe_selectors.has_value())
-        query = SelectorQuery::create(maybe_selectors.release_value());
-
-    // Evict the oldest query not used since the cache last came to it, sending the used ones it passes to the back. A
-    // page cycling through a working set of selectors that fits the cache then stops missing, instead of evicting
-    // members of that set over and over. A selector that did not parse has no query to recompile and gets no second
-    // turn. A query goes around once per use at most, so a miss costs a constant amount of work on average.
-    if (m_selector_query_cache.size() >= MAX_SELECTOR_QUERY_CACHE_SIZE) {
-        while (true) {
-            auto oldest = m_selector_query_cache.begin();
-            if (!oldest->value || !oldest->value->take_used_mark()) {
-                m_selector_query_cache.remove(oldest);
-                break;
-            }
-            auto text = oldest->key;
-            auto used_query = oldest->value;
-            m_selector_query_cache.remove(oldest);
-            m_selector_query_cache.set(move(text), move(used_query));
-        }
-    }
-
-    m_selector_query_cache.set(selector_text, query);
-    return query;
-}
-
-QuerySelectorResultCache& Document::query_selector_result_cache()
-{
-    if (!m_query_selector_result_cache)
-        m_query_selector_result_cache = heap().allocate<QuerySelectorResultCache>();
-    return *m_query_selector_result_cache;
-}
-
-bool Document::tree_references_element_from_aria(Node const& root, Element const& element) const
-{
-    auto is_referenced = [&](ElementsReferencedFromAria const& entry) {
-        if (entry.explicitly_set_elements.contains(element.unique_id()))
-            return true;
-        auto id = element.id();
-        return id.has_value() && entry.ids.contains(*id);
-    };
-
-    auto dom_tree_version = root.dom_tree_version();
-    if (auto entry = m_elements_referenced_from_aria.get(root); entry.has_value() && entry->dom_tree_version == dom_tree_version)
-        return is_referenced(*entry);
-
-    ElementsReferencedFromAria entry { dom_tree_version, {}, {} };
-    root.for_each_in_subtree_of_type<Element>([&](auto const& referencing_element) {
-        for (auto& reference : referencing_element.parse_id_reference_list(referencing_element.aria_labelled_by()))
-            entry.ids.set(Utf16FlyString { move(reference) });
-        for (auto& reference : referencing_element.parse_id_reference_list(referencing_element.aria_described_by()))
-            entry.ids.set(Utf16FlyString { move(reference) });
-
-        // NB: Elements set through ariaLabelledByElements and ariaDescribedByElements are referenced too.
-        auto add_explicitly_set_elements = [&](Optional<Vector<GC::Weak<Element>> const&> elements) {
-            if (!elements.has_value())
-                return;
-            for (auto const& referenced_element : *elements) {
-                if (referenced_element)
-                    entry.explicitly_set_elements.set(referenced_element->unique_id());
-            }
-        };
-        add_explicitly_set_elements(referencing_element.aria_labelled_by_elements());
-        add_explicitly_set_elements(referencing_element.aria_described_by_elements());
-        return TraversalDecision::Continue;
-    });
-    auto result = is_referenced(entry);
-    m_elements_referenced_from_aria.set(root, move(entry));
-    return result;
 }
 
 }

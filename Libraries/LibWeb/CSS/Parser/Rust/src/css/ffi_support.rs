@@ -8,6 +8,13 @@
 
 use std::marker::PhantomData;
 
+#[derive(Clone, Copy)]
+#[repr(C)]
+pub struct FfiStringView {
+    pub data: *const u16,
+    pub length: usize,
+}
+
 use crate::css::css_tokenizer::TokenizerInput;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -16,13 +23,6 @@ pub enum StyleNestingParent {
     None,
     Style,
     Scope,
-}
-
-#[derive(Clone, Copy)]
-#[repr(C)]
-pub struct FfiStringView {
-    pub data: *const u16,
-    pub length: usize,
 }
 
 /// An object C++ holds a strong reference to, through a pointer `Rc::into_raw()` gave it, lent for `'a`.

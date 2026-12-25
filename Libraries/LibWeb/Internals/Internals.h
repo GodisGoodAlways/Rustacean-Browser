@@ -216,9 +216,6 @@ public:
     void record_display_list_for_testing(bool paint_overlay, bool cold, bool finest_runs);
     void set_autoplay_policy(Utf16String const& policy);
 
-    Utf16String get_computed_role(DOM::Element& element);
-    Utf16String get_computed_label(DOM::Element& element);
-    Utf16String get_computed_aria_level(DOM::Element& element);
     void set_accessibility_focus_target(DOM::Element& element);
     void set_accessibility_interested();
     void set_listen_for_dom_mutations();
@@ -243,14 +240,6 @@ public:
 
     Utf16String dump_display_list(Bindings::DisplayListDumpOptions const&);
     Utf16String dump_display_list_changes(Bindings::DisplayListDumpOptions const&);
-    Utf16String dump_accessibility_tree();
-    String accessibility_character_offsets(GC::Ref<DOM::Node>);
-    String dump_accessibility_node_data(GC::Ref<DOM::Node>);
-    String accessibility_cached_text_mismatches();
-    String accessibility_cached_record_mismatches();
-    String accessibility_cached_geometry_mismatches();
-    String accessibility_change_tracking_mismatches();
-    String accessibility_last_change_size() const { return m_last_accessibility_change_size; }
     Utf16String dump_layout_tree(GC::Ref<DOM::Node>);
     Utf16String dump_stacking_context_tree();
     Utf16String stacking_context_structure_verification_report();
@@ -273,8 +262,7 @@ public:
 
     void pump_gamepad_events();
 
-    GC::Ref<InternalGamepad> connect_virtual_gamepad();
-    void disconnect_virtual_gamepad(GC::Ref<InternalGamepad>);
+    GC::Ref<GC::ForeignCell> connect_virtual_gamepad();
 
     void perform_per_test_cleanup();
 
@@ -326,7 +314,6 @@ public:
     u64 style_memory_of_frames();
     void begin_rendering_trace();
     String take_rendering_trace();
-    Utf16String style_engine_matched_rules();
     Utf16String dump_style_records(GC::Ptr<DOM::Node> root, Bindings::StyleRecordsDumpOptions const&);
     void update_style();
     void set_user_style(Utf16String const& source);
@@ -378,12 +365,8 @@ private:
         String jsonl;
     };
     Optional<DisplayListDumpForChanges> m_display_list_dump_for_changes;
-    Vector<GC::Ref<InternalGamepad>> m_gamepads;
+    Vector<GC::Ref<GC::ForeignCell>> m_gamepads;
     GC::Ptr<GC::ForeignCell> m_devtools_objects;
-    // The accessibility tree as accessibility_change_tracking_mismatches() last left it, built up from changes alone.
-    DOM::AccessibilityChangeTracker m_accessibility_change_tracker;
-    HashMap<i64, WebView::AccessibilityNodeData> m_accessibility_tracked_tree;
-    String m_last_accessibility_change_size;
 };
 
 }

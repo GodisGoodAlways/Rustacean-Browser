@@ -17,7 +17,7 @@ use libweb_rust::dom::cssom_view::{ElementScroll, LayoutMetric, element_scroll};
 use super::document::CppDocument;
 pub(crate) use super::document_or_shadow_root::{
     assigned_slot, children, custom_element_registry, get_elements_by_class_name, get_elements_by_tag_name,
-    get_elements_by_tag_name_ns, move_before, query_selector, query_selector_all,
+    get_elements_by_tag_name_ns, invalid_selectors, move_before, query_selector, query_selector_all,
 };
 pub(crate) use super::node::{
     after, after_html, after_html_unsafe, append, before, before_html, before_html_unsafe, child_element_count,
@@ -62,6 +62,7 @@ use crate::html::html_insertion::{
 };
 use crate::html::navigable_scrolling::scroll_into_view::scroll_element_into_view;
 use crate::html::sanitizer::SetHTMLOptions;
+use crate::page::pointers;
 use crate::trusted_types::require_trusted_types_for_directive::does_sink_require_trusted_types;
 use crate::trusted_types::trusted_html::{TrustedHTML, TrustedHTMLOrDOMString};
 use crate::trusted_types::trusted_html_parser_options::{
@@ -743,29 +744,8 @@ enum ElementObject {
     ClassList = 0,
 }
 
-/// The steps with a pointer ID that web_dom_element_pointer_capture() runs.
-#[derive(Clone, Copy)]
-#[repr(u8)]
-enum PointerCapture {
-    Set = 0,
-    Release = 1,
-    Has = 2,
-}
-
 unsafe extern "C" {
     fn web_dom_element_object(element: *mut c_void, which: ElementObject) -> *mut c_void;
-    fn web_dom_element_matches(
-        exception: *mut HookException,
-        element: *mut c_void,
-        selectors: usize,
-        result: *mut bool,
-    ) -> bool;
-    fn web_dom_element_closest(
-        exception: *mut HookException,
-        element: *mut c_void,
-        selectors: usize,
-        result: *mut *mut c_void,
-    ) -> bool;
     fn web_dom_element_check_visibility(element: *mut c_void, flags: u8) -> bool;
     fn web_dom_element_attach_shadow(
         exception: *mut HookException,
@@ -778,13 +758,6 @@ unsafe extern "C" {
         has_registry: bool,
         registry: *mut c_void,
         result: *mut *mut c_void,
-    ) -> bool;
-    fn web_dom_element_pointer_capture(
-        exception: *mut HookException,
-        element: *mut c_void,
-        which: PointerCapture,
-        pointer_id: i32,
-        result: *mut bool,
     ) -> bool;
     fn web_dom_element_request_fullscreen(element: *mut c_void, promise: *mut c_void);
 }
@@ -901,41 +874,14 @@ pub(crate) fn closest(
     cx: &BrandedCallContext<'_>,
     selectors: Utf16String,
 ) -> WebIdlResult<Option<DomNode>> {
-    let mut exception = HookException::new();
-    let mut element = core::ptr::null_mut();
-    // SAFETY: The slot holds no exception, the node is a live element, and the selectors are lent for the call.
-    let completed = unsafe {
-        web_dom_element_closest(
-            &raw mut exception,
-            this.as_ptr(),
-            selectors.raw_identity(),
-            &raw mut element,
-        )
-    };
-    if !completed {
-        return Err(hook_exception(cx.vm(), &mut exception));
-    }
-    // SAFETY: LibWeb wrote null or a live element where the call completed normally.
-    Ok(unsafe { DomNode::from_ptr(element) })
+    // SAFETY: The node is wrapped before anything calls into C++.
+    let element = unsafe { dom_bindings::closest(cx, this.cell(), &selectors) };
+    Ok(element.map_err(invalid_selectors)?.map(node_of))
 }
 
 /// https://dom.spec.whatwg.org/#dom-element-matches
 pub(crate) fn matches(this: &DomNode, cx: &BrandedCallContext<'_>, selectors: Utf16String) -> WebIdlResult<bool> {
-    let mut exception = HookException::new();
-    let mut result = false;
-    // SAFETY: The slot holds no exception, the node is a live element, and the selectors are lent for the call.
-    let completed = unsafe {
-        web_dom_element_matches(
-            &raw mut exception,
-            this.as_ptr(),
-            selectors.raw_identity(),
-            &raw mut result,
-        )
-    };
-    if !completed {
-        return Err(hook_exception(cx.vm(), &mut exception));
-    }
-    Ok(result)
+    dom_bindings::matches(cx, this.cell(), &selectors).map_err(invalid_selectors)
 }
 
 /// Throws the DOMException that libweb_rust's answer `validity` to running insert adjacent with `where` says to throw.
@@ -1137,28 +1083,9 @@ pub(crate) fn scroll_by_coordinates(
     Ok(())
 }
 
-fn pointer_capture(
-    this: &DomNode,
-    cx: &BrandedCallContext<'_>,
-    which: PointerCapture,
-    pointer_id: i32,
-) -> WebIdlResult<bool> {
-    let mut exception = HookException::new();
-    let mut result = false;
-    // SAFETY: The slot holds no exception, and the node is a live element.
-    let completed = unsafe {
-        web_dom_element_pointer_capture(&raw mut exception, this.as_ptr(), which, pointer_id, &raw mut result)
-    };
-    if !completed {
-        return Err(hook_exception(cx.vm(), &mut exception));
-    }
-    Ok(result)
-}
-
 /// https://w3c.github.io/pointerevents/#dom-element-setpointercapture
 pub(crate) fn set_pointer_capture(this: &DomNode, cx: &BrandedCallContext<'_>, pointer_id: i32) -> WebIdlResult<()> {
-    pointer_capture(this, cx, PointerCapture::Set, pointer_id)?;
-    Ok(())
+    pointers::set_pointer_capture(cx.vm(), *this, pointer_id)
 }
 
 /// https://w3c.github.io/pointerevents/#dom-element-releasepointercapture
@@ -1167,13 +1094,12 @@ pub(crate) fn release_pointer_capture(
     cx: &BrandedCallContext<'_>,
     pointer_id: i32,
 ) -> WebIdlResult<()> {
-    pointer_capture(this, cx, PointerCapture::Release, pointer_id)?;
-    Ok(())
+    pointers::release_pointer_capture(cx.vm(), *this, pointer_id)
 }
 
 /// https://w3c.github.io/pointerevents/#dom-element-haspointercapture
 pub(crate) fn has_pointer_capture(this: &DomNode, cx: &BrandedCallContext<'_>, pointer_id: i32) -> WebIdlResult<bool> {
-    pointer_capture(this, cx, PointerCapture::Has, pointer_id)
+    Ok(pointers::has_pointer_capture(cx.vm(), *this, pointer_id))
 }
 
 /// https://w3c.github.io/pointerlock/#dom-element-requestpointerlock

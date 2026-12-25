@@ -95,12 +95,6 @@ class TimelineView;
 
 }
 
-namespace Web::ARIA {
-
-class ARIAMixin;
-
-}
-
 namespace Web::Bindings {
 
 class Intrinsics;
@@ -247,7 +241,6 @@ class StyleSheetImport;
 class StyleValue;
 class StyleValueList;
 class URL;
-class VisualViewport;
 
 enum class FontFeatureValueType : u8;
 enum class Keyword : u16;
@@ -340,6 +333,7 @@ namespace Web::DOM::RustFFI {
 enum class SelectionAlteration : u8;
 enum class SelectionDirection : u8;
 enum class SelectionGranularity : u8;
+struct PageHoverLink;
 
 }
 
@@ -349,7 +343,6 @@ class AbortController;
 class AbortSignal;
 class AbstractElement;
 class AbstractRange;
-class AccessibilityChangeTracker;
 class AnchorNameMap;
 class Attr;
 class CDATASection;
@@ -368,7 +361,6 @@ class Event;
 class EventHandler;
 class EventTarget;
 class HTMLCollection;
-class MutationObserver;
 class NamedNodeMap;
 class Node;
 class NodeIdentity;
@@ -377,9 +369,7 @@ class ParentNode;
 class Position;
 class ProcessingInstruction;
 class PseudoElement;
-class QuerySelectorResultCache;
 class Range;
-class SelectorQuery;
 class ShadowRoot;
 class SlottableMixin;
 class StaticRange;
@@ -503,8 +493,8 @@ class DedicatedWorkerThreadLink;
 class DocumentState;
 class DOMStringList;
 class DOMStringMap;
-class DragDataStore;
 class EventLoop;
+class Favicon;
 class FormAssociatedElement;
 class FormAssociatedTextControlElement;
 class History;
@@ -652,7 +642,6 @@ class Performance;
 namespace Web::Internals {
 
 class Internals;
-class InternalGamepad;
 class WebUI;
 
 }
@@ -839,7 +828,6 @@ class SVGViewElement;
 namespace Web::UIEvents {
 
 struct MouseEventData;
-class Touch;
 class UIEvent;
 
 }

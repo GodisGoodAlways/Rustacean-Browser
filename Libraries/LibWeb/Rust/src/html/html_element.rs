@@ -792,7 +792,7 @@ pub(crate) fn click(main_thread: &mut MainThread<'_>, this: NodeRef) {
     prefix.set_click_in_progress(true);
 
     // 4. Fire a synthetic pointer event named click at this element, with the not trusted flag set.
-    hooks::fire_an_untrusted_synthetic_click_event(main_thread, this);
+    hooks::fire_a_synthetic_pointer_event(main_thread, this, ak::fly_string_raw!("click"), true, 0);
 
     // 5. Unset this element's click in progress flag.
     this.html_element_prefix()
@@ -928,14 +928,4 @@ pub unsafe extern "C" fn rust_html_used_autocorrection_state(element: &NodeCell)
 /// https://html.spec.whatwg.org/multipage/custom-elements.html#attached-internals
 pub(crate) fn attached_internals(element: NodeRef) -> Option<NonNull<c_void>> {
     rare_extras(element)?.rarer()?.attached_internals.get()
-}
-
-/// # Safety
-///
-/// The element must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_attached_internals(element: &NodeCell) -> *mut c_void {
-    // SAFETY: Guaranteed by the caller.
-    let (_, element) = unsafe { main_thread_and_node(element) };
-    attached_internals(element).map_or(core::ptr::null_mut(), NonNull::as_ptr)
 }

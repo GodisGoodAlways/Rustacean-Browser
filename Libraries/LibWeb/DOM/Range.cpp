@@ -9,7 +9,6 @@
  */
 
 #include <LibGC/Heap.h>
-#include <LibWeb/CSS/HighlightRegistry.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/DocumentFragment.h>
 #include <LibWeb/DOM/Event.h>
@@ -43,14 +42,6 @@ GC::Ref<Range> Range::create(GC::Ref<Node> start_container, WebIDL::UnsignedLong
 {
     auto* range = web_dom_range_create(start_container.ptr(), start_offset, end_container.ptr(), end_offset);
     return GC::Ref { *static_cast<Range*>(range) };
-}
-
-void RustRangeHooks::highlighted_range_changed(Node* document_node, AbstractRange* range)
-{
-    auto& document = as<Document>(*document_node);
-    auto* registry = document.highlight_registry_if_exists();
-    if (registry && registry->contains_range(*range))
-        document.invalidate_custom_highlights();
 }
 
 void Range::set_associated_with_selection(bool is_associated)
@@ -89,16 +80,6 @@ void RustRangeHooks::selected_range_changed(Node* document_node)
     //     command whenever the frame selection is set.
     if (document.has_editing_history())
         RustFFI::rust_editing_history_selection_changed(&document);
-}
-
-// NB: libweb_rust compares the boundary points, see Rust/src/dom/range.rs.
-Optional<RelativeBoundaryPointPosition> position_of_boundary_point_relative_to_other_boundary_point_in_flat_tree(BoundaryPoint a, BoundaryPoint b)
-{
-    a.node->document().assign_slottables_if_needed();
-    RelativeBoundaryPointPosition position {};
-    if (!RustFFI::rust_dom_position_of_boundary_point_in_flat_tree(a.node.ptr(), a.offset, b.node.ptr(), b.offset, &position))
-        return {};
-    return position;
 }
 
 WebIDL::ExceptionOr<void> throw_range_exception(RustFFI::RangeException exception, u32 argument)

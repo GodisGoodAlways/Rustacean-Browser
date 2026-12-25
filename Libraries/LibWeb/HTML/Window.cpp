@@ -1148,20 +1148,7 @@ WebIDL::ExceptionOr<GC::Ref<CSS::MediaQueryList>> Window::match_media(Utf16View 
     auto parsed_media_query_list = CSS::RustMediaList::parse(query);
 
     // 2. Return a new MediaQueryList object, with this's associated Document as the document, with parsed media query list as its associated media query list.
-    auto media_query_list = CSS::MediaQueryList::create(associated_document(), parsed_media_query_list);
-    associated_document().add_media_query_list(media_query_list);
-    return media_query_list;
-}
-
-GC::Ptr<CSS::VisualViewport> Window::visual_viewport()
-{
-    // If the associated document is fully active, the visualViewport attribute must return
-    // the VisualViewport object associated with the Window object’s associated document.
-    if (associated_document().is_fully_active())
-        return associated_document().visual_viewport();
-
-    // Otherwise, it must return null.
-    return nullptr;
+    return CSS::MediaQueryList::create(associated_document(), parsed_media_query_list);
 }
 
 // The viewport of a nested navigable has the size of the box of its container, which the layout of the container
@@ -1405,30 +1392,6 @@ bool Window::is_supported_property_name(Utf16FlyString const& name) const
     if (DOM::RustFFI::rust_html_window_has_named_element(&associated_document(), name.raw_identity()))
         return true;
     return const_cast<Window&>(*this).document_tree_child_navigable_target_name_property_set().contains(name);
-}
-
-bool Window::find(Utf16View string)
-{
-    auto& document = associated_document();
-    if (string.is_empty() || !document.is_fully_active())
-        return false;
-
-    auto selection = document.get_selection();
-    if (!selection)
-        return false;
-
-    Optional<DOM::BoundaryPoint> search_start;
-    if (auto current_range = selection->range())
-        search_start = current_range->end();
-    auto match = document.find_first_matching_text(string, CaseSensitivity::CaseInsensitive, search_start);
-    if (!match)
-        return false;
-
-    auto start = match->start();
-    auto end = match->end();
-    MUST(selection->set_base_and_extent(start.node, start.offset, end.node, end.offset));
-    selection->scroll_focus_into_view();
-    return true;
 }
 
 }

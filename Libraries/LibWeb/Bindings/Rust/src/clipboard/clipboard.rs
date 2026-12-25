@@ -287,6 +287,15 @@ fn write_blobs_and_option_to_clipboard(window: &CppWindow, items: &[(AnyBlob, Ut
         });
     }
 
+    insert_system_clipboard_item(window, &representations, presentation_style);
+}
+
+/// Has the system clipboard hold the representations, as its one item.
+pub(super) fn insert_system_clipboard_item(
+    window: &CppWindow,
+    representations: &[SystemClipboardRepresentation],
+    presentation_style: &str,
+) {
     let representations: Vec<SystemClipboardRepresentationAbi<'_>> = representations
         .iter()
         .map(|representation| SystemClipboardRepresentationAbi {

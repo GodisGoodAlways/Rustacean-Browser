@@ -209,7 +209,7 @@ impl NativeStyleSheet {
         self.media.matches()
     }
 
-    pub(super) fn rules(&self) -> &NativeRuleList {
+    pub(crate) fn rules(&self) -> &NativeRuleList {
         &self.rules
     }
 
@@ -217,7 +217,7 @@ impl NativeStyleSheet {
         &self.rules
     }
 
-    pub(super) fn imported_sheet(&self, identity: u64) -> Option<Rc<Self>> {
+    pub(crate) fn imported_sheet(&self, identity: u64) -> Option<Rc<Self>> {
         self.imports.borrow().get(&identity).cloned()
     }
 

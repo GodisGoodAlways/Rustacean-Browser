@@ -16,7 +16,8 @@ use libjs_rust::api::{
     PropertyKey, Realm, Strict, Throw, Trace, Value, Vm, can_be_held_weakly,
     functions_share_code as js_functions_share_code, wrappable_of,
 };
-use libweb_rust::dom::bindings::HookException;
+use libweb_rust::dom::bindings as dom_bindings;
+use libweb_rust::dom::bindings::{AccessibilityReport, HookException};
 use libweb_rust::dom::node::NodeCell;
 use libweb_rust::dom::render_state_testing;
 
@@ -28,7 +29,7 @@ use crate::bindings::dom_node::{hook_exception, wrap_node_in_realm};
 use crate::bindings::environment_settings_object::settings_object_of_realm;
 use crate::bindings::global_object::{CppWindow, realm_window_associated_document, window_cell_of_global_object};
 use crate::bindings::interface::Ref;
-use crate::bindings::interface::{Inherits, allocate, with_temporary_execution_context};
+use crate::bindings::interface::{Inherits, allocate, cell_from_abi, with_temporary_execution_context};
 use crate::bindings::world::{self, BrandedCallContext, StoredPromise, StoredValue, ToWorldValue, ValueOfOtherWorlds};
 use crate::bindings::world_realms::principal_realm_of_window;
 use crate::bindings::wrapper::wrap_wrappable_in_realm;
@@ -43,6 +44,7 @@ use crate::html::scripts::javascript_state_of;
 use crate::html::timers::{GlobalTimersRef, timers_of, timers_of_window_if_any};
 use crate::html::window_proxy::web_html_window_proxy_window;
 use crate::internals::internal_animation_timeline::InternalAnimationTimeline;
+use crate::internals::internal_gamepad::InternalGamepad;
 use crate::notifications_api::notification::Notification;
 use crate::service_worker::service_worker::ServiceWorker;
 use crate::web_assembly::is_object_of_webassembly;
@@ -102,6 +104,9 @@ unsafe extern "C" {
     /// Whether the wrappable, a global object, is a Window whose associated document has been destroyed.
     fn web_internals_window_has_destroyed_document(global: NonNull<c_void>) -> bool;
 
+    /// The InternalGamepad that the Internals object connects for the test, or null if the page client has none.
+    fn web_internals_connect_virtual_gamepad(internals: *mut c_void) -> *mut c_void;
+
     fn web_internals_compare_layout_tree_with_full_rebuild(
         internals: *mut c_void,
         context: *mut c_void,
@@ -109,6 +114,7 @@ unsafe extern "C" {
     );
     fn web_internals_style_engine_counters(internals: *mut c_void, context: *mut c_void, steps: JsonNodeSteps);
     fn web_internals_style_memory_report(internals: *mut c_void, context: *mut c_void, steps: JsonNodeSteps);
+    fn web_internals_update_style(internals: *mut c_void);
 
     /// Lends the scrolling state of the compositor to the steps, and returns the document that it names, if any.
     fn web_internals_compositor_scroll_state(
@@ -303,6 +309,18 @@ pub(crate) fn style_memory_report<'w>(
         web_internals_style_memory_report(internals, context, steps);
     });
     Ok(of_world_of_call(cx, report))
+}
+
+pub(crate) fn style_engine_matched_rules(
+    this: &CppInterface,
+    cx: &BrandedCallContext<'_>,
+) -> WebIdlResult<Utf16String> {
+    // SAFETY: The Internals object is live, and flushing style work does not force layout.
+    unsafe { web_internals_update_style(this.cell().as_ptr()) };
+    Ok(render_state_testing::style_engine_matched_rules(
+        cx,
+        associated_document(cx),
+    ))
 }
 
 pub(crate) fn layout_memory_report<'w>(
@@ -1959,4 +1977,127 @@ pub(crate) fn extension_popup_state_change<'w>(
     state: Utf16String,
 ) -> WebIdlResult<world::Promise<'w>> {
     Ok(ask(cx, "popup-state-change", state))
+}
+
+pub(crate) fn connect_virtual_gamepad(
+    this: &CppInterface,
+    _: &BrandedCallContext<'_>,
+) -> WebIdlResult<Ref<InternalGamepad>> {
+    // SAFETY: The Internals object is live, and C++ returns a live InternalGamepad.
+    Ok(unsafe { cell_from_abi(web_internals_connect_virtual_gamepad(this.cell().as_ptr())) })
+}
+
+pub(crate) fn get_computed_role(
+    _: &CppInterface,
+    cx: &BrandedCallContext<'_>,
+    element: CppInterface,
+) -> WebIdlResult<Utf16String> {
+    let element = node_of_wrapper(element);
+    Ok(dom_bindings::computed_role(cx, element.cell())
+        .map_or_else(Utf16String::default, |role| Utf16String::from_ascii(role.as_bytes())))
+}
+
+pub(crate) fn get_computed_label(
+    _: &CppInterface,
+    cx: &BrandedCallContext<'_>,
+    element: CppInterface,
+) -> WebIdlResult<Utf16String> {
+    let element = node_of_wrapper(element);
+    Ok(dom_bindings::accessible_name(cx, element.cell()))
+}
+
+pub(crate) fn get_computed_aria_level(
+    _: &CppInterface,
+    cx: &BrandedCallContext<'_>,
+    element: CppInterface,
+) -> WebIdlResult<Utf16String> {
+    let element = node_of_wrapper(element);
+    Ok(dom_bindings::computed_aria_level(cx, element.cell()))
+}
+
+pub(crate) fn dump_accessibility_tree(_: &CppInterface, cx: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
+    Ok(dom_bindings::accessibility_report(
+        cx,
+        associated_document(cx),
+        AccessibilityReport::Tree,
+    ))
+}
+
+pub(crate) fn accessibility_character_offsets(
+    _: &CppInterface,
+    cx: &BrandedCallContext<'_>,
+    node: CppInterface,
+) -> WebIdlResult<Utf16String> {
+    Ok(dom_bindings::accessibility_report(
+        cx,
+        node_of_wrapper(node).cell(),
+        AccessibilityReport::CharacterOffsets,
+    ))
+}
+
+pub(crate) fn dump_accessibility_node_data(
+    _: &CppInterface,
+    cx: &BrandedCallContext<'_>,
+    node: CppInterface,
+) -> WebIdlResult<Utf16String> {
+    Ok(dom_bindings::accessibility_report(
+        cx,
+        node_of_wrapper(node).cell(),
+        AccessibilityReport::NodeData,
+    ))
+}
+
+pub(crate) fn accessibility_cached_text_mismatches(
+    _: &CppInterface,
+    cx: &BrandedCallContext<'_>,
+) -> WebIdlResult<Utf16String> {
+    Ok(dom_bindings::accessibility_report(
+        cx,
+        associated_document(cx),
+        AccessibilityReport::KeptTextMismatches,
+    ))
+}
+
+pub(crate) fn accessibility_cached_record_mismatches(
+    _: &CppInterface,
+    cx: &BrandedCallContext<'_>,
+) -> WebIdlResult<Utf16String> {
+    Ok(dom_bindings::accessibility_report(
+        cx,
+        associated_document(cx),
+        AccessibilityReport::KeptRecordMismatches,
+    ))
+}
+
+pub(crate) fn accessibility_cached_geometry_mismatches(
+    _: &CppInterface,
+    cx: &BrandedCallContext<'_>,
+) -> WebIdlResult<Utf16String> {
+    Ok(dom_bindings::accessibility_report(
+        cx,
+        associated_document(cx),
+        AccessibilityReport::KeptGeometryMismatches,
+    ))
+}
+
+pub(crate) fn accessibility_change_tracking_mismatches(
+    _: &CppInterface,
+    cx: &BrandedCallContext<'_>,
+) -> WebIdlResult<Utf16String> {
+    Ok(dom_bindings::accessibility_report(
+        cx,
+        associated_document(cx),
+        AccessibilityReport::ChangeTrackingMismatches,
+    ))
+}
+
+pub(crate) fn accessibility_last_change_size(
+    _: &CppInterface,
+    cx: &BrandedCallContext<'_>,
+) -> WebIdlResult<Utf16String> {
+    Ok(dom_bindings::accessibility_report(
+        cx,
+        associated_document(cx),
+        AccessibilityReport::LastChangeSize,
+    ))
 }

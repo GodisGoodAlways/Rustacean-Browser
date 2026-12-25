@@ -14,7 +14,6 @@
 #include <AK/Time.h>
 #include <AK/Utf16String.h>
 #include <LibGC/RootVector.h>
-#include <LibWeb/ARIA/ARIAMixin.h>
 #include <LibWeb/Animations/Animatable.h>
 #include <LibWeb/Bindings/Element.h>
 #include <LibWeb/CSS/ComputedValues.h>
@@ -74,11 +73,6 @@ namespace Web::Bindings {
 class WrapperWorld;
 enum class ScrollBehavior : u8;
 enum class ScrollLogicalPosition : u8;
-// NB: The frozen arrays of the reflected FrozenArray<Element>? attributes are created by the Rust bindings, see
-//     Bindings/Rust/src/bindings/reflection.rs. C++ keeps them as the foreign cells they are.
-WEB_API GC::Ptr<GC::ForeignCell> cached_reflected_element_array(DOM::Element&, WrapperWorld const&, Utf16FlyString const&);
-WEB_API void set_cached_reflected_element_array(DOM::Element&, WrapperWorld const&, Utf16FlyString const&, GC::Ptr<GC::ForeignCell>);
-WEB_API bool cached_reflected_element_array_contains_same_elements(GC::Ptr<GC::ForeignCell>, GC::RootVector<GC::Ref<DOM::Element>> const&);
 
 }
 
@@ -123,7 +117,6 @@ class WEB_API AK_COMPACT_EMPTY_BASES Element
     : public ParentNode
     , public ChildNode<Element>
     , public NonDocumentTypeChildNode<Element>
-    , public ARIA::ARIAMixin
     , public Animations::Animatable {
     WEB_WRAPPABLE(Element, ParentNode);
 
@@ -173,8 +166,6 @@ public:
     ReferrerPolicy::ReferrerPolicy hyperlink_referrer_policy() const;
     void download_the_hyperlink(Optional<Utf16String> hyperlink_suffix, HTML::UserNavigationInvolvement = HTML::UserNavigationInvolvement::None);
 
-    Utf16String advisory_information() const;
-
     Optional<Utf16String> lang() const;
 
     void set_attribute_value(Utf16FlyString const& local_name, Utf16View value, Optional<Utf16FlyString> const& prefix = {}, Optional<Utf16FlyString> const& namespace_ = {});
@@ -203,9 +194,6 @@ public:
 
     GC::Ptr<NamedNodeMap const> attributes() const;
     GC::Ptr<NamedNodeMap> attributes();
-
-    GC::Ptr<DOM::Element> get_the_attribute_associated_element(Utf16FlyString const& content_attribute, GC::Ptr<DOM::Element> explicitly_set_attribute_element) const;
-    Optional<GC::RootVector<GC::Ref<DOM::Element>>> get_the_attribute_associated_elements(Utf16FlyString const& content_attribute, Optional<Vector<GC::Weak<DOM::Element>> const&> explicitly_set_attribute_elements) const;
 
     GC::Ref<DOMTokenList> class_list();
 
@@ -251,9 +239,6 @@ public:
     WebIDL::ExceptionOr<GC::Ref<ShadowRoot>> attach_shadow(ShadowRootOptions const&);
     WebIDL::ExceptionOr<void> attach_a_shadow_root(ShadowRootMode mode, bool clonable, bool serializable, bool delegates_focus, SlotAssignmentMode slot_assignment, GC::Ptr<HTML::CustomElementRegistry> registry);
 
-    WebIDL::ExceptionOr<bool> matches(Utf16String const& selectors) const;
-    WebIDL::ExceptionOr<DOM::Element const*> closest(Utf16String const& selectors) const;
-
     int client_top() const;
     int client_left() const;
     [[nodiscard]] double current_css_zoom() const;
@@ -275,7 +260,6 @@ public:
     GC::Ptr<Element> implicit_anchor_element() const;
     void set_implicit_anchor_element(GC::Ptr<Element>);
     // Tells the hover of the render clock what link this element is, as its href or style node changed.
-    void update_hover_link();
     void record_style_environment_change();
 
     // https://html.spec.whatwg.org/multipage/embedded-content-other.html#dimension-attributes
@@ -625,26 +609,11 @@ public:
     bool is_actually_disabled() const;
     bool is_disabled_form_control() const;
 
-    // https://www.w3.org/TR/wai-aria-1.2/#ARIAMixin
-#define __ENUMERATE_ARIA_ATTRIBUTE(name, attribute) \
-    Optional<Utf16String> name() const;             \
-    void set_##name(Optional<Utf16String> const& value);
-    ENUMERATE_ARIA_ATTRIBUTES
-#undef __ENUMERATE_ARIA_ATTRIBUTE
-
-    // https://www.w3.org/TR/html-aria/#docconformance
-
-    // The value of the default ARIA state or property semantics for the given state or property, if the host language
-    // defines one.
-    virtual Optional<Utf16String> default_aria_state_or_property_value(Utf16FlyString const&) const { return {}; }
-
     bool has_display_contents() const;
 
-    bool is_hidden(Layout::BegunRead const& read) const;
-    bool has_hidden_ancestor(Layout::BegunRead const& read) const;
-
-    bool is_referenced() const;
-    bool has_referenced_and_hidden_ancestor(Layout::BegunRead const& read) const;
+    // The name of the role of the element, a static string, if it has one.
+    // https://w3c.github.io/core-aam/#roleMappingComputedRole
+    Optional<StringView> computed_role() const;
 
     GC::Ptr<HTML::CustomElementDefinition> custom_element_definition() const;
     bool has_custom_element_definition() const { return !!custom_element_definition(); }
@@ -732,10 +701,6 @@ public:
     // https://drafts.csswg.org/css-view-transitions-1/#document-scoped-view-transition-name
     Optional<Utf16FlyString> document_scoped_view_transition_name();
 
-    WebIDL::ExceptionOr<void> set_pointer_capture(WebIDL::Long pointer_id);
-    WebIDL::ExceptionOr<void> release_pointer_capture(WebIDL::Long pointer_id);
-    bool has_pointer_capture(WebIDL::Long pointer_id) const;
-
     virtual bool contributes_a_script_blocking_style_sheet() const { return false; }
 
     void set_had_duplicate_attribute_during_tokenization(Badge<HTML::HTMLParser>);
@@ -747,8 +712,6 @@ public:
     void unblock_rendering();
     // https://html.spec.whatwg.org/multipage/urls-and-fetching.html#potentially-render-blocking
     bool is_potentially_render_blocking();
-    // https://html.spec.whatwg.org/multipage/urls-and-fetching.html#implicitly-potentially-render-blocking
-    virtual bool is_implicitly_potentially_render_blocking() const { return false; }
 
     virtual void initialize_element() { }
 
@@ -801,8 +764,6 @@ protected:
     virtual void visit_edges(Cell::Visitor&) override;
     virtual void finalize() override;
     virtual size_t external_memory_size() const override;
-
-    bool id_reference_exists(Utf16View) const;
 
     CustomElementState custom_element_state() const { return m_custom_element_state; }
 
@@ -874,10 +835,6 @@ private:
     friend class SlottableMixin;
     SlottableMixin::RareData* slottable_rare_data();
     SlottableMixin::RareData& ensure_slottable_rare_data();
-    friend class ARIA::ARIAMixin;
-    ARIA::ARIAMixin::RareData* aria_rare_data();
-    ARIA::ARIAMixin::RareData const* aria_rare_data() const;
-    ARIA::ARIAMixin::RareData& ensure_aria_rare_data();
     RareData& ensure_element_rare_data() const;
     RareData* element_rare_data();
     RareData const* element_rare_data() const;

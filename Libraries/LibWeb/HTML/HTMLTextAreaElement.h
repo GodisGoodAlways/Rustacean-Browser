@@ -9,17 +9,14 @@
 
 #pragma once
 
-#include <AK/Utf16FlyString.h>
-#include <AK/Utf16View.h>
-#include <LibCore/Timer.h>
-#include <LibWeb/DOM/Text.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/HTML/FormAssociatedElement.h>
 #include <LibWeb/HTML/HTMLElement.h>
-#include <LibWebCommon/WebIDL/Types.h>
 
 namespace Web::HTML {
 
+// NB: This C++ class is a thin adapter for the Rust implementation in Rust/src/html/html_text_area_element.rs.
+//     The fork still keeps FormAssociatedTextControlElement as a second base with inline Rust state.
 class WEB_API HTMLTextAreaElement final
     : public HTMLElement
     , public FormAssociatedTextControlElement {
@@ -41,18 +38,6 @@ public:
 
     virtual void children_changed(ChildrenChangedMetadata const&) override;
 
-    // NB: libweb_rust keeps the raw value and the API value, see Rust/src/html/text_area.rs.
-    Utf16String value() const { return api_value(); }
-
-    // https://html.spec.whatwg.org/multipage/form-elements.html#the-textarea-element:concept-fe-api-value-3
-    Utf16String api_value() const;
-
-    // NB: libweb_rust runs these for the element, see Rust/src/dom/hooks.rs.
-    void run_text_area_step(DOM::RustFFI::TextAreaStep);
-
-    WebIDL::UnsignedLong cols() const;
-    WebIDL::UnsignedLong rows() const;
-
     // ^FormAssociatedTextControlElement
     virtual HTMLElement& text_control_to_html_element() override { return *this; }
     virtual GC::Ptr<DOM::Element const> text_control_scroll_container() const override { return this; }
@@ -60,14 +45,12 @@ public:
     // https://html.spec.whatwg.org/multipage/form-elements.html#the-textarea-element:concept-fe-mutable
     virtual bool is_mutable() const override;
 
-    bool shows_placeholder() const;
-
 private:
     explicit HTMLTextAreaElement(DOM::RustMadePrefix);
 
     virtual void visit_edges(Cell::Visitor&) override;
 
-    // NB: libweb_rust finds this right after the bases of the element, see Rust/src/html/text_area.rs.
+    // NB: libweb_rust finds this right after the bases of the element, see Rust/src/html/html_text_area_element.rs.
     DOM::RustFFI::TextAreaCore m_text_area_core {};
 };
 

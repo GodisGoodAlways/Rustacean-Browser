@@ -29,7 +29,6 @@
 #include <LibWeb/CSS/PropertyID.h>
 #include <LibWeb/CSS/PseudoElement.h>
 #include <LibWeb/CSS/SerializationMode.h>
-#include <LibWeb/CSS/VisualViewport.h>
 #include <LibWeb/Compositor/CompositorHost.h>
 #include <LibWeb/Compositor/RenderClock.h>
 #include <LibWeb/ContentSecurityPolicy/BlockingAlgorithms.h>
@@ -54,7 +53,6 @@
 #include <LibWeb/Fetch/Infrastructure/HTTP/ResponseView.h>
 #include <LibWeb/HTML/BrowsingContext.h>
 #include <LibWeb/HTML/DocumentState.h>
-#include <LibWeb/HTML/DragDataStore.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
 #include <LibWeb/HTML/HTMLBRElement.h>
 #include <LibWeb/HTML/HTMLHtmlElement.h>
@@ -231,7 +229,7 @@ void LocalNavigable::set_has_been_destroyed()
     m_event_handler.stop_middle_button_scroll();
     if (m_scrolling)
         web_navigable_scrolling_tear_down(*m_scrolling, ScrollingTeardown::HoverUpdate);
-    m_event_handler.drop_drag_image({});
+    m_event_handler.release_mouse(MouseRelease::NavigableDestroyed);
     destroy_compositor_context();
     Base::set_has_been_destroyed();
     if (m_scrolling)
@@ -578,7 +576,9 @@ void LocalNavigable::initialize_navigable(NonnullRefPtr<DocumentState> document_
     m_active_session_history_entry = entry;
     m_active_document = document;
     if (m_scrolling)
-        web_navigable_scrolling_set_active_document(*m_scrolling, document.ptr(), document->visual_viewport().ptr());
+        web_navigable_scrolling_set_active_document(*m_scrolling, document.ptr());
+    if (auto pointers = m_event_handler.pointers_if_created())
+        web_page_pointers_set_active_document(*pointers, document.ptr());
     DOM::Document::invalidate_full_activity();
     document->set_navigable(this);
 
@@ -873,7 +873,7 @@ bool LocalNavigable::store_scroll_offset(Web::AsyncScrollNodeStableID stable_nod
 GC::ForeignCell& LocalNavigable::scrolling()
 {
     if (!m_scrolling)
-        m_scrolling = web_navigable_scrolling_create(*this, m_active_document.ptr(), m_active_document ? m_active_document->visual_viewport().ptr() : nullptr, &m_scrolling_work);
+        m_scrolling = web_navigable_scrolling_create(*this, m_active_document.ptr(), &m_scrolling_work);
     return *m_scrolling;
 }
 
@@ -1137,7 +1137,6 @@ void LocalNavigable::set_active_document(GC::Ptr<DOM::Document> document)
             web_navigable_scrolling_tear_down(*m_scrolling, ScrollingTeardown::DocumentReplaced);
         m_event_handler.stop_middle_button_scroll();
         m_event_handler.reset_hover_for_document_replacement({});
-        m_event_handler.drop_drag_image({});
         // NB: A composition belongs to the outgoing document, not the navigable that survives it.
         forget_input_method_composition_session();
         m_active_document->set_navigable(nullptr);
@@ -1146,7 +1145,9 @@ void LocalNavigable::set_active_document(GC::Ptr<DOM::Document> document)
         m_natural_size_of_active_document = {};
     m_active_document = document;
     if (m_scrolling)
-        web_navigable_scrolling_set_active_document(*m_scrolling, document.ptr(), document ? document->visual_viewport().ptr() : nullptr);
+        web_navigable_scrolling_set_active_document(*m_scrolling, document.ptr());
+    if (auto pointers = m_event_handler.pointers_if_created())
+        web_page_pointers_set_active_document(*pointers, document.ptr());
     DOM::Document::invalidate_full_activity();
     if (document)
         document->set_navigable(this);
@@ -3025,7 +3026,7 @@ CSSPixelRect LocalNavigable::to_page_rect(CSSPixelRect const& a_rect)
     if (!rect.has_value())
         return { {}, a_rect.size() };
     if (auto document = local_root()->active_document())
-        return document->visual_viewport()->map_from_layout_viewport(*rect);
+        DOM::RustFFI::rust_dom_map_rect_from_layout_viewport(document.ptr(), &*rect);
     return *rect;
 }
 
@@ -3035,7 +3036,7 @@ CSSPixelPoint LocalNavigable::to_page_position(CSSPixelPoint a_position)
     if (!rect.has_value())
         return {};
     if (auto document = local_root()->active_document())
-        return document->visual_viewport()->map_from_layout_viewport(rect->location());
+        DOM::RustFFI::rust_dom_map_rect_from_layout_viewport(document.ptr(), &*rect);
     return rect->location();
 }
 
@@ -3639,40 +3640,7 @@ Utf16String LocalNavigable::selected_text() const
     if (!document)
         return Utf16String {};
 
-    document->update_layout(DOM::UpdateLayoutReason::NavigableSelectedText);
-
-    auto const* input_element = as_if<HTML::HTMLInputElement>(document->active_element());
-    if (input_element && input_element->type_state() == HTML::HTMLInputElement::TypeAttributeState::Password) {
-        // Apparently nobody wants bullet characters. We leave the clipboard alone here like other browsers.
-        return Utf16String {};
-    }
-    auto selection = document->get_selection();
-    if (auto form_text = selection->try_form_control_selected_text_for_stringifier(); form_text.has_value())
-        return form_text.release_value();
-
-    auto range = selection->range();
-    if (!range)
-        return Utf16String {};
-    // NB: libweb_rust serializes the range, see Rust/src/editing/clipboard.rs.
-    return Utf16String::adopt_raw(DOM::RustFFI::rust_editing_serialize_range_as_plain_text_for_clipboard(range.ptr()));
-}
-
-Utf16String LocalNavigable::selected_html_for_clipboard() const
-{
-    auto document = active_document();
-    if (!document)
-        return {};
-
-    auto selection = document->get_selection();
-    if (selection->try_form_control_selected_text_for_stringifier().has_value())
-        return {};
-
-    auto range = selection->range();
-    if (!range || range->collapsed())
-        return {};
-    document->update_layout_if_needed_for_node(range->common_ancestor_container(), DOM::UpdateLayoutReason::NavigableSelectedText);
-    // NB: libweb_rust serializes the range, see Rust/src/editing/clipboard.rs.
-    return Utf16String::adopt_raw(DOM::RustFFI::rust_editing_serialize_range_as_html_for_clipboard(range.ptr()));
+    return Utf16String::adopt_raw(DOM::RustFFI::rust_editing_selected_text(document.ptr()));
 }
 
 void LocalNavigable::copy_selection()
@@ -3713,16 +3681,14 @@ void LocalNavigable::paste(Utf16View text)
     // clipboard event fires, and canceling suppresses the insertion (as for a paste initiated with keyboard shortcut).
     // INTEROP: For middle-click paste, Gecko and Blink also fire the paste event — with the event's clipboard data
     //          reading from the primary selection.
-    auto data_store = DragDataStore::create();
-    data_store->add_text("text/plain"_utf16_fly_string, Utf16String::from_utf16(text));
-    m_event_handler.perform_paste_action(data_store, nullptr);
+    m_event_handler.perform_paste_action(nullptr, Utf16String::from_utf16(text));
 }
 
 void LocalNavigable::paste_from_clipboard(Vector<Clipboard::SystemClipboardItem> system_clipboard_data)
 {
     // The UI process hands over the system clipboard's contents with its Paste command, keeping every supported
     // clipboard representation — where a bare-text handover would keep only the text.
-    (void)m_event_handler.perform_paste_action(move(system_clipboard_data));
+    (void)m_event_handler.perform_paste_action(&system_clipboard_data);
 }
 
 void LocalNavigable::undo()

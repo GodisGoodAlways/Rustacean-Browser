@@ -214,6 +214,9 @@ enum ForwardedStep {
     ChildrenChanged,
     Adopting,
     ActivationBehavior,
+    Focusability,
+    FocusChange,
+    Mutability,
 }
 
 impl ForwardedStep {
@@ -226,6 +229,9 @@ impl ForwardedStep {
             "children changed steps" => Some(Self::ChildrenChanged),
             "adopting steps" => Some(Self::Adopting),
             "activation behavior" => Some(Self::ActivationBehavior),
+            "focusability" => Some(Self::Focusability),
+            "focus change steps" => Some(Self::FocusChange),
+            "mutability" => Some(Self::Mutability),
             _ => None,
         }
     }
@@ -240,6 +246,9 @@ impl ForwardedStep {
             Self::ChildrenChanged => "NODE_CLASS_HAS_CHILDREN_CHANGED_STEPS",
             Self::Adopting => "NODE_CLASS_HAS_ADOPTING_STEPS",
             Self::ActivationBehavior => "NODE_CLASS_HAS_ACTIVATION_BEHAVIOR",
+            Self::Focusability => "NODE_CLASS_HAS_FOCUSABILITY",
+            Self::FocusChange => "NODE_CLASS_HAS_FOCUS_CHANGE_STEPS",
+            Self::Mutability => "NODE_CLASS_HAS_MUTABILITY",
         }
     }
 
@@ -296,6 +305,28 @@ impl ForwardedStep {
                  return DOM::RustFFI::rust_dom_has_activation_behavior(this);\n    \
                  }\n"
             }
+            Self::Focusability => {
+                "    virtual bool is_focusable() const override\n    \
+                 {\n        \
+                 return DOM::RustFFI::rust_dom_is_class_focusable(this);\n    \
+                 }\n"
+            }
+            Self::FocusChange => {
+                "    virtual void did_receive_focus() override\n    \
+                 {\n        \
+                 DOM::RustFFI::rust_dom_run_class_focus_change_steps(this, true);\n    \
+                 }\n\n    \
+                 virtual void did_lose_focus() override\n    \
+                 {\n        \
+                 DOM::RustFFI::rust_dom_run_class_focus_change_steps(this, false);\n    \
+                 }\n"
+            }
+            Self::Mutability => {
+                "    virtual bool is_mutable() const override\n    \
+                 {\n        \
+                 return DOM::RustFFI::rust_dom_is_class_mutable(this);\n    \
+                 }\n"
+            }
         }
     }
 }
@@ -326,7 +357,7 @@ enum ShellInterface {
 const ELEMENT_LAYOUT_CLASSES: [&str; 3] = ["Element", "HTMLElement", "MathMLElement"];
 
 /// The classes other than the layout classes that add no member to theirs, and from which shells derive.
-const MEMBERLESS_BASE_CLASSES: [&str; 1] = ["NavigableContainer"];
+const MEMBERLESS_BASE_CLASSES: [&str; 2] = ["FormAssociatedTextControlElement", "NavigableContainer"];
 
 fn collect_node_classes(
     classes: &serde_json::Map<String, serde_json::Value>,
@@ -782,6 +813,7 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
         "LibGC/CAPI.h".to_string(),
         "LibGC/Member.h".to_string(),
         "LibGC/Ptr.h".to_string(),
+        "LibURL/RustFFI.h".to_string(),
         "LibWeb/CSS/StyleEngineIdentifiers.h".to_string(),
         "LibWeb/DOM/ElementData.h".to_string(),
         "LibWeb/DOM/ClassNames.h".to_string(),
@@ -789,6 +821,7 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
         "LibWeb/DOM/NodeClassId.h".to_string(),
         "LibWeb/DOM/OpaqueCxx.h".to_string(),
         "LibWeb/DOM/QualifiedName.h".to_string(),
+        "LibWeb/HTMLTokenizerRustFFI.h".to_string(),
         "LibWeb/MediaClient/PlaybackManagerField.h".to_string(),
         "LibWebCommon/DOM/NodeType.h".to_string(),
     ];
@@ -845,12 +878,11 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
         "SlotCore".to_string(),
         "OptionCore".to_string(),
         "SelectCore".to_string(),
-        "TextAreaCore".to_string(),
         "TextInputParts".to_string(),
         "InputShadowParts".to_string(),
+        "TextAreaCore".to_string(),
         "TextControlCore".to_string(),
         "MediaCore".to_string(),
-        "LinkCore".to_string(),
         "RadioButtonGroupMembership".to_string(),
         "ShadowRootCore".to_string(),
         "ToggleAttributeForce".to_string(),
@@ -868,6 +900,7 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
         ("NodeCell", "Web::DOM::Node"),
         ("NodeRef", "GC::Ref<Web::DOM::Node>"),
         ("NullableNodeRef", "GC::Ptr<Web::DOM::Node>"),
+        ("RustUrl", "URL::FFI::RustUrl"),
         // NB: A function that crosses to C++ takes and returns a cell as a raw pointer, never as a GC::Ref or GC::Ptr,
         //     which MSVC returns through a hidden pointer where Rust expects a pointer back.
         ("RawNodeRef", "Web::DOM::Node*"),
@@ -908,6 +941,7 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
         ("RareDataField", "void*"),
         // NB: C++ only checks whether the field is null.
         ("EndStateField", "void const*"),
+        ("HoverLinksField", "void const*"),
         ("StyleNodeField", "Web::CSS::StyleNodeID"),
         ("TreeScopeField", "Web::CSS::TreeScopeID"),
         ("StyleEngineHostField", "Web::Layout::RustFFI::DocumentHost*"),
@@ -939,7 +973,6 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
         ("RangeCell", "Web::DOM::AbstractRange"),
         ("RangeRef", "GC::Ref<Web::DOM::Range>"),
         ("RangeMember", "GC::Member<Web::DOM::Range>"),
-        ("AbstractRangeRef", "GC::Ref<Web::DOM::AbstractRange>"),
         // NB: HTMLCollection and NodeList share this base, whose start is theirs.
         ("CollectionCell", "Web::Bindings::RustInterfaceCell"),
         // NB: The visitor LibGC hands visit_edges(), which C++ passes as the GCVisitor of LibGC/CAPI.h.
@@ -992,6 +1025,7 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
             manifest_dir.join("src/dom/element_objects.rs"),
             manifest_dir.join("src/dom/element_interface.rs"),
             manifest_dir.join("src/dom/html_serialization.rs"),
+            manifest_dir.join("src/dom/layout_invalidation.rs"),
             manifest_dir.join("src/dom/element_kind_facts.rs"),
             manifest_dir.join("src/dom/element_steps.rs"),
             manifest_dir.join("src/dom/attr.rs"),
@@ -1036,6 +1070,7 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
             manifest_dir.join("src/css/style/sheet_owners.rs"),
             manifest_dir.join("src/dom/top_layer.rs"),
             manifest_dir.join("src/dom/id_map.rs"),
+            manifest_dir.join("src/dom/selector_query.rs"),
             manifest_dir.join("src/dom/language.rs"),
             manifest_dir.join("src/dom/element_tree_positions.rs"),
             manifest_dir.join("src/dom/adopt.rs"),
@@ -1043,11 +1078,15 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
             manifest_dir.join("src/dom/trace.rs"),
             manifest_dir.join("src/dom/tree_version.rs"),
             manifest_dir.join("src/dom/user_select.rs"),
-            manifest_dir.join("src/dom/highlight_states.rs"),
+            manifest_dir.join("src/dom/document_highlights.rs"),
+            manifest_dir.join("src/dom/highlight_styles.rs"),
+            manifest_dir.join("src/dom/visual_viewport.rs"),
             manifest_dir.join("src/dom/box_description.rs"),
             manifest_dir.join("src/dom/weak_cells.rs"),
             manifest_dir.join("src/dom/xpath.rs"),
+            manifest_dir.join("src/html/accessibility_data.rs"),
             manifest_dir.join("src/html/accessibility_tree.rs"),
+            manifest_dir.join("src/html/document_accessibility.rs"),
             manifest_dir.join("src/html/accessible_name.rs"),
             manifest_dir.join("src/html/named_properties.rs"),
             manifest_dir.join("src/dom/document_load_event_delayer.rs"),
@@ -1060,11 +1099,13 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
             manifest_dir.join("src/html/lazy_loading_element.rs"),
             manifest_dir.join("src/html/aria_role.rs"),
             manifest_dir.join("src/html/directionality.rs"),
+            manifest_dir.join("src/html/pointer_input.rs"),
             manifest_dir.join("src/html/tokenized_features.rs"),
             manifest_dir.join("src/html/button.rs"),
             manifest_dir.join("src/html/close_watcher.rs"),
             manifest_dir.join("src/html/constraint_validation.rs"),
             manifest_dir.join("src/html/html_element.rs"),
+            manifest_dir.join("src/html/html_track_element.rs"),
             manifest_dir.join("src/html/drag_and_drop.rs"),
             manifest_dir.join("src/html/press_targets.rs"),
             manifest_dir.join("src/html/mouse_selection.rs"),
@@ -1097,6 +1138,7 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
             manifest_dir.join("src/html/input_interaction.rs"),
             manifest_dir.join("src/html/input_shadow_tree.rs"),
             manifest_dir.join("src/html/input_state.rs"),
+            manifest_dir.join("src/html/hover_link.rs"),
             manifest_dir.join("src/html/hyperlink.rs"),
             manifest_dir.join("src/html/inertness.rs"),
             manifest_dir.join("src/html/label.rs"),
@@ -1108,7 +1150,7 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
             manifest_dir.join("src/html/option.rs"),
             manifest_dir.join("src/html/options_collection.rs"),
             manifest_dir.join("src/html/popover.rs"),
-            manifest_dir.join("src/html/canvas.rs"),
+            manifest_dir.join("src/html/html_canvas_element.rs"),
             manifest_dir.join("src/html/image.rs"),
             manifest_dir.join("src/html/image_provider.rs"),
             manifest_dir.join("src/html/link.rs"),
@@ -1121,7 +1163,7 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
             manifest_dir.join("src/html/summary.rs"),
             manifest_dir.join("src/html/table.rs"),
             manifest_dir.join("src/html/template.rs"),
-            manifest_dir.join("src/html/text_area.rs"),
+            manifest_dir.join("src/html/html_text_area_element.rs"),
             manifest_dir.join("src/html/text_control.rs"),
             manifest_dir.join("src/html/text_control_editing.rs"),
             manifest_dir.join("src/html/date_time_fields.rs"),
@@ -1192,7 +1234,6 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
             parser_dir.join("src/css/selector_parser.rs"),
             parser_dir.join("src/css/selector_operations.rs"),
             parser_dir.join("src/css/selector_serialization.rs"),
-            manifest_dir.join("src/css/dom_selector_matching.rs"),
             parser_dir.join("src/css/ffi_support.rs"),
         ],
         out_dir,
@@ -1555,7 +1596,7 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
             manifest_dir.join("src/css/style/reaction_application.rs"),
             manifest_dir.join("src/css/style/pipeline/install.rs"),
             manifest_dir.join("src/css/style/pipeline/main_effects.rs"),
-            manifest_dir.join("src/css/style/pipeline/matched_rules.rs"),
+            manifest_dir.join("src/css/style/applied_rules.rs"),
             manifest_dir.join("src/css/style/rule_cache.rs"),
             manifest_dir.join("src/css/style/rule_writes.rs"),
             manifest_dir.join("src/css/style/non_author_sheets.rs"),
@@ -2077,6 +2118,17 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
         .export
         .include
         .extend(["FfiCompositorAnimationRequest", "FfiCompositorAnimationHost"].map(String::from));
+    // The render clock's hover takes the link of its page and those of its document as the DOM header declares them.
+    for name in ["PageHoverLink", "DocumentHoverLinks"] {
+        layout_config
+            .export
+            .rename
+            .insert(name.to_string(), format!("Web::DOM::RustFFI::{name}"));
+    }
+    layout_config
+        .after_includes
+        .get_or_insert_with(String::new)
+        .push_str("\nnamespace Web::DOM::RustFFI { struct PageHoverLink; struct DocumentHoverLinks; }");
     // Resnap selection reads the focused node and the targeted element, which C++ hands over as the cells it
     // allocates.
     layout_config.export.exclude.push("NodeCell".to_string());

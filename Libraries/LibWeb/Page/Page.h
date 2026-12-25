@@ -66,7 +66,6 @@
 #include <LibWeb/Loader/FileRequest.h>
 #include <LibWeb/MediaClient/Forward.h>
 #include <LibWeb/Page/PageCursor.h>
-#include <LibWeb/Page/PageHoverLink.h>
 #include <LibWeb/Page/ScreenWakeLockHandle.h>
 #include <LibWeb/Painting/ChromeMetrics.h>
 #include <LibWebCommon/CSS/PreferredColorScheme.h>
@@ -261,7 +260,7 @@ public:
     EventResult handle_mousemove(DevicePixelPoint, DevicePixelPoint screen_position, unsigned buttons, unsigned modifiers);
     EventResult handle_mouseleave();
     EventResult handle_mousecancel();
-    void set_mouse_event_tracking_navigable(Badge<EventHandler>, HTML::LocalNavigable&);
+    void set_mouse_event_tracking_navigable(HTML::LocalNavigable&);
     Optional<WebView::DictionaryLookup> dictionary_lookup(Optional<DevicePixelPoint>);
     UniqueNodeID node_id_at_position(DevicePixelPoint);
     EventResult handle_mousewheel(DevicePixelPoint, DevicePixelPoint screen_position, unsigned button, unsigned buttons, unsigned modifiers, double wheel_delta_x, double wheel_delta_y, double wheel_tick_120ths_x, double wheel_tick_120ths_y, Web::WheelDeltaPrecision = Web::WheelDeltaPrecision::Discrete, Web::ScrollGesturePhase = Web::ScrollGesturePhase::None, bool async_scroll_performed_default_action = false, Optional<AsyncScrollOperation>* async_scroll_operation = nullptr);
@@ -347,16 +346,10 @@ public:
     bool is_webdriver_active() const { return m_is_webdriver_active; }
     void set_is_webdriver_active(bool b) { m_is_webdriver_active = b; }
 
-    bool is_in_tooltip_area() const { return m_is_in_tooltip_area; }
-    void set_is_in_tooltip_area(bool b) { m_is_in_tooltip_area = b; }
-
-    GC::Ptr<HTML::LocalNavigable> hover_reporting_navigable() const { return m_hover_reporting_navigable.ptr(); }
-    void set_hover_reporting_navigable(Badge<EventHandler>, GC::Ptr<HTML::LocalNavigable>);
-    void set_middle_button_scrolling_navigable(Badge<EventHandler>, GC::Ptr<HTML::LocalNavigable>);
+    void set_middle_button_scrolling_navigable(Badge<EventHandler>, GC::Ptr<HTML::LocalNavigable>, u64 input_event_id);
     GC::Ptr<HTML::LocalNavigable> middle_button_scrolling_navigable() const { return m_middle_button_scrolling_navigable.ptr(); }
     u64 middle_button_scroll_input_event_id() const { return m_middle_button_scroll_input_event_id; }
     void end_middle_button_scroll_for_press(u64 input_event_id);
-    bool press_ends_a_middle_button_scroll() const { return m_press_ends_a_middle_button_scroll; }
 
     void did_lock_pointer(DOM::Document&);
     void did_unlock_pointer(DOM::Document&);
@@ -369,7 +362,13 @@ public:
 
     Gfx::Cursor current_cursor() const { return m_cursor->current(); }
     PageCursor& cursor() { return *m_cursor; }
-    PageHoverLink& hover_link() { return *m_hover_link; }
+
+    // The link the page asks its client to show the URL of, see Rust/src/html/hover_link.rs.
+    DOM::RustFFI::PageHoverLink const& hover_link() const { return *m_hover_link; }
+    // Has `show` ask `connection` to show a URL, a URL::FFI::RustUrl, or no link where it is null, from any thread. No
+    // function asks nothing anymore.
+    void set_hover_link_client(void* connection, void (*show)(void* connection, u64 page_id, void const* url), u64 page_id);
+    void reset_hover_link_for_testing();
 
     DevicePixelPoint window_position() const { return m_window_position; }
     void set_window_position(DevicePixelPoint position) { m_window_position = position; }
@@ -558,8 +557,8 @@ public:
     void restore_all_media_element_video_sinks();
     void detach_all_media_element_video_sinks_after_compositor_lost();
 
-    void register_canvas_element(Badge<HTML::HTMLCanvasElement>, UniqueNodeID canvas_id);
-    void unregister_canvas_element(Badge<HTML::HTMLCanvasElement>, UniqueNodeID canvas_id);
+    void register_canvas_element(UniqueNodeID canvas_id);
+    void unregister_canvas_element(UniqueNodeID canvas_id);
     void enqueue_offscreen_canvas_placeholder_commit(HTML::OffscreenCanvas&);
 
     void prepare_canvas_contexts_for_compositing();
@@ -640,8 +639,6 @@ public:
 
     bool pdf_viewer_supported() const { return m_pdf_viewer_supported; }
 
-    void clear_selection();
-
     struct FindInPageQuery {
         Utf16String string {};
         CaseSensitivity case_sensitivity { CaseSensitivity::CaseInsensitive };
@@ -652,17 +649,25 @@ public:
         size_t current_match_index { 0 };
         Optional<size_t> total_match_count {};
     };
+    // These values match FindInPageStep in Bindings/Rust/src/page/find_in_page.rs.
+    enum class FindInPageStep : u8 {
+        NextMatch,
+        PreviousMatch,
+        End,
+    };
+    // Mirrors FindInPageDim in Bindings/Rust/src/page/find_in_page.rs.
+    struct FindInPageDim {
+        bool is_dimmed { false };
+        bool is_fading { false };
+        float opacity { 0 };
+        float current_match_scale { 1 };
+    };
     FindInPageResult find_in_page(FindInPageQuery const&);
-    FindInPageResult find_in_page_next_match();
-    FindInPageResult find_in_page_previous_match();
-    void find_in_page_end();
-    void clear_find_in_page_active_match();
-    bool has_find_in_page_highlighted_matches() const;
-    bool is_dimmed_for_find_in_page(DOM::Document const&) const;
+    FindInPageResult continue_find_in_page(FindInPageStep);
+    FindInPageDim find_in_page_dim(DOM::Document const&) const;
     void stop_dimming_for_find_in_page();
-    float find_in_page_dim_opacity(DOM::Document const&) const;
-    bool is_fading_find_in_page_dim(DOM::Document const&) const;
-    float find_in_page_current_match_scale(DOM::Document const&) const;
+    // The find-in-page session, a cell of the Rust bindings, or null for a page that was never searched.
+    GC::Ptr<GC::ForeignCell> find_in_page_session() const { return m_find_in_page_session; }
 
     bool listen_for_dom_mutations() const { return m_listen_for_dom_mutations; }
     void set_listen_for_dom_mutations(bool);
@@ -697,24 +702,7 @@ private:
     template<typename Callback>
     void for_each_canvas_element(Callback&& callback);
 
-    Vector<GC::Root<DOM::Document>> documents_to_search() const;
     void discard_provisional_navigable_of(HTML::RemoteNavigable&);
-
-    enum class SearchDirection {
-        Forward,
-        Backward,
-    };
-    FindInPageResult perform_find_in_page_query(FindInPageQuery const&, Optional<SearchDirection> = {});
-    void update_find_in_page_active_match(Vector<GC::Root<DOM::Range>> const& matches);
-    void update_find_in_page_highlighted_matches(Vector<GC::Root<DOM::Range>> const& matches, bool highlight_all_matches);
-    void clear_find_in_page_highlighted_matches();
-    void set_find_in_page_dimmed_document(GC::Ptr<DOM::Document>);
-    void bounce_find_in_page_current_match(bool current_match_moved);
-    void start_find_in_page_current_match_bounce();
-    void fade_find_in_page_dim(DOM::Document&, float start_opacity);
-    void clear_find_in_page_highlighted_matches_once_dim_has_faded();
-    GC::Ptr<DOM::Range> find_in_page_active_match();
-    void set_find_in_page_active_match(GC::Ptr<DOM::Range>);
 
     void on_pending_dialog_closed();
     void close_pending_dialog_of_discarded_page();
@@ -736,15 +724,9 @@ private:
     GC::Weak<HTML::LocalNavigable> m_mouse_event_tracking_navigable;
     CSSPixelPoint m_locked_pointer_movement;
     bool m_is_handling_background_tab_click { false };
-    // The navigable whose event handler reported the hovered link or tooltip the client shows, while it shows one. Only
-    // that handler ends the hover when its document is replaced; another navigable's replacement (an iframe the pointer
-    // once passed through, e.g.) leaves the report standing.
-    GC::Weak<HTML::LocalNavigable> m_hover_reporting_navigable;
-
     // The navigable whose middle button scroll is running. It hears of every mouse event, wherever the pointer is.
     GC::Weak<HTML::LocalNavigable> m_middle_button_scrolling_navigable;
     u64 m_middle_button_scroll_input_event_id { 0 };
-    bool m_press_ends_a_middle_button_scroll { false };
 
     GC::Ptr<HTML::Navigable> m_top_level_traversable;
     OwnPtr<Compositor::CompositorContextHandle> m_retired_page_compositor_context;
@@ -791,10 +773,8 @@ private:
     // The webdriver-active flag is set to true when the user agent is under remote control. It is initially false.
     bool m_is_webdriver_active { false };
 
-    bool m_is_in_tooltip_area { false };
-
     NonnullRefPtr<PageCursor> m_cursor { PageCursor::create() };
-    NonnullRefPtr<PageHoverLink> m_hover_link { PageHoverLink::create() };
+    DOM::RustFFI::PageHoverLink const* m_hover_link { nullptr };
 
     DevicePixelPoint m_window_position {};
     DevicePixelSize m_window_size {};
@@ -905,21 +885,7 @@ private:
     // NOTE: This value also impacts the navigation processing model.
     bool m_pdf_viewer_supported { true };
 
-    size_t m_find_in_page_match_index { 0 };
-    Optional<FindInPageQuery> m_last_find_in_page_query;
-    URL::URL m_last_find_in_page_url;
-    GC::Weak<DOM::Document> m_find_in_page_active_match_document;
-    Vector<GC::Weak<DOM::Document>> m_find_in_page_highlighted_documents;
-    GC::Weak<DOM::Document> m_find_in_page_dimmed_document;
-    Optional<MonotonicTime> m_find_in_page_current_match_bounce_request_time;
-    Optional<MonotonicTime> m_find_in_page_current_match_bounce_start_time;
-    RefPtr<Core::Timer> m_find_in_page_current_match_bounce_timer;
-    RefPtr<Core::Timer> m_find_in_page_current_match_deferred_bounce_timer;
-    GC::Weak<DOM::Document> m_find_in_page_dim_fade_document;
-    Optional<MonotonicTime> m_find_in_page_dim_fade_start_time;
-    float m_find_in_page_dim_fade_start_opacity { 0 };
-    RefPtr<Core::Timer> m_find_in_page_dim_fade_timer;
-    bool m_find_in_page_clears_highlighted_matches_after_dim_fade { false };
+    GC::Ptr<GC::ForeignCell> m_find_in_page_session;
 
     bool m_listen_for_dom_mutations { false };
     bool m_accessibility_interested { false };

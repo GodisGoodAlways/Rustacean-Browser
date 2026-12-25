@@ -59,11 +59,6 @@ struct SetHTMLOptions;
 
 namespace Web::DOM {
 
-enum class ShouldComputeRole {
-    No,
-    Yes,
-};
-
 #define ENUMERATE_SET_NEEDS_LAYOUT_REASONS(X)         \
     X(CharacterDataReplaceData)                       \
     X(DefaultPreferredSizeAttributeChange)            \
@@ -542,7 +537,8 @@ public:
         return nullptr;
     }
 
-    ErrorOr<Utf16String> accessible_name(Document const&, ShouldComputeRole = ShouldComputeRole::Yes) const;
+    // https://www.w3.org/TR/accname-1.2/#mapping_additional_nd_name
+    Utf16String accessible_name() const;
 
     Optional<Utf16String> locate_a_namespace(Optional<Utf16View> prefix) const;
     bool is_default_namespace(Optional<Utf16View> namespace_) const;
@@ -615,8 +611,6 @@ protected:
     // The slot of the node directory that names the node by its unique id, or 0 before anything asked for the id.
     // NB: libweb_rust keeps the directory and the slot, see Rust/src/dom/node_directory.rs.
     u32 m_node_directory_slot { 0 };
-
-    // The first ID token of an aria-labelledby or aria-describedby value that names an element in the document.
 
 private:
     friend class TreeNode<Node>;
@@ -718,9 +712,7 @@ struct CellConstructionHook<T> {
             steps |= NODE_CLASS_HAS_INSERTION_STEPS;
         if (!IsOneOf<decltype(&T::removed_from), void (Node::*)(IsSubtreeRoot, Node*, Node&), void (DOM::Element::*)(IsSubtreeRoot, Node*, Node&), void (HTML::HTMLElement::*)(IsSubtreeRoot, Node*, Node&)>)
             steps |= NODE_CLASS_HAS_REMOVING_STEPS;
-        // NB: The moving steps of DOM::Node tell the page of a body or frameset element.
-        if (!IsOneOf<decltype(&T::moved_from), void (Node::*)(IsSubtreeRoot, GC::Ptr<Node>), void (DOM::Element::*)(IsSubtreeRoot, GC::Ptr<Node>), void (HTML::HTMLElement::*)(IsSubtreeRoot, GC::Ptr<Node>)>
-            || DOM::node_class_id_is_a<HTML::HTMLBodyElement>(DOM::NodeClassTraits<T>::id) || DOM::node_class_id_is_a<HTML::HTMLFrameSetElement>(DOM::NodeClassTraits<T>::id))
+        if (!IsOneOf<decltype(&T::moved_from), void (Node::*)(IsSubtreeRoot, GC::Ptr<Node>), void (DOM::Element::*)(IsSubtreeRoot, GC::Ptr<Node>), void (HTML::HTMLElement::*)(IsSubtreeRoot, GC::Ptr<Node>)>)
             steps |= NODE_CLASS_HAS_MOVING_STEPS;
         if (!IsSame<decltype(&T::post_connection), void (Node::*)()>)
             steps |= NODE_CLASS_HAS_POST_CONNECTION_STEPS;
@@ -734,6 +726,15 @@ struct CellConstructionHook<T> {
                 steps |= NODE_CLASS_HAS_PRESENTATIONAL_HINTS;
             if (!IsSame<decltype(&T::box_kind), CSS::ElementBoxKind (DOM::Element::*)() const>)
                 steps |= NODE_CLASS_HAS_BOX_KIND;
+            if (!IsOneOf<decltype(&T::is_focusable), bool (DOM::Element::*)() const, bool (HTML::HTMLElement::*)() const>)
+                steps |= NODE_CLASS_HAS_FOCUSABILITY;
+            if (!IsOneOf<decltype(&T::did_receive_focus), void (DOM::Element::*)(), void (HTML::HTMLElement::*)()>
+                || !IsOneOf<decltype(&T::did_lose_focus), void (DOM::Element::*)(), void (HTML::HTMLElement::*)()>)
+                steps |= NODE_CLASS_HAS_FOCUS_CHANGE_STEPS;
+        }
+        if constexpr (IsBaseOf<HTML::HTMLElement, T>) {
+            if (!IsSame<decltype(&T::is_mutable), bool (HTML::HTMLElement::*)() const>)
+                steps |= NODE_CLASS_HAS_MUTABILITY;
         }
         if (!IsSame<decltype(&T::has_activation_behavior), bool (DOM::EventTarget::*)() const>)
             steps |= NODE_CLASS_HAS_ACTIVATION_BEHAVIOR;

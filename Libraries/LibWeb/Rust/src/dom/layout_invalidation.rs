@@ -1,0 +1,42 @@
+/*
+ * Copyright (c) 2026-present, the Ladybird developers.
+ *
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+//! Marking the layout and the painting of nodes as out of date, see DOM/Node.cpp.
+
+use crate::dom::node_ref::NodeRef;
+use crate::dom::node_ref::RawNodeRef;
+use crate::stage::MainThread;
+
+/// The reasons of C++'s SetNeedsLayoutReason that Rust uses.
+#[repr(u8)]
+#[derive(Clone, Copy)]
+#[expect(clippy::enum_variant_names, reason = "the names follow those in C++")]
+pub enum LayoutUpdateReason {
+    CanvasWidthOrHeightChange,
+    DefaultPreferredSizeAttributeChange,
+    MathMLAttributeChange,
+}
+
+unsafe extern "C" {
+    fn web_dom_set_needs_layout_update(node: RawNodeRef, reason: LayoutUpdateReason);
+    fn web_dom_set_needs_layout_tree_update(node: RawNodeRef);
+    fn web_dom_set_needs_repaint(node: RawNodeRef);
+}
+
+pub(crate) fn set_needs_layout_update(_: &mut MainThread<'_>, node: NodeRef, reason: LayoutUpdateReason) {
+    // SAFETY: The node is live.
+    unsafe { web_dom_set_needs_layout_update(node, reason) };
+}
+
+pub(crate) fn set_needs_layout_tree_update(_: &mut MainThread<'_>, node: NodeRef) {
+    // SAFETY: The node is live.
+    unsafe { web_dom_set_needs_layout_tree_update(node) };
+}
+
+pub(crate) fn set_needs_repaint(_: &mut MainThread<'_>, node: NodeRef) {
+    // SAFETY: The node is live.
+    unsafe { web_dom_set_needs_repaint(node) };
+}

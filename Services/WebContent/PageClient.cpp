@@ -198,12 +198,17 @@ PageClient::PageClient(PageHost& owner, Web::PageId id, Optional<Web::HTML::Cros
     m_page->cursor().set_send([&client = client(), id = m_id](Gfx::Cursor const& cursor) {
         client.async_did_request_cursor_change(id, cursor);
     });
-    m_page->hover_link().set_send([&client = client(), id = m_id](Optional<URL::URL> const& url) {
-        if (url.has_value())
-            client.async_did_hover_link(id, *url);
-        else
-            client.async_did_unhover_link(id);
-    });
+    auto show_hovered_link = [](void* connection, u64 page_id, void const* raw_url) {
+        auto& client = *static_cast<ConnectionFromClient*>(connection);
+        if (!raw_url) {
+            client.async_did_unhover_link(Web::PageId { page_id });
+            return;
+        }
+        URL::URL url;
+        url.set_from_rust(*static_cast<URL::FFI::RustUrl const*>(raw_url));
+        client.async_did_hover_link(Web::PageId { page_id }, url);
+    };
+    m_page->set_hover_link_client(&client(), show_hovered_link, m_id.value());
 
     m_frame_timer = Core::Timer::create_single_shot(AK::Duration::from_milliseconds(0), [this] {
         if (m_is_closed)
@@ -1408,7 +1413,8 @@ void PageClient::publish_accessibility_tree(bool whole_tree_requested)
         m_last_accessibility_publish_document_id = document->unique_id();
     };
 
-    auto change = document->build_accessibility_tree_change(m_accessibility_change_tracker, whole_tree_requested);
+    // The UI has the tree of the document it was last sent, which is not this one's when the page shows another.
+    auto change = document->build_accessibility_tree_change(whole_tree_requested || m_last_accessibility_publish_document_id != document->unique_id());
     if (change.is_whole_tree) {
         auto tree = WebView::EncodedAccessibilityTree::encode(change.nodes);
         change.nodes = {};
@@ -3060,34 +3066,13 @@ void PageClient::did_output_js_console_message(WebView::ConsoleOutput const& con
     client().async_did_output_js_console_message(m_id, console_output);
 }
 
-static void gather_style_sheets(Vector<Web::CSS::StyleSheetIdentifier>& results, Web::CSS::StyleSheetState& sheet)
-{
-    if (auto identifier = Web::CSS::style_sheet_identifier_for(sheet); identifier.has_value())
-        results.append(identifier.release_value());
-
-    for (auto& import_rule : sheet.import_rules()) {
-        if (import_rule->loaded_style_sheet()) {
-            gather_style_sheets(results, *import_rule->loaded_style_sheet());
-        } else {
-            // We can gather this anyway, and hope it loads later
-            results.append({
-                .type = Web::CSS::StyleSheetIdentifier::Type::ImportRule,
-                .url = import_rule->href(),
-            });
-        }
-    }
-}
-
 Vector<Web::CSS::StyleSheetIdentifier> PageClient::list_style_sheets() const
 {
     Vector<Web::CSS::StyleSheetIdentifier> results;
 
     auto document = page().local_traversable()->active_document();
-    if (document) {
-        document->style_scope().for_each_css_style_sheet([&](auto& sheet) {
-            gather_style_sheets(results, sheet);
-        });
-    }
+    if (document)
+        results = Web::CSS::style_sheet_identifiers_of(*document);
 
     // User style
     if (page().user_style().has_value()) {

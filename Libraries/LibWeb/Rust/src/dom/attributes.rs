@@ -63,11 +63,13 @@ use super::qualified_name::LOCAL_NAME_IS_CLASS;
 use super::qualified_name::LOCAL_NAME_IS_ID;
 use super::qualified_name::LOCAL_NAME_IS_NAME;
 use super::qualified_name::LOCAL_NAME_IS_SLOT;
+use super::qualified_name::LOCAL_NAME_REFLECTS_ARIA_ELEMENTS;
 use super::qualified_name::QualifiedNameImpl;
 use super::slots;
 use super::slots::IsSlotName;
 use super::strings::BorrowedString;
 use super::strings::FlyStringField;
+use super::strings::StringField;
 use super::strings::ascii_lowercase_short_raw;
 use super::strings::raw_strings_equal;
 use super::strings::string_hash;
@@ -81,6 +83,7 @@ use crate::css::declaration_block::DeclarationBlock;
 use crate::css::style::dom_inputs;
 use crate::dom::element::as_element;
 use crate::editing::history;
+use crate::html::attr_associated::aria_attribute_change_steps;
 use crate::html::custom_element_reactions::enqueue_an_attribute_changed_callback_reaction;
 use crate::html::input_attributes;
 use crate::html::named_properties;
@@ -227,6 +230,25 @@ pub(crate) fn get_an_attribute_by_name(
 
     // 2. Return the first attribute in element's attribute list whose qualified name is qualifiedName; otherwise null.
     find_by_qualified_name(main_thread, element, name)
+}
+
+/// What `read` makes of the value of the changed attribute `name`, if `element` still has it.
+pub(crate) fn changed_attribute_value<R>(
+    main_thread: &MainThread<'_>,
+    element: NodeRef,
+    name: &QualifiedNameImpl,
+    read: impl FnOnce(&StringField) -> R,
+) -> Option<R> {
+    let element = as_element(main_thread, element);
+    element
+        .attributes()
+        .iter()
+        .find(|attribute| {
+            attribute.name().local_name().raw_identity() == name.local_name().raw_identity()
+                && attribute.name().namespace().map(|namespace| namespace.raw_identity())
+                    == name.namespace().map(|namespace| namespace.raw_identity())
+        })
+        .map(|attribute| read(attribute.value()))
 }
 
 /// https://dom.spec.whatwg.org/#concept-element-attributes-get-by-namespace
@@ -796,6 +818,9 @@ fn handle_attribute_changes_of(
     //               class does, and a form-associated custom element.
     if class_has_steps || element_flags & ELEMENT_IS_FORM_ASSOCIATED_CUSTOM != 0 {
         element_steps::run_attribute_change_steps(main_thread, element, parts, borrowed_old_value, value_changed);
+    }
+    if !has_namespace && name_facts & LOCAL_NAME_REFLECTS_ARIA_ELEMENTS != 0 {
+        aria_attribute_change_steps(main_thread, element, parts.local_name().raw_identity());
     }
     // NB: The DOMTokenLists of the reflected IDL attributes of an element that keeps them in its rarer extras follow
     //     the changes to the content attributes they reflect.

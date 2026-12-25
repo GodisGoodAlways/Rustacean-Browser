@@ -7,7 +7,6 @@
  */
 
 #include <AK/Utf16StringBuilder.h>
-#include <LibWeb/ARIA/AttributeNames.h>
 #include <LibWeb/Bindings/CSS.h>
 #include <LibWeb/CSS/Invalidation/FormControlInvalidator.h>
 #include <LibWeb/DOM/Document.h>
@@ -162,14 +161,14 @@ bool FormAssociatedTextControlElement::can_select_accessible_text(Page const& pa
     auto const& element = text_control_to_html_element();
     return &element.document().page() == &page && element.document().is_fully_active() && element.is_connected()
         && supports_accessible_text_ranges() && !element.is_actually_disabled()
-        && element.get_attribute(ARIA::AttributeNames::aria_disabled).value_or({}) != "true"sv;
+        && element.get_attribute("aria-disabled"_utf16_fly_string).value_or({}) != "true"sv;
 }
 
 bool FormAssociatedTextControlElement::can_edit_accessible_text(Page const& page) const
 {
     auto const& element = text_control_to_html_element();
     return can_select_accessible_text(page) && element.is_mutable()
-        && element.get_attribute(ARIA::AttributeNames::aria_read_only).value_or({}) != "true"sv;
+        && element.get_attribute("aria-readonly"_utf16_fly_string).value_or({}) != "true"sv;
 }
 
 // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-textarea/input-setselectionrange
@@ -205,6 +204,9 @@ void FormAssociatedTextControlElement::run_text_control_step(DOM::RustFFI::TextC
         // NB: This flushes the cursor reveal an earlier edit left pending, so it brings the cursor into view around the
         //     text control too.
         reveal_cursor_if_pending();
+        return;
+    case DOM::RustFFI::TextControlStep::RevealCursorInControlIfPending:
+        reveal_cursor_in_control_if_pending();
         return;
     case DOM::RustFFI::TextControlStep::SelectionWasChanged:
         if (flag) {
@@ -253,15 +255,6 @@ void FormAssociatedTextControlElement::did_fire_user_edit_input_event(DOM::Node*
     html_element.fast_as<FormAssociatedTextControlElement>()->reveal_cursor_after_edit();
     if (auto* input = as_if<HTMLInputElement>(html_element))
         input->show_data_list_suggestions();
-}
-
-// https://w3c.github.io/selection-api/#dom-selection-stringifier
-// NB: Used for clipboard copy and window.getSelection().toString() when this element is active.
-Optional<Utf16String> FormAssociatedTextControlElement::selected_text_for_stringifier() const
-{
-    if (auto raw = DOM::RustFFI::rust_html_text_control_selected_text_for_stringifier(&text_control_to_html_element()))
-        return Utf16String::adopt_raw(raw);
-    return {};
 }
 
 // INTEROP: Other engines also bring the cursor into view in the scrolling boxes around the text control when the user

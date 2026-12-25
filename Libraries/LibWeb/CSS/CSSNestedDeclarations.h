@@ -9,7 +9,6 @@
 #include <LibWeb/Bindings/CSSNestedDeclarations.h>
 #include <LibWeb/CSS/CSSRule.h>
 #include <LibWeb/CSS/RustDeclarationBlock.h>
-#include <LibWeb/CSS/Selector.h>
 
 namespace Web::CSS {
 
@@ -17,10 +16,7 @@ class CSSNestedDeclarations final : public CSSRule {
     WEB_RUST_INTERFACE(CSSNestedDeclarations, css_nested_declarations)
 
 public:
-    SelectorList absolutized_selectors() const;
     RustDeclarationBlock declaration() const;
-
-    CSSStyleRule const& parent_style_rule() const;
 };
 
 template<>

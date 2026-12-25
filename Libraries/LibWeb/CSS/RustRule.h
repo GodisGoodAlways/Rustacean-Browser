@@ -22,10 +22,6 @@ public:
     using Type = Parser::ValueParserFFI::NativeRuleType;
     using Payload = Parser::ValueParserFFI::FfiRulePayload;
 
-    explicit RustRule(RustDeclarationBlock const& declarations)
-        : m_rule(Parser::ValueParserFFI::rust_nested_declarations_create(declarations.handle()))
-    {
-    }
     explicit RustRule(Parser::ValueParserFFI::NativeRule const* rule)
         : m_rule(Parser::ValueParserFFI::rust_rule_retain(rule))
     {
@@ -137,6 +133,7 @@ public:
             return (*static_cast<Function<bool(RustRuleView const&)> const*>(context))(RustRuleView { *rule });
         });
     }
+
     Vector<size_t> path_to_rule(u64 identity) const
     {
         Vector<size_t> path;

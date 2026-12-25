@@ -301,9 +301,9 @@ interface Internals {
     undefined recordDisplayListForTesting(optional boolean paintOverlay = false, optional boolean cold = false, optional boolean finestRuns = false);
     undefined setAutoplayPolicy(DOMString policy);
 
-    DOMString getComputedRole(Element element);
-    DOMString getComputedLabel(Element element);
-    DOMString getComputedAriaLevel(Element element);
+    [ImplementedIn=Rust] DOMString getComputedRole(Element element);
+    [ImplementedIn=Rust] DOMString getComputedLabel(Element element);
+    [ImplementedIn=Rust] DOMString getComputedAriaLevel(Element element);
     undefined setAccessibilityFocusTarget(Element element);
     undefined setAccessibilityInterested();
     undefined setListenForDOMMutations();
@@ -330,20 +330,20 @@ interface Internals {
     DOMString dumpDisplayList(optional DisplayListDumpOptions options = {});
     // What changed in the display list since the previous call for the document, which the first call only summarizes.
     DOMString dumpDisplayListChanges(optional DisplayListDumpOptions options = {});
-    DOMString dumpAccessibilityTree();
+    [ImplementedIn=Rust] DOMString dumpAccessibilityTree();
     // The per-character offsets that the accessibility tree reports for a text node, as space-separated "x,y" pairs.
-    DOMString accessibilityCharacterOffsets(Node node);
+    [ImplementedIn=Rust] DOMString accessibilityCharacterOffsets(Node node);
     // The accessibility node data the UI process receives for a node and its exposed descendants, one line per node.
-    DOMString dumpAccessibilityNodeData(Node node);
+    [ImplementedIn=Rust] DOMString dumpAccessibilityNodeData(Node node);
     // Each accessible name or description kept between builds of the accessibility tree that differs from what
     // computing it again gives, one per line. Empty when every one is current.
-    DOMString accessibilityCachedTextMismatches();
+    [ImplementedIn=Rust] DOMString accessibilityCachedTextMismatches();
     // Each node whose accessibility data kept between builds of the tree differs from what computing it again gives,
     // one per line. Empty when all of it is current.
-    DOMString accessibilityCachedRecordMismatches();
-    DOMString accessibilityCachedGeometryMismatches();
-    DOMString accessibilityChangeTrackingMismatches();
-    DOMString accessibilityLastChangeSize();
+    [ImplementedIn=Rust] DOMString accessibilityCachedRecordMismatches();
+    [ImplementedIn=Rust] DOMString accessibilityCachedGeometryMismatches();
+    [ImplementedIn=Rust] DOMString accessibilityChangeTrackingMismatches();
+    [ImplementedIn=Rust] DOMString accessibilityLastChangeSize();
     DOMString dumpLayoutTree(Node node);
     DOMString dumpStackingContextTree();
     DOMString stackingContextStructureVerificationReport();
@@ -556,7 +556,7 @@ interface Internals {
     [ImplementedIn=Rust] undefined holdNextNotificationShowForTesting();
     [ImplementedIn=Rust] undefined failHeldNotificationShowForTesting();
 
-    InternalGamepad connectVirtualGamepad();
+    [ImplementedIn=Rust] InternalGamepad connectVirtualGamepad();
 
     undefined setHighlightedNode(Node? node);
 
@@ -696,7 +696,7 @@ interface Internals {
     [ImplementedIn=Rust] undefined beginStyleTrace();
     [ImplementedIn=Rust] DOMString takeStyleTrace();
     // Reports a snapshot of StyleEngine's matched rules for the whole document.
-    DOMString styleEngineMatchedRules();
+    [ImplementedIn=Rust] DOMString styleEngineMatchedRules();
     // Every element under the root, the document by default, shadow trees included, one per line in tree order indented
     // by depth: its style record, numbered by first appearance so that elements sharing one show the same number, or "no
     // record". With options, also the custom property environment it computes under, the record its layout node holds,

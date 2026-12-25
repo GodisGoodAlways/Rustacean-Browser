@@ -38,6 +38,7 @@ use crate::dom::hooks::FocusAction;
 use crate::dom::hooks::FocusStep;
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
+use crate::dom::node_core::DOCUMENT_HIGHLIGHT_SELECTION_STYLE_NEEDS_UPDATE;
 use crate::dom::node_core::NodeType;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::queries::flat_tree_parent;
@@ -52,6 +53,7 @@ use crate::dom::slots::NodeListField;
 use crate::dom::top_layer;
 use crate::html::date_time_fields;
 use crate::html::dialog;
+use crate::html::form_controls::is_actually_disabled;
 use crate::html::form_controls::is_disabled_form_control;
 use crate::html::hyperlink;
 use crate::html::input_state::type_state;
@@ -690,6 +692,26 @@ pub(crate) fn tabindex_value(main_thread: &MainThread<'_>, element: NodeRef) -> 
     parse_integer_units(attribute(element, ak::fly_string_raw!("tabindex"))?.units())
 }
 
+/// https://html.spec.whatwg.org/multipage/interaction.html#focusable-area
+pub(crate) fn is_focusable_by_tabindex(main_thread: &mut MainThread<'_>, element: NodeRef) -> bool {
+    // Elements that have their tabindex focus flag set, that are not actually disabled, that are not expressly inert,
+    // and that are either being rendered, delegating its rendering to its children, or being used as relevant canvas
+    // fallback content.
+    tabindex_value(main_thread, element).is_some()
+        && !is_actually_disabled(main_thread, element)
+        && hooks::focus_step(main_thread, element, FocusStep::MeetsFocusableAreaRenderingRequirements).0
+}
+
+/// # Safety
+///
+/// The element must be live, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_is_focusable_by_tabindex(element: &NodeCell) -> bool {
+    // SAFETY: Guaranteed by the caller.
+    let (mut main_thread, element) = unsafe { main_thread_and_node(element) };
+    is_focusable_by_tabindex(&mut main_thread, element)
+}
+
 /// https://html.spec.whatwg.org/multipage/interaction.html#dom-tabindex
 pub(crate) fn tab_index(main_thread: &MainThread<'_>, element: NodeRef) -> i32 {
     // The tabIndex getter steps are:
@@ -1211,6 +1233,10 @@ fn set_focused_area(
     publish_focused_text_control_nodes(main_thread, old_focused_area, false);
     publish_focused_text_control_nodes(main_thread, focused_area, true);
 
+    // NB: The selection of the text control that has the focus is highlighted.
+    document
+        .document_core()
+        .add_highlight_flags(DOCUMENT_HIGHLIGHT_SELECTION_STYLE_NEEDS_UPDATE);
     // SAFETY: The nodes are live.
     unsafe {
         web_dom_document_did_change_focused_area(document.cell().into(), focused_area.map(|area| area.cell().into()));

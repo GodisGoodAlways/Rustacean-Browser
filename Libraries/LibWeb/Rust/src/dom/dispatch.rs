@@ -52,6 +52,7 @@ use super::node_ref::RawNullableNodeRef;
 use crate::dom::element_core::BUTTON_TYPE_STATE_RESET;
 use crate::dom::element_core::INPUT_TYPE_STATE_RESET_BUTTON;
 use crate::html::attr_associated::ReflectedElementAttribute;
+use crate::html::attr_associated::ReflectedTarget;
 use crate::html::attr_associated::get_the_attr_associated_element;
 use crate::html::button::is_button;
 use crate::html::button::popover_target_element;
@@ -427,7 +428,11 @@ pub(crate) fn fire_user_input_event(
 ///
 /// Can run script, allocate and change the tree.
 #[inline(always)]
-fn dispatch_event_at(main_thread: &mut MainThread<'_>, event: EventRef, target: EventTargetRef) -> DispatchOutcome {
+pub(super) fn dispatch_event_at(
+    main_thread: &mut MainThread<'_>,
+    event: EventRef,
+    target: EventTargetRef,
+) -> DispatchOutcome {
     let mut legacy_output_did_listeners_throw = false;
     dispatch_event(
         main_thread,
@@ -803,7 +808,13 @@ fn activation_target_after_listeners(
     if is_disabled_form_control_element(main_thread, button)
         || button_submits_or_resets_its_form(main_thread, button)
         || (button.class_id() == NodeClassId::HTMLButtonElement
-            && get_the_attr_associated_element(main_thread, button, ReflectedElementAttribute::CommandFor).is_some())
+            && get_the_attr_associated_element(
+                main_thread,
+                button,
+                ReflectedTarget::Element,
+                ReflectedElementAttribute::CommandFor,
+            )
+            .is_some())
         || popover_target_element(main_thread, button).is_some()
     {
         return activation_target;
@@ -1458,6 +1469,28 @@ fn has_listener_on_event_path(
     false
 }
 
+/// Whether a target on the path `event`, which is not being dispatched, would take from `target` has a listener of its
+/// type that is not passive.
+pub(super) fn event_path_has_non_passive_listener(
+    main_thread: &mut MainThread<'_>,
+    event: EventRef,
+    target: EventTargetRef,
+) -> bool {
+    let type_raw = event.type_raw();
+    let facts = PathFacts {
+        composed: event.core().composed(),
+        type_is_load: type_raw == ak::fly_string_raw!("load"),
+    };
+    let mut ancestor = Some(target);
+    while let Some(current) = ancestor {
+        if event_listeners::has_non_passive_listener(&current, type_raw) {
+            return true;
+        }
+        ancestor = get_the_parent(main_thread, event, facts, current, target).map(EventParent::target);
+    }
+    false
+}
+
 /// https://dom.spec.whatwg.org/#concept-event-listener-invoke
 #[allow(clippy::too_many_arguments)]
 fn invoke(
@@ -1680,6 +1713,8 @@ pub(crate) const RESET: usize = ak::fly_string_raw!("reset");
 pub(crate) const INVALID: usize = ak::fly_string_raw!("invalid");
 /// The raw word of the interned string "scroll".
 pub(crate) const SCROLL: usize = ak::fly_string_raw!("scroll");
+/// The raw word of the interned string "resize".
+pub(crate) const RESIZE: usize = ak::fly_string_raw!("resize");
 /// The raw word of the interned string "cancel".
 pub(crate) const CANCEL: usize = ak::fly_string_raw!("cancel");
 

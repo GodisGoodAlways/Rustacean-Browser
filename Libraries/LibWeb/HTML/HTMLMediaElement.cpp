@@ -3221,3 +3221,8 @@ void* web_html_media_element_text_tracks(HTMLMediaElement* element)
 }
 
 }
+
+void* Web::DOM::RustFFI::web_html_media_element_text_tracks_for_track(Node* media_element)
+{
+    return as<HTML::HTMLMediaElement>(*media_element).text_tracks().ptr();
+}

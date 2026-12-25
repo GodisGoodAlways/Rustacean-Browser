@@ -66,7 +66,6 @@
 #include <LibWeb/HTML/HTMLIFrameElement.h>
 #include <LibWeb/HTML/HTMLInputElement.h>
 #include <LibWeb/HTML/HTMLOptionElement.h>
-#include <LibWeb/HTML/HTMLTextAreaElement.h>
 #include <LibWeb/HTML/HistoryExecutor.h>
 #include <LibWeb/HTML/LocalNavigable.h>
 #include <LibWeb/HTML/LocalTraversableNavigable.h>
@@ -3427,7 +3426,7 @@ void ConnectionFromClient::find_in_page_next_match(Web::PageId page_id)
     if (!page.has_value())
         return;
 
-    auto result = page->page().find_in_page_next_match();
+    auto result = page->page().continue_find_in_page(Web::Page::FindInPageStep::NextMatch);
     async_did_find_in_page(page_id, result.current_match_index, result.total_match_count);
 }
 
@@ -3437,7 +3436,7 @@ void ConnectionFromClient::find_in_page_previous_match(Web::PageId page_id)
     if (!page.has_value())
         return;
 
-    auto result = page->page().find_in_page_previous_match();
+    auto result = page->page().continue_find_in_page(Web::Page::FindInPageStep::PreviousMatch);
     async_did_find_in_page(page_id, result.current_match_index, result.total_match_count);
 }
 
@@ -3447,7 +3446,7 @@ void ConnectionFromClient::find_in_page_end(Web::PageId page_id)
     if (!page.has_value())
         return;
 
-    page->page().find_in_page_end();
+    page->page().continue_find_in_page(Web::Page::FindInPageStep::End);
 }
 
 void ConnectionFromClient::paste(Web::PageId page_id, Utf16String text)
@@ -3572,8 +3571,8 @@ void ConnectionFromClient::update_input_method_state(Web::PageId page_id)
             //     and number fields, which have no selection API: They take text input with no surrounding text.
             if (input_element)
                 is_enabled = input_element->has_selectable_text() && input_element->is_mutable();
-            else if (auto const* text_area_element = as_if<Web::HTML::HTMLTextAreaElement>(html_element))
-                is_enabled = text_area_element->is_mutable();
+            else
+                is_enabled = text_control->is_mutable();
             input_mode = input_mode_of(html_element);
 
             if (input_element && input_element->type_state() == Web::HTML::HTMLInputElement::TypeAttributeState::Password) {

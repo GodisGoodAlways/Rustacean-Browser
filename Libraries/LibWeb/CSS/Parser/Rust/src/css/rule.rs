@@ -389,7 +389,7 @@ impl NativeRule {
         }
     }
 
-    fn nesting_parent_kind(&self) -> StyleNestingParent {
+    pub(crate) fn nesting_parent_kind(&self) -> StyleNestingParent {
         self.nesting_parent().map_or(StyleNestingParent::None, |parent| {
             if parent.rule_type == NativeRuleType::Style {
                 StyleNestingParent::Style
@@ -411,8 +411,7 @@ impl NativeRule {
     }
 
     /// The line and column the rule starts at in the text it was parsed from, if it was.
-    #[cfg(test)]
-    pub(crate) fn source_position(&self) -> Option<(u32, u32)> {
+    pub fn source_position(&self) -> Option<(u32, u32)> {
         self.source_position
     }
 
@@ -551,6 +550,13 @@ impl NativeRuleList {
             return None;
         }
         self.parsed_source.borrow().as_ref()?.root_sheet().cloned()
+    }
+
+    /// The text the list's sheet was parsed from, when the list holds a parsed sheet, which the parse
+    /// shares between the documents it was parsed for.
+    pub fn source_text(&self) -> Option<ak::Utf16String> {
+        let parsed = self.parsed_source.borrow();
+        Some(parsed.as_ref()?.root_sheet()?.source_text().to_utf16_string())
     }
 
     pub fn replace(&self, source: &Self) {
@@ -947,16 +953,6 @@ fn reserve_rule_identities(count: u64) -> u64 {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn rust_nested_declarations_create(declarations: &DeclarationBlock) -> *const NativeRule {
-    Rc::into_raw(NativeRule::new(
-        NativeRuleType::NestedDeclarations,
-        RulePayload::NestedDeclarations(Box::new(declarations.clone())),
-        None,
-        None,
-    ))
-}
-
-#[unsafe(no_mangle)]
 pub extern "C" fn rust_rule_retain(rule: RcRef<'_, NativeRule>) -> *const NativeRule {
     Rc::into_raw(rule.to_rc())
 }
@@ -1149,13 +1145,9 @@ fn rule_external_memory_size(rule: &NativeRule) -> usize {
 /// shares between the documents it was parsed for.
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_rule_list_source_text(list: &NativeRuleList, has_text: &mut bool) -> usize {
-    let parsed = list.parsed_source.borrow();
-    let Some(sheet) = parsed.as_ref().and_then(|parsed| parsed.root_sheet()) else {
-        *has_text = false;
-        return ak::Utf16String::from_utf16(&[]).into_raw();
-    };
-    *has_text = true;
-    sheet.source_text().to_utf16_string().into_raw()
+    let text = list.source_text();
+    *has_text = text.is_some();
+    text.unwrap_or_default().into_raw()
 }
 
 #[unsafe(no_mangle)]
@@ -1188,25 +1180,6 @@ pub extern "C" fn rust_rule_list_count(list: &NativeRuleList) -> usize {
     list.len()
 }
 
-/// Visit the effective namespace declarations without exposing rule wrappers.
-///
-/// # Safety
-/// The callback must not mutate the list or retain the borrowed string views.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_rule_list_visit_namespaces(
-    list: &NativeRuleList,
-    context: *const c_void,
-    callback: unsafe extern "C" fn(*const c_void, FfiUtf16View, FfiUtf16View),
-) {
-    list.for_each_namespace(|namespace| unsafe {
-        callback(
-            context,
-            FfiUtf16View::from_utf16(namespace.prefix.units()),
-            FfiUtf16View::from_utf16(namespace.uri.units()),
-        );
-    });
-}
-
 /// Resolve a live rule's current CSSOM path without creating wrappers for unrelated rules.
 ///
 /// # Safety
@@ -1220,7 +1193,7 @@ pub unsafe extern "C" fn rust_rule_list_find_path(
 ) {
     let mut path = Vec::new();
     if list.find_path(identity, &mut path) {
-        unsafe { visit_path(context, path.as_ptr(), path.len()) };
+        unsafe { visit_path(context, path.as_ptr(), path.len()) }
     }
 }
 

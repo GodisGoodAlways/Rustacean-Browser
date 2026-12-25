@@ -73,12 +73,11 @@ impl CompositorCore {
                 return;
             }
         };
-        let canvas_2d_size = self.canvas_2d_contexts().size(client, canvas_id);
-        if let Some(size) = canvas_2d_size {
+        if let Some(surface) = raster.canvas_surfaces().drawn_into(client, canvas_id) {
+            let size = surface.size();
             capture(size, &|pixels| {
-                raster.read_back_canvas_2d_pixels(
-                    client.0,
-                    canvas_id,
+                raster.read_back_surface(
+                    &surface,
                     IntRect::new(0, 0, size.width, size.height),
                     Gfx_AlphaType::Premultiplied,
                     Web_Bindings_PredefinedColorSpace::Srgb,
@@ -92,9 +91,9 @@ impl CompositorCore {
                     .read_back_drawing_buffer(raster, client, canvas_id, rect, Some(pixels))
                     .ok()
             });
-        } else if let Some(size) = raster.placeholder_canvas_size_for_capture(client, canvas_id) {
+        } else if let Some(size) = self.placeholder_canvas_size_for_capture(client, canvas_id) {
             capture(size, &|pixels| {
-                raster.read_back_placeholder_canvas_for_capture(client, canvas_id, pixels)
+                self.read_back_placeholder_canvas_for_capture(client, canvas_id, size, pixels)
             });
         }
     }

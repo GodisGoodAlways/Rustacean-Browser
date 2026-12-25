@@ -19,7 +19,8 @@ use libjs_rust::api::{
 use liburl_rust::FfiOrigin;
 use liburl_rust::origin::Origin;
 use libweb_rust::computed_style_read::computed_style_declarations;
-use libweb_rust::dom::bindings::HookException;
+use libweb_rust::dom::bindings::{HookException, OnMainThreadByContract};
+use libweb_rust::dom::find_in_page;
 
 use crate::bindings::callback::CallbackFunction;
 use crate::bindings::conversions::{CppInterface, UsvString};
@@ -31,7 +32,9 @@ use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
 use crate::bindings::event_target::CppEventTarget;
 use crate::bindings::global_object::CppWindow;
 use crate::bindings::interface::cell_from_abi;
-use crate::bindings::interface::{Interface, Ref, implementation_of, with_temporary_execution_context_and_callbacks};
+use crate::bindings::interface::{
+    Interface, Ref, implementation_of, with_temporary_execution_context_and_callbacks, wrap,
+};
 use crate::bindings::promise::{TaskSource, queue_a_global_task};
 use crate::bindings::realm_data::{realm_data, wrapper_world_of};
 use crate::bindings::world::with_call_context;
@@ -42,6 +45,7 @@ use crate::css::css::ScrollToOptions;
 use crate::css::css_style_properties::CSSStyleProperties;
 use crate::css::media_query_list::MediaQueryList;
 use crate::css::screen::Screen;
+use crate::css::visual_viewport::VisualViewport;
 use crate::html::bar_prop::BarProp;
 use crate::html::custom_element_registry::CustomElementRegistry;
 use crate::html::external::External;
@@ -548,7 +552,6 @@ unsafe extern "C" {
         default: usize,
         result: *mut usize,
     ) -> bool;
-    fn web_html_window_find(window: *mut c_void, string: usize) -> bool;
     fn web_html_window_open(
         exception: *mut HookException,
         window: *mut c_void,
@@ -585,14 +588,26 @@ object_attributes! {
     navigation => Navigation,
     /// https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-frameelement
     frame_element => FrameElement,
-    /// https://drafts.csswg.org/cssom-view/#dom-window-visualviewport
-    visual_viewport => VisualViewport,
     /// https://dom.spec.whatwg.org/#dom-window-event
     event => Event,
     /// https://html.spec.whatwg.org/multipage/webstorage.html#dom-localstorage
     local_storage => LocalStorage,
     /// https://html.spec.whatwg.org/multipage/webstorage.html#dom-sessionstorage
     session_storage => SessionStorage,
+}
+
+/// https://drafts.csswg.org/cssom-view/#dom-window-visualviewport
+pub(crate) fn visual_viewport(this: &DomEventTarget, cx: &BrandedCallContext<'_>) -> WebIdlResult<Value> {
+    // If the associated document is fully active, the visualViewport attribute must return
+    // the VisualViewport object associated with the Window object’s associated document.
+    // Otherwise, it must return null.
+    // SAFETY: The Window is live.
+    let document = unsafe { CppWindow::from_raw(window_cell(this)) }.associated_document();
+    if !document.is_fully_active() {
+        return Ok(Value::NULL);
+    }
+    let visual_viewport = VisualViewport::of_document(cx.vm(), cx, &document);
+    Ok(Value::from_object(wrap(cx, visual_viewport)))
 }
 
 /// https://cookiestore.spec.whatwg.org/#dom-window-cookiestore
@@ -942,8 +957,14 @@ pub(crate) fn cancel_idle_callback(
 
 /// AD-HOC: Window.find(), which other browsers implement.
 pub(crate) fn find(this: &DomEventTarget, _: &BrandedCallContext<'_>, string: Utf16String) -> WebIdlResult<bool> {
-    // SAFETY: The Window is live, and the string is lent for the call.
-    Ok(unsafe { web_html_window_find(window_cell(this), string.raw_identity()) })
+    // SAFETY: The Window is live, and its attributes and operations run on the main thread.
+    let (document, cx) = unsafe {
+        (
+            CppWindow::from_raw(window_cell(this)).associated_document(),
+            OnMainThreadByContract::new(),
+        )
+    };
+    Ok(find_in_page::window_find(cx, document.cell(), &string.to_utf16()))
 }
 
 /// https://html.spec.whatwg.org/multipage/obsolete.html#dom-window-captureevents

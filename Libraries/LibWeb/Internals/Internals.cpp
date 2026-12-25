@@ -40,10 +40,6 @@
 #include <LibWeb/Bindings/PlatformObject.h>
 #include <LibWeb/Bindings/Wrappable.h>
 #include <LibWeb/Bindings/WrapperWorld.h>
-#include <LibWeb/CSS/CSSGroupingRule.h>
-#include <LibWeb/CSS/CSSImportRule.h>
-#include <LibWeb/CSS/CSSNestedDeclarations.h>
-#include <LibWeb/CSS/CSSStyleRule.h>
 #include <LibWeb/CSS/ComputedValues.h>
 #include <LibWeb/CSS/CustomPropertyData.h>
 #include <LibWeb/CSS/FontComputer.h>
@@ -97,7 +93,6 @@
 #include <LibWeb/HTML/WindowProxy.h>
 #include <LibWeb/HighResolutionTime/TimeOrigin.h>
 #include <LibWeb/Infra/SerializedURL.h>
-#include <LibWeb/Internals/InternalGamepad.h>
 #include <LibWeb/Internals/Internals.h>
 #include <LibWeb/Layout/Node.h>
 #include <LibWeb/Layout/NodeArena.h>
@@ -345,6 +340,18 @@ void Internals::send_mismatched_visual_context_tree_update_to_compositor()
     navigable->commit_mismatched_visual_context_tree_for_testing();
 }
 
+static GC::RootVector<GC::Ref<DOM::Element>> elements_with_attribute_value(DOM::Document& document, Utf16FlyString const& local_name, Utf16FlyString const& attribute_name, Utf16View value)
+{
+    GC::RootVector<GC::Ref<DOM::Element>> elements;
+    document.for_each_in_subtree_of_type<DOM::Element>([&](DOM::Element& element) {
+        auto attribute_value = element.get_attribute_value(attribute_name);
+        if (element.local_name() == local_name && attribute_value.utf16_view().equals_ignoring_ascii_case(value))
+            elements.append(element);
+        return TraversalDecision::Continue;
+    });
+    return elements;
+}
+
 // https://web-platform-tests.org/writing-tests/reftests.html#components-of-a-reftest
 WebIDL::ExceptionOr<void> Internals::load_reference_test_metadata()
 {
@@ -358,12 +365,10 @@ WebIDL::ExceptionOr<void> Internals::load_reference_test_metadata()
     JsonObject metadata;
 
     // Collect all <link rel="match"> and <link rel="mismatch"> references.
-    auto collect_references = [&document](StringView type) -> WebIDL::ExceptionOr<JsonArray> {
+    auto collect_references = [&document](Utf16View type) -> WebIDL::ExceptionOr<JsonArray> {
         JsonArray references;
-        auto reference_nodes = TRY(document->query_selector_all(Utf16String::formatted("link[rel={}]", type)));
-        for (size_t i = 0; i < reference_nodes->length(); ++i) {
-            auto const* reference_node = reference_nodes->item(i);
-            auto href = as<DOM::Element>(reference_node)->get_attribute_value(HTML::AttributeNames::href);
+        for (auto const& reference_element : elements_with_attribute_value(*document, HTML::TagNames::link, HTML::AttributeNames::rel, type)) {
+            auto href = reference_element->get_attribute_value(HTML::AttributeNames::href);
             auto url = document->encoding_parse_url(href);
             if (!url.has_value())
                 return WebIDL::OperationError::create(Utf16String::formatted("Failed to construct URL for '{}'", href));
@@ -371,15 +376,13 @@ WebIDL::ExceptionOr<void> Internals::load_reference_test_metadata()
         }
         return references;
     };
-    metadata.set("match_references"sv, TRY(collect_references("match"sv)));
-    metadata.set("mismatch_references"sv, TRY(collect_references("mismatch"sv)));
+    metadata.set("match_references"sv, TRY(collect_references(u"match"sv)));
+    metadata.set("mismatch_references"sv, TRY(collect_references(u"mismatch"sv)));
 
     // Collect all <meta name="fuzzy" content=".."> values.
     JsonArray fuzzy_configurations;
-    auto fuzzy_nodes = TRY(document->query_selector_all("meta[name=fuzzy]"_utf16));
-    for (size_t i = 0; i < fuzzy_nodes->length(); ++i) {
-        auto const* fuzzy_node = fuzzy_nodes->item(i);
-        auto content = as<DOM::Element>(fuzzy_node)->get_attribute_value(HTML::AttributeNames::content);
+    for (auto const& fuzzy_element : elements_with_attribute_value(*document, HTML::TagNames::meta, HTML::AttributeNames::name, u"fuzzy"sv)) {
+        auto content = fuzzy_element->get_attribute_value(HTML::AttributeNames::content);
 
         JsonObject fuzzy_configuration;
         if (auto colon_offset = content.find_code_unit_offset(':'); colon_offset.has_value()) {
@@ -1235,10 +1238,10 @@ void Internals::reset_zoom()
 
 Optional<Utf16String> Internals::hovered_link()
 {
-    auto url = page().hover_link().current();
-    if (!url.has_value())
+    auto url = DOM::RustFFI::rust_page_hover_link_serialized_url(&page().hover_link());
+    if (!url)
         return {};
-    return utf16_string_from_url_ascii(url->serialize());
+    return Utf16String::adopt_raw(url);
 }
 
 Utf16String Internals::current_cursor()
@@ -1322,17 +1325,17 @@ void Internals::find_in_page(Utf16String const& query, bool highlight_all, bool 
 
 void Internals::find_in_page_next_match()
 {
-    page().find_in_page_next_match();
+    page().continue_find_in_page(Page::FindInPageStep::NextMatch);
 }
 
 void Internals::find_in_page_end()
 {
-    page().find_in_page_end();
+    page().continue_find_in_page(Page::FindInPageStep::End);
 }
 
 bool Internals::is_dimmed_for_find_in_page()
 {
-    return page().is_dimmed_for_find_in_page(window().associated_document());
+    return page().find_in_page_dim(window().associated_document()).is_dimmed;
 }
 
 WebIDL::ExceptionOr<void> Internals::set_clipboard_file(Utf16String const& name, Utf16String const& mime_type, Utf16String const& data)
@@ -1940,31 +1943,6 @@ void Internals::set_autoplay_policy(Utf16String const& policy)
         HTML::AutoplaySettings::the().set_policy(*parsed, {});
 }
 
-// NOLINTNEXTLINE(readability-convert-member-functions-to-static
-Utf16String Internals::get_computed_role(DOM::Element& element)
-{
-    if (auto role = element.role_or_default(); role.has_value())
-        return ARIA::role_name(role.value());
-    return Utf16String {};
-}
-
-Utf16String Internals::get_computed_label(DOM::Element& element)
-{
-    auto& active_document = window().associated_document();
-    return MUST(element.accessible_name(active_document));
-}
-
-Utf16String Internals::get_computed_aria_level(DOM::Element& element)
-{
-    // NB: This is how the aria-level state serializes: its integer value, or the empty string when it has none.
-    auto aria_level = element.aria_level_or_default_semantics();
-    if (!aria_level.has_value())
-        return {};
-    if (auto level = aria_level->to_number<i32>(); level.has_value())
-        return Utf16String::number(*level);
-    return {};
-}
-
 void Internals::set_accessibility_focus_target(DOM::Element& element)
 {
     element.document().set_accessibility_focus_target(&element);
@@ -2124,273 +2102,6 @@ Utf16String Internals::dump_display_list_changes(Bindings::DisplayListDumpOption
     auto changes = Painting::display_list_dump_changes(previous_jsonl, jsonl);
     m_display_list_dump_for_changes = DisplayListDumpForChanges { document.unique_id(), move(jsonl) };
     return changes;
-}
-
-Utf16String Internals::dump_accessibility_tree()
-{
-    return window().associated_document().dump_accessibility_tree_as_json();
-}
-
-String Internals::accessibility_character_offsets(GC::Ref<DOM::Node> node)
-{
-    auto& document = node->document();
-    document.update_layout(DOM::UpdateLayoutReason::InspectAccessibilityTree);
-    auto node_id = static_cast<i64>(node->unique_id().value());
-    StringBuilder builder;
-    for (auto const& node_data : document.build_accessibility_node_data()) {
-        if (node_data.id != node_id)
-            continue;
-        auto const& geometry = *node_data.text_geometry;
-        for (size_t i = 0; i < geometry.character_count(); ++i) {
-            if (!builder.is_empty())
-                builder.append(' ');
-            auto offset = geometry.character_offset(i);
-            builder.appendff("{},{}", offset.x(), offset.y());
-        }
-        break;
-    }
-    return builder.to_string_without_validation();
-}
-
-// Dumps the node data in a form that stays the same from run to run: Node IDs become labels in tree order (n0 is the
-// dumped node), a reference to a node outside the dumped subtree prints as "outside", and only the fields that differ
-// from their defaults print. So a test can compare the data the UI process receives before and after a change.
-String Internals::dump_accessibility_node_data(GC::Ref<DOM::Node> node)
-{
-    auto& document = node->document();
-    document.update_layout(DOM::UpdateLayoutReason::InspectAccessibilityTree);
-    auto nodes = document.build_accessibility_node_data();
-    WebView::resolve_accessibility_bounds(nodes);
-
-    HashMap<i64, size_t> index_by_id;
-    for (size_t i = 0; i < nodes.size(); ++i)
-        index_by_id.set(nodes[i].id, i);
-    auto root_index = index_by_id.get(static_cast<i64>(node->unique_id().value()));
-    if (!root_index.has_value())
-        return "(not in the accessibility tree)"_string;
-
-    // Label the subtree's nodes in tree order.
-    HashMap<i64, size_t> label_by_id;
-    Vector<size_t> order;
-    Vector<size_t> depths;
-    // NB: The explicit object parameter of a recursive lambda crashes the Android NDK clang 19 back end.
-    Function<void(size_t, size_t)> label = [&](size_t index, size_t depth) {
-        if (label_by_id.contains(nodes[index].id))
-            return;
-        label_by_id.set(nodes[index].id, label_by_id.size());
-        order.append(index);
-        depths.append(depth);
-        for (auto child_id : nodes[index].child_ids) {
-            if (auto child_index = index_by_id.get(child_id); child_index.has_value())
-                label(*child_index, depth + 1);
-        }
-    };
-    label(*root_index, 0);
-
-    auto reference = [&](i64 id) -> String {
-        if (id == -1)
-            return "none"_string;
-        if (auto found = label_by_id.get(id); found.has_value())
-            return MUST(String::formatted("n{}", *found));
-        return "outside"_string;
-    };
-    auto references = [&](Vector<i64> const& ids) {
-        StringBuilder builder;
-        for (auto id : ids) {
-            if (!builder.is_empty())
-                builder.append(' ');
-            builder.append(reference(id));
-        }
-        return builder.to_string_without_validation();
-    };
-    auto quoted = [](String const& string) {
-        StringBuilder builder;
-        builder.append('"');
-        for (auto code_point : string.code_points()) {
-            if (code_point == '"' || code_point == '\\')
-                builder.append('\\');
-            if (code_point == '\n')
-                builder.append("\\n"sv);
-            else
-                builder.append_code_point(code_point);
-        }
-        builder.append('"');
-        return builder.to_string_without_validation();
-    };
-
-    StringBuilder builder;
-    for (size_t i = 0; i < order.size(); ++i) {
-        auto const& data = nodes[order[i]];
-        builder.append_repeated("  "sv, depths[i]);
-        if (data.role.is_empty())
-            builder.appendff("n{} (no role)", i);
-        else
-            builder.appendff("n{} {}", i, data.role);
-        auto field = [&](StringView name, auto const& value) { builder.appendff(" {}={}", name, value); };
-        if (!data.name.is_empty())
-            field("name"sv, quoted(data.name));
-        if (!data.details->description.is_empty())
-            field("description"sv, quoted(data.details->description));
-        if (!data.details->value.is_empty())
-            field("value"sv, quoted(data.details->value));
-        if (!data.details->url.is_empty())
-            field("url"sv, quoted(data.details->url));
-        if (!data.details->language.is_empty())
-            field("language"sv, data.details->language);
-        builder.appendff(" bounds={},{} {}x{}", data.bounds.x(), data.bounds.y(), data.bounds.width(), data.bounds.height());
-        if (data.is_focused)
-            builder.append(" focused"sv);
-        if (data.is_disabled)
-            builder.append(" disabled"sv);
-        if (data.heading_level != 0)
-            field("heading_level"sv, data.heading_level);
-        if (data.hierarchical_level != 0)
-            field("hierarchical_level"sv, data.hierarchical_level);
-        if (!data.details->live.is_empty())
-            field("live"sv, data.details->live);
-        if (data.details->column_span != 1 || data.details->row_span != 1)
-            builder.appendff(" span={}x{}", data.details->column_span, data.details->row_span);
-        if (data.details->cell_column_index != -1)
-            field("column_index"sv, data.details->cell_column_index);
-        if (data.details->table_row_index != -1)
-            field("row_index"sv, data.details->table_row_index);
-        if (data.details->table_row_count != -1 || data.details->table_column_count != -1)
-            builder.appendff(" table={}x{}", data.details->table_row_count, data.details->table_column_count);
-        if (data.details->table_caption_id != -1)
-            field("caption"sv, reference(data.details->table_caption_id));
-        if (!data.details->table_summary.is_empty())
-            field("summary"sv, quoted(data.details->table_summary));
-        if (!data.details->column_header_ids.is_empty())
-            builder.appendff(" column_headers=[{}]", references(data.details->column_header_ids));
-        if (!data.details->row_header_ids.is_empty())
-            builder.appendff(" row_headers=[{}]", references(data.details->row_header_ids));
-        if (!data.details->keybinding.is_empty())
-            field("keybinding"sv, quoted(data.details->keybinding));
-        if (data.details->value_numeric.has_value())
-            field("value_now"sv, *data.details->value_numeric);
-        if (data.details->value_minimum.has_value())
-            field("value_min"sv, *data.details->value_minimum);
-        if (data.details->value_maximum.has_value())
-            field("value_max"sv, *data.details->value_maximum);
-        if (data.details->value_step.has_value())
-            field("value_step"sv, *data.details->value_step);
-        if (data.is_selected)
-            builder.append(" selected"sv);
-        using CheckedState = WebView::AccessibilityNodeData::CheckedState;
-        using ExpandedState = WebView::AccessibilityNodeData::ExpandedState;
-        using PressedState = WebView::AccessibilityNodeData::PressedState;
-        auto tristate = [](bool is_true, bool is_mixed) {
-            if (is_mixed)
-                return "mixed"sv;
-            return is_true ? "true"sv : "false"sv;
-        };
-        if (data.checked_state != CheckedState::NotApplicable)
-            field("checked"sv, tristate(data.checked_state == CheckedState::Checked, data.checked_state == CheckedState::Mixed));
-        if (data.expanded_state != ExpandedState::NotApplicable)
-            field("expanded"sv, tristate(data.expanded_state == ExpandedState::Expanded, false));
-        if (data.pressed_state != PressedState::NotApplicable)
-            field("pressed"sv, tristate(data.pressed_state == PressedState::Pressed, data.pressed_state == PressedState::Mixed));
-        auto flag = [&](bool value, StringView name) {
-            if (value)
-                builder.appendff(" {}", name);
-        };
-        flag(data.is_editable, "editable"sv);
-        flag(data.is_multi_line, "multi_line"sv);
-        flag(data.is_password, "password"sv);
-        flag(data.is_read_only, "read_only"sv);
-        flag(data.is_required, "required"sv);
-        flag(data.is_invalid, "invalid"sv);
-        flag(data.is_multi_selectable, "multi_selectable"sv);
-        flag(data.is_visited, "visited"sv);
-        if (data.caret_offset != -1)
-            field("caret"sv, data.caret_offset);
-        if (data.selection_start != -1 || data.selection_end != -1)
-            builder.appendff(" selection={}..{}", data.selection_start, data.selection_end);
-        if (!data.text_style->font_family.is_empty())
-            builder.appendff(" font={} {} {} {}", quoted(data.text_style->font_family), data.text_style->font_size, data.text_style->font_weight, data.text_style->font_style);
-        if (!data.text_style->color.is_empty())
-            field("color"sv, data.text_style->color);
-        if (!data.text_style->background_color.is_empty())
-            field("background"sv, data.text_style->background_color);
-        if (!data.text_style->text_decoration.is_empty() && data.text_style->text_decoration != "none"sv)
-            field("decoration"sv, data.text_style->text_decoration);
-        auto const& geometry = *data.text_geometry;
-        if (geometry.character_count() > 0) {
-            builder.append(" characters="sv);
-            for (size_t j = 0; j < geometry.character_count(); ++j) {
-                auto offset = geometry.character_offset(j);
-                builder.appendff("{}{},{}", j ? " "sv : ""sv, offset.x(), offset.y());
-            }
-        }
-        if (!geometry.line_break_character_offsets().is_empty()) {
-            builder.append(" lines="sv);
-            for (size_t j = 0; j < geometry.line_break_character_offsets().size(); ++j) {
-                auto height = j < geometry.line_heights().size() ? geometry.line_heights()[j] : -1;
-                builder.appendff("{}{}@{}", j ? " "sv : ""sv, geometry.line_break_character_offsets()[j], height);
-            }
-        }
-        builder.append('\n');
-    }
-    return builder.to_string_without_validation();
-}
-
-String Internals::accessibility_cached_text_mismatches()
-{
-    StringBuilder builder;
-    for (auto const& mismatch : window().associated_document().cached_accessible_text_mismatches())
-        builder.appendff("{}\n", mismatch);
-    return builder.to_string_without_validation();
-}
-
-String Internals::accessibility_cached_record_mismatches()
-{
-    StringBuilder builder;
-    for (auto const& mismatch : window().associated_document().cached_accessibility_record_mismatches())
-        builder.appendff("{}\n", mismatch);
-    return builder.to_string_without_validation();
-}
-
-String Internals::accessibility_change_tracking_mismatches()
-{
-    auto& document = window().associated_document();
-    document.update_layout(DOM::UpdateLayoutReason::InspectAccessibilityTree);
-
-    // Apply what changed since the last call to the tree as it stood then, as the UI process does with what WebContent
-    // sends it, and compare the result with the whole tree built again.
-    auto change = document.build_accessibility_tree_change(m_accessibility_change_tracker, false);
-    m_last_accessibility_change_size = change.is_whole_tree
-        ? MUST(String::formatted("whole tree of {} nodes", change.nodes.size()))
-        : MUST(String::formatted("{} nodes changed, {} removed", change.nodes.size(), change.removed_ids.size()));
-    if (change.is_whole_tree)
-        m_accessibility_tracked_tree.clear();
-    for (auto id : change.removed_ids)
-        m_accessibility_tracked_tree.remove(id);
-    for (auto& node : change.nodes)
-        m_accessibility_tracked_tree.set(node.id, move(node));
-
-    StringBuilder builder;
-    HashTable<i64> built_ids;
-    for (auto const& node : document.build_accessibility_node_data()) {
-        built_ids.set(node.id);
-        auto tracked = m_accessibility_tracked_tree.find(node.id);
-        if (tracked == m_accessibility_tracked_tree.end())
-            builder.appendff("{} \"{}\": missing from the tree built from changes\n", node.role, node.name);
-        else if (tracked->value != node)
-            builder.appendff("{} \"{}\": differs in the tree built from changes\n", node.role, node.name);
-    }
-    for (auto const& [id, node] : m_accessibility_tracked_tree) {
-        if (!built_ids.contains(id))
-            builder.appendff("{} \"{}\": still in the tree built from changes\n", node.role, node.name);
-    }
-    return builder.to_string_without_validation();
-}
-
-String Internals::accessibility_cached_geometry_mismatches()
-{
-    StringBuilder builder;
-    for (auto const& mismatch : window().associated_document().cached_text_geometry_mismatches())
-        builder.appendff("{}\n", mismatch);
-    return builder.to_string_without_validation();
 }
 
 Utf16String Internals::dump_layout_tree(GC::Ref<DOM::Node> node)
@@ -2557,7 +2268,7 @@ bool Internals::has_populated_document(HTML::HTMLIFrameElement& iframe)
 
 bool Internals::canvas_has_unpresented_content(HTML::HTMLCanvasElement& canvas)
 {
-    return canvas.has_unpresented_content();
+    return HTML::has_unpresented_canvas_content(canvas);
 }
 
 Vector<String> Internals::documents_in_this_process()
@@ -2613,26 +2324,26 @@ void Internals::pump_gamepad_events()
     page().client().pump_gamepad_events();
 }
 
-GC::Ref<InternalGamepad> Internals::connect_virtual_gamepad()
+extern "C" {
+// Implemented in Bindings/Rust/src/internals/internal_gamepad.rs.
+GC::ForeignCell* web_internal_gamepad_create(PageClient&, Gamepad::GamepadHandle, ReadonlySpan<i32> buttons, ReadonlySpan<i32> axes, ReadonlySpan<i32> triggers);
+void web_internal_gamepad_disconnect(GC::ForeignCell&);
+}
+
+GC::Ref<GC::ForeignCell> Internals::connect_virtual_gamepad()
 {
     auto virtual_gamepad = page().client().create_virtual_gamepad();
     VERIFY(virtual_gamepad.has_value());
-    auto gamepad = InternalGamepad::create(window(), *this, virtual_gamepad.release_value());
+    GC::Ref gamepad = *web_internal_gamepad_create(page().client(), virtual_gamepad->handle, virtual_gamepad->buttons, virtual_gamepad->axes, virtual_gamepad->triggers);
     m_gamepads.append(gamepad);
     return gamepad;
-}
-
-void Internals::disconnect_virtual_gamepad(GC::Ref<InternalGamepad> gamepad)
-{
-    if (auto index = m_gamepads.find_first_index(gamepad); index.has_value())
-        m_gamepads.remove(index.value());
 }
 
 void Internals::perform_per_test_cleanup()
 {
     // Detach any virtual gamepads
     while (!m_gamepads.is_empty())
-        m_gamepads.take_last()->disconnect();
+        web_internal_gamepad_disconnect(m_gamepads.take_last());
 
     // Reset gamepad access, so that no test relies on the gamepad use and gestures of an earlier one
     page().client().page_did_make_request_for_testing("reset-gamepad-access"sv, {});
@@ -3279,133 +2990,6 @@ String Internals::take_rendering_trace()
     return HTML::main_thread_event_loop().take_rendering_trace();
 }
 
-// Names every rule identity StyleEngine was given, so a disagreement can be reported as the selector
-// that caused it rather than as a number.
-static void collect_style_engine_rule_names(Layout::BegunRead const& read, CSS::StyleComputer const& style_computer, CSS::CSSRule const& rule, HashMap<CSS::StyleEngineRuleID, Utf16String>& names, HashMap<CSS::StyleEngineRuleID, Utf16String>& places, Utf16String const& place)
-{
-    if (auto rule_id = style_computer.style_engine_rule_id_for(read, rule.native_rule()); rule_id != 0) {
-        places.set(rule_id, place);
-        if (auto const* style_rule = as_if<CSS::CSSStyleRule>(rule)) {
-            names.set(rule_id, style_rule->selector_text());
-        } else if (auto const* nested = as_if<CSS::CSSNestedDeclarations>(rule)) {
-            names.set(rule_id, Utf16String::formatted("{} (nested declarations)", nested->parent_style_rule().selector_text()));
-        } else {
-            names.set(rule_id, Utf16String::formatted("<rule {}>", rule_id.value()));
-        }
-    }
-    if (auto const* group = as_if<CSS::CSSGroupingRule>(rule)) {
-        for (size_t index = 0; index < group->css_rules().length(); ++index)
-            collect_style_engine_rule_names(read, style_computer, *group->css_rules().item(index), names, places, place);
-    }
-    // An imported sheet's rules are the importing sheet's rules as far as the cascade is concerned,
-    // and they are not in any style sheet list of their own, so nothing else would reach them.
-    if (auto const* import_rule = as_if<CSS::CSSImportRule>(rule)) {
-        if (auto const* imported = import_rule->loaded_style_sheet()) {
-            for (size_t index = 0; index < imported->css_rules()->length(); ++index)
-                collect_style_engine_rule_names(read, style_computer, *imported->css_rules()->item(index), names, places, place);
-        }
-    }
-}
-
-// What the style engine matches, element by element, in the order the cascade applies it.
-//
-// This is a snapshot of the engine's own answer rather than a comparison against a second matcher:
-// a shape whose matching changes shows up as a diff, and the expectation is readable enough to say
-// whether the change was meant.
-Utf16String Internals::style_engine_matched_rules()
-{
-    // A script reads the render state, which waits for a frame in flight.
-    Layout::ForcedReadScope read { window().associated_document() };
-    auto& document = window().associated_document();
-    document.update_style();
-
-    auto& style_computer = document.style_computer();
-    // The page's own rules are what a test is about, so the engine leaves user-agent rules out and
-    // only the page's are named.
-    HashMap<CSS::StyleEngineRuleID, Utf16String> rule_names;
-    HashMap<CSS::StyleEngineRuleID, Utf16String> rule_places;
-    auto name_sheet = [&](CSS::StyleSheetState& source_sheet, StringView place) {
-        NonnullRefPtr sheet = source_sheet;
-        u64 identity = 0;
-        u8 const* base_url = nullptr;
-        size_t base_url_length = 0;
-        CSS::Parser::ValueParserFFI::NativeRuleList const* rules = nullptr;
-        if (source_sheet.shares_compiled_style_sheet() && CSS::Parser::ValueParserFFI::rust_style_sheet_shared_compiled_contents(source_sheet.native_sheet().handle(), &identity, &base_url, &base_url_length, &rules))
-            sheet = CSS::StyleSheetState::create(CSS::RustRuleList { rules }, &document, CSS::RustMediaList {}, {});
-        for (size_t index = 0; index < sheet->css_rules()->length(); ++index)
-            collect_style_engine_rule_names(read, style_computer, *sheet->css_rules()->item(index), rule_names, rule_places, Utf16String::from_utf8(place));
-    };
-    document.style_scope().for_each_stylesheet(CSS::CascadeOrigin::User, [&](CSS::StyleSheetState& sheet) { name_sheet(sheet, "user"sv); });
-    document.style_scope().for_each_stylesheet(CSS::CascadeOrigin::Author, [&](CSS::StyleSheetState& sheet) { name_sheet(sheet, "author"sv); });
-    document.style_scope().for_each_css_style_sheet([&](CSS::StyleSheetState& sheet) { name_sheet(sheet, "author"sv); });
-    document.for_each_shadow_root([&](DOM::ShadowRoot& shadow_root) {
-        shadow_root.style_scope().for_each_stylesheet(CSS::CascadeOrigin::Author, [&](CSS::StyleSheetState& sheet) { name_sheet(sheet, "shadow"sv); });
-        shadow_root.style_scope().for_each_css_style_sheet([&](CSS::StyleSheetState& sheet) { name_sheet(sheet, "shadow"sv); });
-    });
-
-    GC::RootVector<GC::Ref<DOM::Element>> elements;
-    Vector<u32> nodes;
-    document.for_each_shadow_including_descendant([&](DOM::Node& node) {
-        if (auto* element = as_if<DOM::Element>(node); element && element->style_node_id() != 0) {
-            elements.append(*element);
-            nodes.append(element->style_node_id().value());
-        }
-        return TraversalDecision::Continue;
-    });
-
-    auto host = style_computer.style_engine().host();
-    Vector<CSS::StyleEngineFFI::FfiMatchedRule> matches;
-    matches.resize(max(nodes.size() * 4, 16uz));
-    auto count = CSS::StyleEngineFFI::style_engine_matched_rules(host, read, nodes.span(), matches.span(), false);
-    if (count > matches.size()) {
-        // Nothing was written, so grow and ask again.
-        matches.resize(count);
-        count = CSS::StyleEngineFFI::style_engine_matched_rules(host, read, nodes.span(), matches.span(), false);
-        VERIFY(count <= matches.size());
-    }
-    matches.shrink(count);
-
-    auto describe = [&](DOM::Element const& element) {
-        Utf16StringBuilder description;
-        description.append(element.local_name());
-        if (auto id = element.id(); id.has_value())
-            description.appendff("#{}", *id);
-        for (auto const& class_name : element.class_names())
-            description.appendff(".{}", class_name);
-        return description.to_string();
-    };
-
-    Utf16StringBuilder builder;
-    size_t next_match = 0;
-    for (u32 position = 0; position < elements.size(); ++position) {
-        auto const& element = *elements[position];
-        Utf16StringBuilder line;
-        bool answered = true;
-        for (; next_match < matches.size() && matches[next_match].node == position; ++next_match) {
-            auto const& match = matches[next_match];
-            if (match.rule == 0) {
-                answered = false;
-                continue;
-            }
-            auto name = rule_names.get(CSS::StyleEngineRuleID { match.rule }).value_or(Utf16String::formatted("<rule {}>", match.rule));
-            line.appendff(" {}", name);
-            if (match.pseudo_element != NumericLimits<u32>::max())
-                line.appendff("[pseudo {}]", match.pseudo_element);
-        }
-        if (!answered) {
-            builder.appendff("{}: the engine could not answer\n", describe(element));
-            continue;
-        }
-        if (line.is_empty())
-            continue;
-        builder.append(describe(element));
-        builder.append(":"sv);
-        builder.append(line.to_string());
-        builder.append("\n"sv);
-    }
-    return builder.to_string();
-}
-
 Utf16String Internals::dump_style_records(GC::Ptr<DOM::Node> root, Bindings::StyleRecordsDumpOptions const& options)
 {
     auto& document = window().associated_document();
@@ -3472,6 +3056,12 @@ Utf16String Internals::dump_style_records(GC::Ptr<DOM::Node> root, Bindings::Sty
 void Internals::update_style()
 {
     window().associated_document().update_style();
+}
+
+// NB: Called by the Rust implementation of styleEngineMatchedRules.
+extern "C" void web_internals_update_style(Internals& internals)
+{
+    internals.update_style();
 }
 
 void Internals::set_user_style(Utf16String const& source)
@@ -3939,6 +3529,7 @@ void web_internals_active_media_session_state(Internals&, void* context, WebDriv
 void web_internals_now_playing_state_for_testing(Internals&, void* context, WebDriver::JSONNodeSteps);
 GC::ForeignCell* web_internals_devtools_objects(Internals&);
 void web_internals_set_devtools_objects(Internals&, GC::ForeignCell&);
+GC::ForeignCell* web_internals_connect_virtual_gamepad(Internals&);
 FlatPtr web_internals_json_text(void* context, WebDriver::JSONCloneSteps);
 FlatPtr web_internals_devtools_properties_text(void* context, DevToolsPropertiesSteps, bool with_prototype);
 GC::Cell* web_internals_world_realm_execution_context(Internals&, FlatPtr world_name);
@@ -4068,6 +3659,11 @@ GC::ForeignCell* web_internals_devtools_objects(Internals& internals)
 void web_internals_set_devtools_objects(Internals& internals, GC::ForeignCell& devtools_objects)
 {
     internals.set_devtools_objects(devtools_objects);
+}
+
+GC::ForeignCell* web_internals_connect_virtual_gamepad(Internals& internals)
+{
+    return internals.connect_virtual_gamepad().ptr();
 }
 
 // NB: The text of the JSON value that the steps of the Rust bindings append.

@@ -21,6 +21,7 @@ use crate::css::style::scope_sheets::ScopeSheet;
 use crate::css::style::sheet_input;
 use crate::css::style_sheet::NativeStyleSheet;
 use crate::css::style_sheet::NativeStyleSheetFlag;
+use crate::dom::attributes::changed_attribute_value;
 use crate::dom::bindings::OnMainThread;
 use crate::dom::bindings::OnMainThreadByContract;
 use crate::dom::bindings::node;
@@ -42,7 +43,6 @@ use crate::dom::qualified_name::QualifiedNameImpl;
 use crate::dom::queries::child_text_content;
 use crate::dom::strings::BorrowedString;
 use crate::editing::document_editing::WeakNode;
-use crate::html::body::changed_attribute_value;
 use crate::html::link::HeldSheet;
 use crate::html::presentational_hints::attribute;
 use crate::html::script;
@@ -72,9 +72,9 @@ unsafe extern "C" {
 }
 
 /// The CSS::StyleSheetState::LoadingState values that the steps tell apart.
-const LOADING_STATE_LOADING: u8 = 1;
-const LOADING_STATE_LOADED: u8 = 2;
-const LOADING_STATE_ERROR: u8 = 3;
+pub(super) const LOADING_STATE_LOADING: u8 = 1;
+pub(super) const LOADING_STATE_LOADED: u8 = 2;
+pub(super) const LOADING_STATE_ERROR: u8 = 3;
 
 /// The state of a style element.
 #[derive(Default)]
@@ -197,17 +197,17 @@ impl StyleCore {
     }
 }
 
-fn is_render_blocking(element: NodeRef) -> bool {
+pub(super) fn is_render_blocking(element: NodeRef) -> bool {
     // SAFETY: The element is live.
     unsafe { script::web_dom_element_is_render_blocking(element.cell().into()) }
 }
 
-fn unblock_rendering(element: NodeRef) {
+pub(super) fn unblock_rendering(element: NodeRef) {
     // SAFETY: The element is live.
     unsafe { script::web_dom_element_unblock_rendering(element.cell().into()) };
 }
 
-fn loading_state(sheet: &NativeStyleSheet) -> u8 {
+pub(super) fn loading_state(sheet: &NativeStyleSheet) -> u8 {
     // SAFETY: The element holds the state of its sheet.
     unsafe { web_html_style_element_sheet_loading_state(sheet.companion()) }
 }

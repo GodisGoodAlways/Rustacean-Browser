@@ -29,9 +29,12 @@ use super::node_class::NODE_CLASS_HAS_ADOPTING_STEPS;
 use super::node_class::NODE_CLASS_HAS_ATTRIBUTE_CHANGE_STEPS;
 use super::node_class::NODE_CLASS_HAS_BOX_KIND;
 use super::node_class::NODE_CLASS_HAS_CHILDREN_CHANGED_STEPS;
+use super::node_class::NODE_CLASS_HAS_FOCUS_CHANGE_STEPS;
+use super::node_class::NODE_CLASS_HAS_FOCUSABILITY;
 use super::node_class::NODE_CLASS_HAS_ID_OR_CLASS_CHANGE_STEPS;
 use super::node_class::NODE_CLASS_HAS_INSERTION_STEPS;
 use super::node_class::NODE_CLASS_HAS_MOVING_STEPS;
+use super::node_class::NODE_CLASS_HAS_MUTABILITY;
 use super::node_class::NODE_CLASS_HAS_PARENTLESS_ATTRIBUTE_CHANGE_STEPS;
 use super::node_class::NODE_CLASS_HAS_POST_CONNECTION_STEPS;
 use super::node_class::NODE_CLASS_HAS_PRESENTATIONAL_HINTS;
@@ -64,6 +67,10 @@ use crate::html::form_owner::is_form_associated_element;
 use crate::html::frame;
 use crate::html::frameset;
 use crate::html::gauges;
+use crate::html::html_canvas_element;
+use crate::html::html_html_element;
+use crate::html::html_text_area_element;
+use crate::html::html_track_element;
 use crate::html::hyperlink;
 use crate::html::iframe;
 use crate::html::image;
@@ -90,7 +97,6 @@ use crate::html::source;
 use crate::html::style_element;
 use crate::html::summary;
 use crate::html::template;
-use crate::html::text_area;
 use crate::html::title;
 use crate::mathml::presentational_hints as mathml;
 use crate::stage::MainThread;
@@ -188,6 +194,13 @@ pub(crate) type ResetStep = fn(&mut MainThread<'_>, NodeRef);
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-fe-optional-value
 pub(crate) type FormValueStep = fn(&mut MainThread<'_>, NodeRef) -> Option<ak::Utf16String>;
 
+/// https://html.spec.whatwg.org/multipage/interaction.html#focusable-area
+pub(crate) type IsFocusableStep = fn(&mut MainThread<'_>, NodeRef) -> bool;
+/// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-fe-mutable
+pub(crate) type IsMutableStep = fn(&MainThread<'_>, NodeRef) -> bool;
+/// The bool is whether the element receives the focus.
+pub(crate) type FocusChangeStep = fn(&mut MainThread<'_>, NodeRef, bool);
+
 /// Which principal box an element of a class asks for, before its computed style has a say.
 #[derive(Clone, Copy)]
 pub(crate) enum BoxKindStep {
@@ -257,6 +270,9 @@ pub(crate) struct ElementSteps {
     /// else it reads the value or the optional value of a form control. Those of a class that Rust has none for are those
     /// of its C++ class.
     pub(crate) form_value: Option<FormValueStep>,
+    pub(crate) is_focusable: Option<IsFocusableStep>,
+    pub(crate) focus_change_steps: Option<FocusChangeStep>,
+    pub(crate) is_mutable: Option<IsMutableStep>,
     /// The state that the elements of a class keep in Rust, for a class whose C++ class is a shell over
     /// HTML::HTMLElement, and from which no class derives, see element_objects.rs.
     pub(crate) payload: Option<&'static PayloadClass>,
@@ -287,6 +303,9 @@ impl ElementSteps {
         reset_algorithm: None,
         clear_algorithm: None,
         form_value: None,
+        is_focusable: None,
+        focus_change_steps: None,
+        is_mutable: None,
         payload: None,
     };
 
@@ -466,6 +485,27 @@ impl ElementSteps {
             .with_finalizer(navigable_container::finalize)
     }
 
+    const fn with_focusability(self, is_focusable: IsFocusableStep) -> Self {
+        Self {
+            is_focusable: Some(is_focusable),
+            ..self
+        }
+    }
+
+    const fn with_focus_change_steps(self, focus_change_steps: FocusChangeStep) -> Self {
+        Self {
+            focus_change_steps: Some(focus_change_steps),
+            ..self
+        }
+    }
+
+    const fn with_mutability(self, is_mutable: IsMutableStep) -> Self {
+        Self {
+            is_mutable: Some(is_mutable),
+            ..self
+        }
+    }
+
     /// These steps, for the elements of a class whose state is `payload`.
     const fn with_payload(self, payload: &'static PayloadClass) -> Self {
         Self {
@@ -526,7 +566,9 @@ const LISTED_CLASSES: &[(NodeClassId, ElementSteps)] = &[
     ),
     (
         NodeClassId::HTMLBodyElement,
-        html::BODY.with_attribute_change_steps(body::attribute_change_steps),
+        html::BODY
+            .with_attribute_change_steps(body::attribute_change_steps)
+            .with_moving_steps(body::moving_steps),
     ),
     (
         NodeClassId::HTMLButtonElement,
@@ -539,7 +581,11 @@ const LISTED_CLASSES: &[(NodeClassId, ElementSteps)] = &[
     ),
     (
         NodeClassId::HTMLCanvasElement,
-        html::CANVAS.with_box_kind(BoxKindStep::Is(ElementBoxKind::Canvas)),
+        html::CANVAS
+            .with_box_kind(BoxKindStep::Is(ElementBoxKind::Canvas))
+            .with_creation_steps(html_canvas_element::creation_steps)
+            .with_finalizer(html_canvas_element::finalize)
+            .with_attribute_change_steps(html_canvas_element::attribute_change_steps),
     ),
     (
         NodeClassId::HTMLDataListElement,
@@ -588,10 +634,15 @@ const LISTED_CLASSES: &[(NodeClassId, ElementSteps)] = &[
         NodeClassId::HTMLFrameSetElement,
         ElementSteps::box_kind(ElementBoxKind::FrameSet)
             .with_attribute_change_steps(frameset::attribute_change_steps)
+            .with_moving_steps(body::moving_steps)
             .with_children_changed_steps(frameset::children_changed_steps),
     ),
     (NodeClassId::HTMLHRElement, html::HR),
     (NodeClassId::HTMLHeadingElement, html::HEADING),
+    (
+        NodeClassId::HTMLHtmlElement,
+        ElementSteps::NONE.with_children_changed_steps(html_html_element::children_changed_steps),
+    ),
     (
         NodeClassId::HTMLImageElement,
         html::IMAGE.with_attribute_change_steps(image::attribute_change_steps),
@@ -635,10 +686,12 @@ const LISTED_CLASSES: &[(NodeClassId, ElementSteps)] = &[
     (
         NodeClassId::HTMLLinkElement,
         ElementSteps::NONE
+            .with_payload(&link::PAYLOAD)
             .with_attribute_change_steps(link::attribute_change_steps)
             .with_insertion_steps(link::insertion_steps)
             .with_removing_steps(link::removing_steps)
-            .with_moving_steps(link::moving_steps),
+            .with_moving_steps(link::moving_steps)
+            .with_adopting_steps(link::adopting_steps),
     ),
     (
         NodeClassId::HTMLMapElement,
@@ -789,14 +842,17 @@ const LISTED_CLASSES: &[(NodeClassId, ElementSteps)] = &[
         NodeClassId::HTMLTextAreaElement,
         html::TEXT_AREA
             .with_box_kind(BoxKindStep::Is(ElementBoxKind::TextArea))
-            .with_attribute_change_steps(text_area::attribute_change_steps)
+            .with_focusability(html_text_area_element::is_focusable)
+            .with_focus_change_steps(html_text_area_element::focus_change_steps)
+            .with_mutability(html_text_area_element::is_mutable)
+            .with_attribute_change_steps(html_text_area_element::attribute_change_steps)
             .ignoring_id_and_class()
-            .with_insertion_steps(text_area::insertion_steps)
-            .with_children_changed_steps(text_area::children_changed_steps)
-            .with_reset_algorithm(text_area::reset_algorithm)
-            .with_clear_algorithm(text_area::clear_algorithm)
-            .with_cloning_steps(text_area::cloning_steps)
-            .with_form_value(text_area::form_value),
+            .with_insertion_steps(html_text_area_element::insertion_steps)
+            .with_children_changed_steps(html_text_area_element::children_changed_steps)
+            .with_reset_algorithm(html_text_area_element::reset_algorithm)
+            .with_clear_algorithm(html_text_area_element::clear_algorithm)
+            .with_cloning_steps(html_text_area_element::cloning_steps)
+            .with_form_value(html_text_area_element::form_value),
     ),
     (
         NodeClassId::HTMLTitleElement,
@@ -804,6 +860,16 @@ const LISTED_CLASSES: &[(NodeClassId, ElementSteps)] = &[
             .with_insertion_steps(title::insertion_steps)
             .with_removing_steps(title::removing_steps)
             .with_children_changed_steps(title::children_changed_steps),
+    ),
+    (
+        NodeClassId::HTMLTrackElement,
+        ElementSteps::NONE
+            .with_payload(&html_track_element::PAYLOAD)
+            .with_creation_steps(html_track_element::creation_steps)
+            .with_attribute_change_steps(html_track_element::attribute_change_steps)
+            .with_insertion_steps(html_track_element::insertion_steps)
+            .with_removing_steps(html_track_element::removing_steps)
+            .with_moving_steps(html_track_element::moving_steps),
     ),
     (NodeClassId::HTMLUListElement, html::ULIST),
     (
@@ -860,6 +926,8 @@ const LISTED_CLASSES: &[(NodeClassId, ElementSteps)] = &[
     (
         NodeClassId::MathMLAnchorElement,
         mathml::MATHML_ELEMENT
+            .with_attribute_change_steps(crate::mathml::math_ml_anchor_element::attribute_change_steps)
+            .with_focusability(crate::mathml::math_ml_anchor_element::is_focusable)
             .with_activation_behavior_where(hyperlink::activation_behavior, hyperlink::has_activation_behavior),
     ),
     (NodeClassId::MathMLMiElement, mathml::MI),
@@ -1052,8 +1120,7 @@ pub(super) const RUST_CLASS_STEPS: [u16; NODE_CLASS_ID_COUNT] = {
     bits
 };
 
-/// The NODE_CLASS_HAS_* bits of the steps that Rust has for each class whose C++ class forwards to them, by class id:
-/// the insertion, removing, moving, post-connection, children changed and adopting steps, and the activation behavior.
+/// The NODE_CLASS_HAS_* bits of the steps that Rust has for each class whose C++ class forwards to them, by class id.
 /// The C++ class of each class with such steps forwards to them from its overrides of inserted(), removed_from(),
 /// moved_from(), post_connection(), children_changed() and adopted_from(), after those of its base class, so they run
 /// where the steps of a C++ class run. That of each
@@ -1088,6 +1155,15 @@ const RUST_FORWARDED_STEPS: [u16; NODE_CLASS_ID_COUNT] = {
         if steps.adopting_steps.is_some() {
             bits[index] |= NODE_CLASS_HAS_ADOPTING_STEPS;
         }
+        if steps.is_focusable.is_some() {
+            bits[index] |= NODE_CLASS_HAS_FOCUSABILITY;
+        }
+        if steps.focus_change_steps.is_some() {
+            bits[index] |= NODE_CLASS_HAS_FOCUS_CHANGE_STEPS;
+        }
+        if steps.is_mutable.is_some() {
+            bits[index] |= NODE_CLASS_HAS_MUTABILITY;
+        }
         index += 1;
     }
     bits
@@ -1103,9 +1179,8 @@ fn element_steps(class: NodeClassId) -> &'static ElementSteps {
 pub(super) fn verify_class_steps() {
     for index in 0..NODE_CLASS_ID_COUNT {
         let class = NodeClassId::from_index(index);
-        // NB: Every SVG element has the attribute change steps of SVG::SVGElement in C++, which run before those that
-        //     Rust has for its class.
-        let shared_cxx_steps = if class.is_a(NodeClassId::SVGElement) {
+        // NB: SVG and MathML elements also have the attribute change steps of their C++ base class.
+        let shared_cxx_steps = if class.is_a(NodeClassId::SVGElement) || class.is_a(NodeClassId::MathMLElement) {
             NODE_CLASS_HAS_ATTRIBUTE_CHANGE_STEPS
         } else {
             0
@@ -1244,6 +1319,51 @@ pub(super) fn run_attribute_change_steps(
     if name.namespace().is_none() && is_form_associated_element(element) {
         form_controls::attribute_change_steps(main_thread, element, name.local_name().units(), old_value.is_some());
     }
+}
+
+/// The override of DOM::EventTarget::is_focusable() in the C++ class of `element`.
+///
+/// # Safety
+///
+/// The element must be live, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_dom_is_class_focusable(element: &NodeCell) -> bool {
+    // SAFETY: Guaranteed by the caller.
+    let (mut main_thread, element) = unsafe { main_thread_and_node(element) };
+    let is_focusable = element_steps(element.class_id())
+        .is_focusable
+        .expect("only the C++ class of a class whose focusability Rust decides forwards to it");
+    is_focusable(&mut main_thread, element)
+}
+
+/// The overrides of DOM::Element::did_receive_focus() and did_lose_focus() in the C++ class of `element`.
+///
+/// # Safety
+///
+/// The element must be live, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_dom_run_class_focus_change_steps(element: &NodeCell, has_focus: bool) {
+    // SAFETY: Guaranteed by the caller.
+    let (mut main_thread, element) = unsafe { main_thread_and_node(element) };
+    let focus_change_steps = element_steps(element.class_id())
+        .focus_change_steps
+        .expect("only the C++ class of a class with focus change steps in Rust forwards to them");
+    focus_change_steps(&mut main_thread, element, has_focus);
+}
+
+/// The override of HTML::HTMLElement::is_mutable() in the C++ class of `element`.
+///
+/// # Safety
+///
+/// The element must be live, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_dom_is_class_mutable(element: &NodeCell) -> bool {
+    // SAFETY: Guaranteed by the caller.
+    let (main_thread, element) = unsafe { main_thread_and_node(element) };
+    let is_mutable = element_steps(element.class_id())
+        .is_mutable
+        .expect("only the C++ class of a class whose mutability Rust decides forwards to it");
+    is_mutable(&main_thread, element)
 }
 
 /// Runs the insertion steps that Rust has for the class of `node`, for the override of DOM::Node::inserted() in its
@@ -1456,7 +1576,9 @@ fn presentational_hints_for_cxx(
             let value = match value {
                 HintValue::Value(value) => value,
                 HintValue::EncodingParsedUrlImage(url) => {
-                    let serialized = hooks::encoding_parse_and_serialize_url(main_thread, element, &url)?;
+                    let serialized = element
+                        .document_object()
+                        .encoding_parse_and_serialize_url(url.as_units())?;
                     html::image_list_value(&serialized)
                 }
                 HintValue::NavigableContainerPixelLength(attribute) => {
