@@ -23,8 +23,10 @@ struct HandleBrokerRequest;
 struct HandleBrokerResponse;
 class HandleBrokerServer;
 class LocalHandleBroker;
+class ReplyScope;
 class Stub;
 class SyncRequestCanceller;
+class ThreadSafeMessagePoster;
 class TransportHandle;
 struct RawAttachment;
 
@@ -33,6 +35,17 @@ class MachBootstrapListener;
 #endif
 
 class Transport;
+
+template<typename LocalEndpoint>
+class ChannelEnd;
+
+enum class ReplyError : u8;
+
+template<typename... Values>
+class Reply;
+
+template<typename T>
+class ReplyCallback;
 
 template<typename T>
 ErrorOr<void> encode(Encoder&, T const&);

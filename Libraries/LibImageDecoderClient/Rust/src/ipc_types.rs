@@ -10,5 +10,5 @@ pub use crate::frame::DecodedImageFrame as Gfx_DecodedImageFrame;
 pub use crate::image::IntSize as Gfx_IntSize;
 pub use libipc_rust::BufferCopiedOnReceipt as IPC_BufferCopiedOnReceipt;
 
-include!("generated/ImageDecoderClientEndpoint.rs");
-include!("generated/ImageDecoderServerEndpoint.rs");
+include!(concat!(env!("OUT_DIR"), "/ImageDecoderClientEndpoint.rs"));
+include!(concat!(env!("OUT_DIR"), "/ImageDecoderServerEndpoint.rs"));

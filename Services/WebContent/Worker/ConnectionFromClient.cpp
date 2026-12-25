@@ -95,10 +95,9 @@ void ConnectionFromClient::media_server_connection_ready(Optional<IPC::Transport
 
 ErrorOr<NonnullOwnPtr<IPC::Transport>> ConnectionFromClient::request_image_decoder_transport()
 {
-    auto response = send_sync_but_allow_failure<Messages::WebWorkerClient::RequestImageDecoderConnection>();
-    if (!response || !response->handle().has_value())
-        return Error::from_string_literal("The Browser did not connect an image decoder");
-    return response->take_handle()->create_transport();
+    auto channel = TRY((IPC::create_channel<ImageDecoderClientEndpoint, ImageDecoderServerEndpoint>()));
+    async_request_image_decoder_connection(move(channel.second));
+    return channel.first.handle().create_transport();
 }
 
 void ConnectionFromClient::connect_to_compositor()

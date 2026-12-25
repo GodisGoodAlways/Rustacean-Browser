@@ -8,5 +8,5 @@
 
 pub use libimagedecoderclient_rust::ipc_types::*;
 
-include!("generated/ImageDecoderControlEndpoint.rs");
-include!("generated/ImageDecoderControlClientEndpoint.rs");
+include!(concat!(env!("OUT_DIR"), "/ImageDecoderControlEndpoint.rs"));
+include!(concat!(env!("OUT_DIR"), "/ImageDecoderControlClientEndpoint.rs"));

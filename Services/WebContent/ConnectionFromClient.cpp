@@ -31,6 +31,7 @@
 #include <LibGfx/Bitmap.h>
 #include <LibGfx/Color.h>
 #include <LibGfx/Palette.h>
+#include <LibImageDecoderClient/Client.h>
 #include <LibIPC/Transport.h>
 #include <LibUnicode/TimeZone.h>
 #include <LibWeb/Bindings/MainThreadVM.h>
@@ -721,10 +722,9 @@ ErrorOr<NonnullOwnPtr<IPC::Transport>> ConnectionFromClient::request_webrtc_clie
 
 ErrorOr<NonnullOwnPtr<IPC::Transport>> ConnectionFromClient::request_image_decoder_transport()
 {
-    auto response = send_sync_but_allow_failure<Messages::WebContentClient::RequestImageDecoderConnection>();
-    if (!response || !response->handle().has_value())
-        return Error::from_string_literal("The Browser did not connect an image decoder");
-    return response->take_handle()->create_transport();
+    auto channel = TRY((IPC::create_channel<ImageDecoderClientEndpoint, ImageDecoderServerEndpoint>()));
+    async_request_image_decoder_connection(move(channel.second));
+    return channel.first.handle().create_transport();
 }
 
 TestConnection* ConnectionFromClient::test_connection()

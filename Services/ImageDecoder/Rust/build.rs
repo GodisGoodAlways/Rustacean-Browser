@@ -4,6 +4,19 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-// The IPC endpoint modules are checked in under src/generated, generated from Services/ImageDecoder/*.ipc
-// with Meta/Generators/generate_ipc_definitions.py.
-fn main() {}
+use std::env;
+use std::error::Error;
+use std::path::PathBuf;
+
+const ENDPOINTS: [&str; 2] = ["ImageDecoderControl", "ImageDecoderControlClient"];
+
+fn main() -> Result<(), Box<dyn Error>> {
+    let definitions = PathBuf::from(env::var("CARGO_MANIFEST_DIR")?).join("..");
+    let out_dir = PathBuf::from(env::var("OUT_DIR")?);
+    ladybird_build_support::generate_ipc_rust_modules(ENDPOINTS.map(|endpoint| {
+        (
+            definitions.join(format!("{endpoint}.ipc")),
+            out_dir.join(format!("{endpoint}Endpoint.rs")),
+        )
+    }))
+}
