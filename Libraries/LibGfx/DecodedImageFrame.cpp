@@ -5,16 +5,20 @@
  */
 
 #include <AK/Checked.h>
+#include <AK/MemoryStream.h>
+#include <AK/Queue.h>
 #include <LibGfx/DecodedImageFrame.h>
 #include <LibIPC/Attachment.h>
 #include <LibIPC/Decoder.h>
 #include <LibIPC/Encoder.h>
 #include <LibIPC/File.h>
+#include <LibIPC/RawAttachment.h>
 #include <RustFFI.h>
 
 extern "C" {
 void* ladybird_gfx_decoded_image_frame_retain(void const*, Gfx::FFI::FfiImageFrameSnapshot*);
 void ladybird_gfx_decoded_image_frame_release(void*);
+void* ladybird_gfx_decoded_image_frame_receive(ReadonlyBytes, ReadonlySpan<IPC::RawAttachment>, u64 id);
 }
 
 static_assert(to_underlying(Gfx::BitmapFormat::RGBA8888) == 4);
@@ -29,9 +33,6 @@ extern "C" void* ladybird_gfx_decoded_image_frame_retain(void const* frame, Gfx:
         .id = typed_frame.id(),
         .width = typed_frame.width(),
         .height = typed_frame.height(),
-        .natural_width = typed_frame.natural_size().width(),
-        .natural_height = typed_frame.natural_size().height(),
-        .image_id = typed_frame.image_id(),
         .bitmap_format_value = to_underlying(typed_frame.format()),
         .alpha_type_value = to_underlying(typed_frame.alpha_type()),
         .pixels = typed_frame.pixels().data(),
@@ -43,6 +44,16 @@ extern "C" void* ladybird_gfx_decoded_image_frame_retain(void const* frame, Gfx:
 extern "C" void ladybird_gfx_decoded_image_frame_release(void* frame)
 {
     delete static_cast<Gfx::DecodedImageFrame*>(frame);
+}
+
+extern "C" void* ladybird_gfx_decoded_image_frame_receive(ReadonlyBytes bytes, ReadonlySpan<IPC::RawAttachment> raw_attachments, u64 id)
+{
+    auto frame = Gfx::DecodedImageFrame::receive_from_rust(bytes, raw_attachments);
+    if (frame.is_error()) {
+        dbgln("Could not map a decoded image: {}", frame.error());
+        return nullptr;
+    }
+    return new Gfx::DecodedImageFrame(id != 0 ? frame.value().with_id(id) : frame.release_value());
 }
 
 namespace Gfx {
@@ -58,6 +69,12 @@ DecodedImageFrame::SharedIdentity::~SharedIdentity()
 {
     if (auto observer = s_identity_destruction_observer.load(AK::MemoryOrder::memory_order_acquire))
         observer(*this);
+}
+
+u64 DecodedImageFrame::allocate_id()
+{
+    static Atomic<u64> s_next_id { 1 };
+    return s_next_id.fetch_add(1, AK::MemoryOrder::memory_order_relaxed);
 }
 
 ErrorOr<DecodedImageFrame> DecodedImageFrame::create_over_shared_memory(Core::AnonymousBuffer shared_memory, size_t offset_of_pixels, IntSize size, BitmapFormat format, AlphaType alpha_type, ColorSpace color_space)
@@ -83,7 +100,7 @@ ErrorOr<DecodedImageFrame> DecodedImageFrame::create_over_iosurface(Core::IOSurf
 }
 #endif
 
-ErrorOr<DecodedImageFrame> DecodedImageFrame::create_base_frame(Bitmap const& bitmap, ColorSpace color_space)
+ErrorOr<DecodedImageFrame> DecodedImageFrame::create(Bitmap const& bitmap, ColorSpace color_space)
 {
 #ifdef AK_OS_MACOS
     if (auto const* iosurface = bitmap.iosurface_for_sharing())
@@ -96,41 +113,39 @@ ErrorOr<DecodedImageFrame> DecodedImageFrame::create_base_frame(Bitmap const& bi
         return Error::from_string_literal("Gfx::DecodedImageFrame size is invalid");
 
     auto bitmap_in_shareable_memory = TRY(bitmap.to_bitmap_shareable_with_gpu_access());
-    return create_base_frame(*bitmap_in_shareable_memory, move(color_space));
+    return create(*bitmap_in_shareable_memory, move(color_space));
 }
 
-ErrorOr<DecodedImageFrame> DecodedImageFrame::create(Bitmap const& bitmap, ColorSpace color_space, Optional<GainMap> gain_map)
+ErrorOr<DecodedImageFrame> DecodedImageFrame::receive_from_rust(ReadonlyBytes bytes, ReadonlySpan<IPC::RawAttachment> raw_attachments)
 {
-    auto frame = TRY(create_base_frame(bitmap, move(color_space)));
-    TRY(frame.set_gain_map(gain_map));
-    return frame;
+    FixedMemoryStream stream { bytes };
+    Queue<IPC::Attachment> attachments;
+    for (auto& attachment : IPC::adopt_raw_attachments(raw_attachments))
+        attachments.enqueue(move(attachment));
+    IPC::Decoder decoder { stream, attachments };
+    return decoder.decode<DecodedImageFrame>();
 }
 
-ErrorOr<DecodedImageFrame> DecodedImageFrame::create_with_id(u64 id, Bitmap const& bitmap, ColorSpace color_space, Optional<GainMap> gain_map)
-{
-    auto frame = TRY(create_base_frame(bitmap, move(color_space)));
-    frame.m_identity = adopt_ref(*new SharedIdentity(id));
-    TRY(frame.set_gain_map(gain_map));
-    return frame;
-}
-
-DecodedImageFrame DecodedImageFrame::with_new_id() const
+DecodedImageFrame DecodedImageFrame::with_id(u64 id) const
 {
     auto frame = *this;
-    frame.m_identity = adopt_ref(*new SharedIdentity(next_id()));
+    frame.m_identity = adopt_ref(*new SharedIdentity(id));
     frame.m_identity->m_gain_map = m_identity->m_gain_map;
-    frame.m_identity->m_natural_size = m_identity->m_natural_size;
-    frame.m_identity->m_image_id = m_identity->m_image_id;
     return frame;
 }
 
-ErrorOr<void> DecodedImageFrame::set_gain_map(Optional<GainMap> const& gain_map)
+DecodedImageFrame DecodedImageFrame::without_gain_map() const
 {
-    if (!gain_map.has_value())
-        return {};
-    auto image = TRY(create_base_frame(*gain_map->image, {}));
-    set_gain_map(TRY(adopt_nonnull_ref_or_enomem(new (nothrow) DecodedGainMap(move(image), gain_map->metadata))));
-    return {};
+    auto frame = *this;
+    frame.m_identity = adopt_ref(*new SharedIdentity(allocate_id()));
+    return frame;
+}
+
+DecodedImageFrame DecodedImageFrame::with_pixels_reinterpreted_in(ColorSpace color_space) const
+{
+    auto frame = with_id(allocate_id());
+    frame.m_color_space = move(color_space);
+    return frame;
 }
 
 void DecodedImageFrame::set_gain_map(NonnullRefPtr<DecodedGainMap const> gain_map)
@@ -173,7 +188,7 @@ static ErrorOr<void> encode_pixel_storage(Encoder& encoder, Gfx::DecodedImageFra
     return {};
 }
 
-static ErrorOr<void> encode_frame_pixels(Encoder& encoder, Gfx::DecodedImageFrame const& frame)
+static ErrorOr<void> encode_pixels_of_frame(Encoder& encoder, Gfx::DecodedImageFrame const& frame)
 {
     TRY(encode_pixel_storage(encoder, frame));
     TRY(encoder.encode(frame.size()));
@@ -186,12 +201,12 @@ static ErrorOr<void> encode_frame_pixels(Encoder& encoder, Gfx::DecodedImageFram
 template<>
 ErrorOr<void> encode(Encoder& encoder, Gfx::DecodedImageFrame const& frame)
 {
-    TRY(encode_frame_pixels(encoder, frame));
+    TRY(encode_pixels_of_frame(encoder, frame));
     auto const* gain_map = frame.gain_map();
     TRY(encoder.encode(gain_map != nullptr));
     if (gain_map) {
         TRY(encoder.encode(gain_map->metadata));
-        TRY(encode_frame_pixels(encoder, gain_map->image));
+        TRY(encode_pixels_of_frame(encoder, gain_map->image));
     }
     return {};
 }

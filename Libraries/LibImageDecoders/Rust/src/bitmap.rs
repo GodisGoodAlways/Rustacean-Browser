@@ -5,106 +5,32 @@
  */
 
 use crate::exif::Orientation;
-use crate::image_decoder::{DecodeError, IntSize};
-use std::ffi::c_void;
-use std::ptr::NonNull;
+use crate::image_decoder::DecodeError;
+use crate::pixel_memory::{BYTES_PER_PIXEL, PixelMemory};
+use libimagedecoderclient_rust::frame::FramePixels;
+pub use libimagedecoderclient_rust::image::{AlphaType, BitmapFormat};
+use libimagedecoderclient_rust::image::{ColorSpace, IntSize};
+use std::sync::{Arc, Mutex};
 
-#[repr(u8)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum BitmapFormat {
-    BGRx8888,
-    BGRA8888,
-    RGBx8888,
-    RGBA8888,
-}
-
-#[repr(u8)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum AlphaType {
-    Premultiplied,
-    Unpremultiplied,
-}
-
-unsafe extern "C" {
-    /// Makes a `Gfx::Bitmap` with zeroed pixels in memory that other processes can map, or gives null. The size must not be
-    /// empty.
-    fn ladybird_image_bitmap_create(
-        format: BitmapFormat,
-        alpha_type: AlphaType,
-        width: i32,
-        height: i32,
-        pixels: *mut *mut u8,
-        pitch: *mut usize,
-    ) -> *mut c_void;
-    fn ladybird_image_bitmap_ref(bitmap: *mut c_void);
-    fn ladybird_image_bitmap_unref(bitmap: *mut c_void);
-}
-
-/// A `Gfx::Bitmap` with a decoded frame, of which this holds a reference.
-pub struct Bitmap(NonNull<c_void>);
-
-// SAFETY: The references to a Gfx::Bitmap are counted atomically, and nothing here writes to the pixels of a shared one.
-unsafe impl Send for Bitmap {}
-
-impl Bitmap {
-    /// Hands the reference over to C++.
-    pub fn into_raw(self) -> *mut c_void {
-        std::mem::ManuallyDrop::new(self).0.as_ptr()
-    }
-}
-
-impl Clone for Bitmap {
-    fn clone(&self) -> Self {
-        // SAFETY: This holds a reference, and the clone releases the one taken here.
-        unsafe { ladybird_image_bitmap_ref(self.0.as_ptr()) };
-        Self(self.0)
-    }
-}
-
-impl Drop for Bitmap {
-    fn drop(&mut self) {
-        // SAFETY: This holds a reference that nothing else releases.
-        unsafe { ladybird_image_bitmap_unref(self.0.as_ptr()) };
-    }
-}
-
-pub type Pixel = [u8; 4];
+pub type Pixel = [u8; BYTES_PER_PIXEL];
 
 /// A bitmap that a frame is being decoded into, which nothing else refers to yet.
 pub struct BitmapBuffer {
-    bitmap: Bitmap,
-    pixels: NonNull<u8>,
-    pitch: usize,
+    memory: PixelMemory,
     size: IntSize,
     format: BitmapFormat,
     alpha_type: AlphaType,
 }
 
 impl BitmapBuffer {
+    /// The bitmap holds zeros at first.
     pub fn new(format: BitmapFormat, alpha_type: AlphaType, size: IntSize) -> Result<Self, DecodeError> {
-        if size.width <= 0 || size.height <= 0 {
-            return Err(DecodeError("The image is empty"));
+        if size.byte_count_of_bitmap().is_none() {
+            return Err(DecodeError("The image is empty or too large"));
         }
-        let mut pixels = std::ptr::null_mut();
-        let mut pitch = 0;
-        // SAFETY: The pointers are valid for writes.
-        let bitmap = unsafe {
-            ladybird_image_bitmap_create(
-                format,
-                alpha_type,
-                size.width,
-                size.height,
-                &raw mut pixels,
-                &raw mut pitch,
-            )
-        };
-        let (Some(bitmap), Some(pixels)) = (NonNull::new(bitmap), NonNull::new(pixels)) else {
-            return Err(DecodeError("Could not allocate a bitmap"));
-        };
+        let memory = PixelMemory::new(size, format).map_err(|_| DecodeError("Could not allocate a bitmap"))?;
         Ok(Self {
-            bitmap: Bitmap(bitmap),
-            pixels,
-            pitch,
+            memory,
             size,
             format,
             alpha_type,
@@ -113,32 +39,39 @@ impl BitmapBuffer {
 
     /// The distance between the starts of two rows, which can be more than the pixels of one take up.
     pub fn pitch(&self) -> usize {
-        self.pitch
+        self.memory.pitch()
     }
 
     pub fn pixels_mut(&mut self) -> &mut [u8] {
-        // SAFETY: The bitmap has `height` rows of `pitch` initialized bytes, and this is the only reference to it.
-        unsafe { ak::slice_from_raw_parts_mut(self.pixels.as_ptr(), self.pitch * self.size.height as usize) }
+        self.memory.pixels_mut()
+    }
+
+    fn rows(&self) -> impl Iterator<Item = &[Pixel]> {
+        let width = self.size.width as usize;
+        self.memory
+            .pixels()
+            .chunks_exact(self.pitch())
+            .map(move |row| &row.as_chunks().0[..width])
     }
 
     pub fn rows_mut(&mut self) -> impl Iterator<Item = &mut [Pixel]> {
         let width = self.size.width as usize;
-        let pitch = self.pitch;
+        let pitch = self.pitch();
         self.pixels_mut()
             .chunks_exact_mut(pitch)
             .map(move |row| &mut row.as_chunks_mut().0[..width])
     }
 
     /// The bitmap with its pixels turned the way the orientation says.
-    pub fn oriented(mut self, orientation: Orientation) -> Result<Self, DecodeError> {
+    pub fn oriented(self, orientation: Orientation) -> Result<Self, DecodeError> {
         if orientation == Orientation::Default {
             return Ok(self);
         }
         let mut oriented = Self::new(self.format, self.alpha_type, orientation.oriented_size(self.size))?;
-        let destination_pitch = oriented.pitch / size_of::<Pixel>();
+        let destination_pitch = oriented.pitch() / size_of::<Pixel>();
         let steps = orientation.steps(self.size, destination_pitch);
-        let destination = oriented.pixels_mut().as_chunks_mut::<4>().0;
-        for (y, row) in self.rows_mut().enumerate() {
+        let destination = oriented.pixels_mut().as_chunks_mut::<BYTES_PER_PIXEL>().0;
+        for (y, row) in self.rows().enumerate() {
             let mut position = steps.origin.wrapping_add_signed(steps.per_row * y as isize);
             for pixel in row {
                 destination[position] = *pixel;
@@ -148,11 +81,11 @@ impl BitmapBuffer {
         Ok(oriented)
     }
 
-    /// The bitmap at the reduced size, with the average of the pixels that each of its pixels stands for. The bitmap is
-    /// opaque or has premultiplied alpha.
-    pub fn reduced(mut self, denominator: u8) -> Result<Self, DecodeError> {
-        let mut reduced = Self::new(self.format, self.alpha_type, self.size.reduced(denominator))?;
-        let rows: Vec<&[Pixel]> = self.rows_mut().map(|row| &*row).collect();
+    /// The bitmap at 1/denominator of its size, with the average of the pixels that each of its pixels stands for. The
+    /// bitmap is opaque or has premultiplied alpha, and the denominator is 2, 4 or 8.
+    pub fn reduced(&self, denominator: u8) -> Result<Self, DecodeError> {
+        let mut reduced = Self::new(self.format, AlphaType::Premultiplied, self.size.reduced(denominator))?;
+        let rows: Vec<&[Pixel]> = self.rows().collect();
         for (rows, output) in rows.chunks(denominator.into()).zip(reduced.rows_mut()) {
             match denominator {
                 2 => write_averages::<2>(rows, output),
@@ -161,12 +94,68 @@ impl BitmapBuffer {
                 _ => return Err(DecodeError("There is no such reduction")),
             }
         }
-        drop(rows);
         Ok(reduced)
     }
 
+    fn premultiply(&mut self) {
+        let has_alpha = matches!(self.format, BitmapFormat::BGRA8888 | BitmapFormat::RGBA8888);
+        if self.alpha_type == AlphaType::Unpremultiplied && has_alpha {
+            self.rows_mut().for_each(premultiply);
+        }
+        self.alpha_type = AlphaType::Premultiplied;
+    }
+
     pub fn into_bitmap(self) -> Bitmap {
-        self.bitmap
+        Bitmap(Arc::new(Mutex::new(self)))
+    }
+}
+
+/// A decoded frame. Clones share the bitmap, as one that a decoder keeps does with those that it gives.
+#[derive(Clone)]
+pub struct Bitmap(Arc<Mutex<BitmapBuffer>>);
+
+impl Bitmap {
+    pub fn size(&self) -> IntSize {
+        self.0.lock().unwrap().size
+    }
+
+    /// The bitmap with premultiplied alpha. The clones of it have it as well.
+    pub fn into_premultiplied(self) -> Self {
+        self.0.lock().unwrap().premultiply();
+        self
+    }
+
+    /// As `BitmapBuffer::reduced()`, or the bitmap itself for a denominator of 1.
+    pub fn reduced(&self, denominator: u8) -> Result<Self, DecodeError> {
+        if denominator == 1 {
+            return Ok(self.clone());
+        }
+        Ok(self.0.lock().unwrap().reduced(denominator)?.into_bitmap())
+    }
+
+    /// The pixels for another process to map.
+    pub fn share(&self, color_space: ColorSpace) -> FramePixels {
+        let mut buffer = self.0.lock().unwrap();
+        FramePixels {
+            memory: buffer.memory.share(),
+            size: buffer.size,
+            format: buffer.format as u32,
+            alpha_type: buffer.alpha_type as u32,
+            color_space,
+        }
+    }
+}
+
+/// Multiplies the color of the pixels by their alpha. The arithmetic is the same as Skia's.
+fn premultiply(row: &mut [Pixel]) {
+    for pixel in row {
+        let alpha = u16::from(pixel[3]);
+        if alpha == 255 {
+            continue;
+        }
+        for channel in &mut pixel[..3] {
+            *channel = ((u16::from(*channel) * alpha + 127) / 255) as u8;
+        }
     }
 }
 
@@ -209,5 +198,53 @@ fn write_averages<const N: usize>(rows: &[&[Pixel]], output: &mut [Pixel]) {
         }
         let pixel_count = (rows.len() * columns.len()) as u32;
         *pixel = sums.map(|sum| ((sum + pixel_count / 2) / pixel_count) as u8);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_size_that_no_bitmap_has_is_refused() {
+        let is_refused = |width, height| {
+            BitmapBuffer::new(
+                BitmapFormat::BGRA8888,
+                AlphaType::Premultiplied,
+                IntSize { width, height },
+            )
+            .is_err()
+        };
+        assert!(!is_refused(1, 1));
+        assert!(!is_refused(65535, 1));
+        for (width, height) in [
+            (0, 1),
+            (1, 0),
+            (-1, 1),
+            (1, i32::MIN),
+            (65536, 1),
+            (32768, 16384),
+            (65535, 65535),
+        ] {
+            assert!(is_refused(width, height), "{width}x{height}");
+        }
+    }
+
+    #[test]
+    fn pixels_that_clones_share_are_premultiplied_once() {
+        let size = IntSize { width: 3, height: 1 };
+        let mut buffer = BitmapBuffer::new(BitmapFormat::BGRA8888, AlphaType::Unpremultiplied, size).unwrap();
+        let row = buffer.rows_mut().next().unwrap();
+        row.copy_from_slice(&[[200, 100, 50, 128], [200, 100, 50, 255], [200, 100, 50, 0]]);
+
+        let kept = buffer.into_bitmap();
+        for _ in 0..2 {
+            let given = kept.clone().into_premultiplied();
+            let given = given.0.lock().unwrap();
+            assert_eq!(
+                given.rows().next().unwrap(),
+                [[100, 50, 25, 128], [200, 100, 50, 255], [0, 0, 0, 0]]
+            );
+        }
     }
 }

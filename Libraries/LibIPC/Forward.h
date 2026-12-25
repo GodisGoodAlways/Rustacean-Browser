@@ -26,6 +26,7 @@ class LocalHandleBroker;
 class Stub;
 class SyncRequestCanceller;
 class TransportHandle;
+struct RawAttachment;
 
 #if defined(AK_OS_MACOS) || defined(AK_OS_IOS)
 class MachBootstrapListener;

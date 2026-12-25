@@ -2,38 +2,28 @@ set(CMAKE_AUTOMOC OFF)
 set(CMAKE_AUTORCC OFF)
 set(CMAKE_AUTOUIC OFF)
 
-set(SOURCES
-    ConnectionFromClient.cpp
-    ControlConnection.cpp
-)
+# A decoder that panics over a damaged image fails that image, not the process.
+import_rust_crate(MANIFEST_PATH Rust/Cargo.toml CRATE_NAME imagedecoder_service FEATURES allocator PANIC_UNWIND)
+# The crate calls into the C++ event loop, thread pool and image codecs through their C interfaces.
+target_link_libraries(imagedecoder_service INTERFACE LibImageDecoderShims LibCore LibThreading)
 
-add_library(imagedecoderservice STATIC ${SOURCES})
+add_executable(ImageDecoder main.cpp)
 
-if (NOT ANDROID)
-    add_executable(ImageDecoder main.cpp)
-
-    if (LINUX)
-        target_sources(ImageDecoder PRIVATE SandboxLinux.cpp)
-    elseif (APPLE)
-        target_sources(ImageDecoder PRIVATE SandboxMacOS.cpp)
-    endif()
+if (LINUX)
+    target_sources(ImageDecoder PRIVATE SandboxLinux.cpp)
+elseif (APPLE)
+    target_sources(ImageDecoder PRIVATE SandboxMacOS.cpp)
 endif()
 
-target_include_directories(imagedecoderservice PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/../..)
-target_include_directories(imagedecoderservice PRIVATE ${LADYBIRD_SOURCE_DIR}/Services/)
+target_include_directories(ImageDecoder PRIVATE ${LADYBIRD_SOURCE_DIR}/Services/)
 
-if (NOT ANDROID)
-    target_link_libraries(ImageDecoder PRIVATE imagedecoderservice LibCore LibMain LibSandbox LibThreading)
-endif()
-target_link_libraries(imagedecoderservice PRIVATE LibCore LibGfx LibImageDecoders LibIPC LibImageDecoderClient LibMain LibThreading)
+target_link_libraries(ImageDecoder PRIVATE imagedecoder_service LibCore LibMain LibSandbox)
 
 if (WIN32)
-    if (NOT ANDROID)
-        ladybird_windows_bin(ImageDecoder CONSOLE)
-    endif()
+    ladybird_windows_bin(ImageDecoder CONSOLE)
+    # The transport of the crate has handles duplicated through the handle broker of LibIPC.
+    target_link_libraries(ImageDecoder PRIVATE LibIPC)
 endif()
 
-if (NOT ANDROID)
-    set_target_properties(ImageDecoder PROPERTIES OUTPUT_NAME rustacean-image)
-    ladybird_sign_helper_process(ImageDecoder)
-endif()
+set_target_properties(ImageDecoder PROPERTIES OUTPUT_NAME ladybird-image)
+ladybird_sign_helper_process(ImageDecoder)

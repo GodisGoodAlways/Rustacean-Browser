@@ -47,5 +47,5 @@ pub(crate) fn name_from_wire(name: &Utf16String) -> Utf16FlyString {
     Utf16FlyString::from_utf16(&name.0)
 }
 
-include!(concat!(env!("OUT_DIR"), "/FontClientEndpoint.rs"));
-include!(concat!(env!("OUT_DIR"), "/FontServerEndpoint.rs"));
+include!("generated/FontClientEndpoint.rs");
+include!("generated/FontServerEndpoint.rs");
