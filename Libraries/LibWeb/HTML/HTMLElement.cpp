@@ -128,66 +128,6 @@ HTMLElement::HTMLElement(DOM::RustMadePrefix prefix)
 
 HTMLElement::~HTMLElement() = default;
 
-// `:popover-open` is a fact about the element, and the style engine is told what an element now
-// holds rather than asking. The top layer marks the element for its own reasons; that says nothing
-// about which selectors reach it.
-bool HTMLElement::is_focusable() const
-{
-    // https://html.spec.whatwg.org/multipage/interaction.html#the-tabindex-attribute:the-button-element
-    // https://html.spec.whatwg.org/multipage/semantics-other.html#concept-element-disabled
-    if (is_html_button_element()) {
-        // NB: The buttons an input's own shadow tree holds, such as its spin buttons and its search clear button,
-        //     work the input from the pointer alone, and focus stays with the input.
-        if (auto shadow_root = containing_shadow_root(); shadow_root && shadow_root->is_user_agent_internal() && is<HTMLInputElement>(shadow_root->host()))
-            return false;
-        return !DOM::RustFFI::rust_html_is_disabled_form_control(this)
-            && meets_focusable_area_rendering_requirements();
-    }
-
-    // https://html.spec.whatwg.org/multipage/interaction.html#the-tabindex-attribute:the-select-element
-    // https://html.spec.whatwg.org/multipage/interaction.html#focusable-area
-    // https://html.spec.whatwg.org/multipage/semantics-other.html#concept-element-disabled
-    if (is<HTMLSelectElement>(*this))
-        return enabled() && meets_focusable_area_rendering_requirements();
-
-    // NB: Whether dialog elements are generally focusable is up to the user agent, see the dialog focusing steps. They
-    //     are focusable areas wherever they meet the rendering requirements.
-    if (is<HTMLDialogElement>(*this))
-        return meets_focusable_area_rendering_requirements();
-
-    // https://html.spec.whatwg.org/multipage/interaction.html#focusable-area
-    // NB: A navigable container is a focusable area.
-    if (is<HTMLFrameElement>(*this) || is<HTMLIFrameElement>(*this) || is<HTMLObjectElement>(*this))
-        return meets_focusable_area_rendering_requirements();
-
-    // https://html.spec.whatwg.org/multipage/interaction.html#focusable-area
-    if (is_html_area_element()) {
-        // NB: Platform conventions decide whether an area element without a tabindex attribute is a focusable area.
-        //     Like other engines, only area elements that create a hyperlink are considered focusable areas.
-        if (!creates_a_hyperlink() && !HTML::parse_integer(attribute(HTML::AttributeNames::tabindex).value_or({})).has_value())
-            return false;
-
-        // The shapes of area elements in an image map associated with an img element that is being rendered and is
-        // not inert.
-        // NB: Area elements are never rendered themselves, so the rendering and inertness requirements apply to an
-        //     associated image element instead.
-        return DOM::RustFFI::rust_html_area_has_rendered_associated_image(this);
-    }
-
-    // https://html.spec.whatwg.org/multipage/interaction.html#the-tabindex-attribute:the-a-element
-    // a elements that have an href attribute
-    auto is_anchor_with_href = [this] {
-        return is_html_anchor_element() && has_attribute(HTML::AttributeNames::href);
-    };
-    // https://html.spec.whatwg.org/multipage/interaction.html#the-tabindex-attribute:the-summary-element
-    // summary elements that are the first summary element child of a details element
-    auto is_summary_for_its_parent_details = [this] {
-        return is<HTMLSummaryElement>(*this) && DOM::RustFFI::rust_html_summary_is_summary_for_its_parent_details(this);
-    };
-    return (Base::is_focusable() || DOM::RustFFI::rust_dom_is_editing_host(this) || is_anchor_with_href() || is_summary_for_its_parent_details())
-        && meets_focusable_area_rendering_requirements();
-}
-
 static bool is_table_row_box(Layout::Node const& node)
 {
     auto const* box = as_if<Layout::NodeWithStyle>(node);
@@ -278,6 +218,12 @@ Utf16String HTMLElement::get_the_text_steps()
     // 1. If element is not being rendered or if the user agent is a non-CSS user agent, then return element's descendant text content.
     Layout::ForcedReadScope read { document() };
     document().update_layout(DOM::UpdateLayoutReason::HTMLElementGetTheTextSteps);
+
+    // INTEROP: Skipped contents of a content-visibility: hidden element have no rendered text, though they are not
+    //          being rendered, in other engines too.
+    if (DOM::RustFFI::rust_dom_is_in_content_visibility_hidden_skipped_contents(this))
+        return {};
+
     if (!has_layout_box())
         return descendant_text_content();
 
@@ -590,30 +536,6 @@ bool HTMLElement::input_element_is_devolvable_widget() const
         // When an element uses button layout, it is a devolvable widget [...]
         return input.uses_button_layout();
     }
-}
-
-void HTMLElement::did_receive_focus()
-{
-    // NB: The images that use the image map of a focused area element paint its focus outline.
-    if (is_html_area_element()) {
-        repaint_images_associated_with_area(*this);
-        return;
-    }
-
-    if (auto* select = as_if<HTMLSelectElement>(*this))
-        forget_select_type_ahead(*select);
-
-    DOM::RustFFI::rust_html_editing_host_focus_changed(this, true);
-}
-
-void HTMLElement::did_lose_focus()
-{
-    if (is_html_area_element()) {
-        repaint_images_associated_with_area(*this);
-        return;
-    }
-
-    DOM::RustFFI::rust_html_editing_host_focus_changed(this, false);
 }
 
 // https://html.spec.whatwg.org/multipage/infrastructure.html#dom-trees:concept-node-remove-ext

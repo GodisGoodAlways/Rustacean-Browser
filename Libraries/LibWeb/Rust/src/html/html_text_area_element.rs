@@ -31,7 +31,6 @@ use crate::dom::element_factory::CreatedElementName;
 use crate::dom::element_objects::HTML_ELEMENT_PAYLOAD_OFFSET;
 use crate::dom::element_steps::ChildrenChangeKind;
 use crate::dom::hooks;
-use crate::dom::hooks::FocusStep;
 use crate::dom::hooks::TextControlStep;
 use crate::dom::layout_invalidation::LayoutUpdateReason;
 use crate::dom::layout_invalidation::set_needs_layout_update;
@@ -54,6 +53,7 @@ use crate::html::constraint_validation::VALIDITY_STOP_AT_FIRST;
 use crate::html::constraint_validation::VALIDITY_TOO_LONG;
 use crate::html::constraint_validation::VALIDITY_TOO_SHORT;
 use crate::html::constraint_validation::VALIDITY_VALUE_MISSING;
+use crate::html::focus::{FocusTrigger, last_focus_trigger, meets_focusable_area_rendering_requirements};
 use crate::html::form_controls::is_disabled_form_control;
 use crate::html::html_element::set_attribute_value;
 use crate::html::input_state::non_negative_attribute;
@@ -552,17 +552,13 @@ fn text_area_step(_: &mut MainThread<'_>, text_area: NodeRef, step: TextAreaStep
 /// https://html.spec.whatwg.org/multipage/semantics-other.html#concept-element-disabled
 pub(crate) fn is_focusable(main_thread: &mut MainThread<'_>, text_area: NodeRef) -> bool {
     !is_disabled_form_control(main_thread, text_area)
-        && hooks::focus_step(
-            main_thread,
-            text_area,
-            FocusStep::MeetsFocusableAreaRenderingRequirements,
-        )
-        .0
+        && meets_focusable_area_rendering_requirements(main_thread, text_area)
 }
 
 pub(crate) fn focus_change_steps(main_thread: &mut MainThread<'_>, text_area: NodeRef, has_focus: bool) {
     if has_focus {
-        let given_by_user = hooks::focus_step(main_thread, text_area.document(), FocusStep::FocusWasGivenByUser).0;
+        let document = text_area.document();
+        let given_by_user = matches!(last_focus_trigger(document), FocusTrigger::Click | FocusTrigger::Key);
         web_authentication_field_received_focus(main_thread, text_area, given_by_user);
 
         if text_node(&text_area).is_none() {

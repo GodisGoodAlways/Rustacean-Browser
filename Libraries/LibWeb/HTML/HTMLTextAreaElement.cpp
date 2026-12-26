@@ -47,21 +47,6 @@ void HTMLTextAreaElement::visit_edges(Cell::Visitor& visitor)
     FormAssociatedTextControlElement::visit_edges(visitor);
 }
 
-bool HTMLTextAreaElement::is_focusable() const
-{
-    return DOM::RustFFI::rust_dom_is_class_focusable(this);
-}
-
-void HTMLTextAreaElement::did_receive_focus()
-{
-    DOM::RustFFI::rust_dom_run_class_focus_change_steps(this, true);
-}
-
-void HTMLTextAreaElement::did_lose_focus()
-{
-    DOM::RustFFI::rust_dom_run_class_focus_change_steps(this, false);
-}
-
 bool HTMLTextAreaElement::is_mutable() const
 {
     return DOM::RustFFI::rust_dom_is_class_mutable(this);

@@ -48,6 +48,7 @@ use crate::dom::strings::BorrowedString;
 use crate::dom::strings::StringField;
 use crate::dom::trace::WrappableMember;
 use crate::dom::tree::for_each_shadow_including_descendant;
+use crate::html::focus::{is_html_element_focusable, meets_focusable_area_rendering_requirements};
 use crate::html::hover_link::update_hover_link;
 use crate::html::microsyntaxes::code_units;
 use crate::html::microsyntaxes::parse_list_of_floating_point_numbers;
@@ -298,6 +299,13 @@ fn href_value<'a>(main_thread: &'a MainThread<'_>, element: NodeRef) -> Option<&
 /// Whether `element` has an href attribute, which an a or area element needs to create a hyperlink.
 fn has_href_attribute(main_thread: &MainThread<'_>, element: NodeRef) -> bool {
     attribute(as_element(main_thread, element), ak::fly_string_raw!("href")).is_some()
+}
+
+/// https://html.spec.whatwg.org/multipage/interaction.html#the-tabindex-attribute:the-a-element
+pub(crate) fn is_anchor_focusable(main_thread: &mut MainThread<'_>, anchor: NodeRef) -> bool {
+    // a elements that have an href attribute
+    is_html_element_focusable(main_thread, anchor)
+        || (has_href_attribute(main_thread, anchor) && meets_focusable_area_rendering_requirements(main_thread, anchor))
 }
 
 /// https://html.spec.whatwg.org/multipage/links.html#concept-hyperlink-url-set

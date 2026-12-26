@@ -31,8 +31,6 @@ use super::node_class::NODE_CLASS_HAS_ADOPTING_STEPS;
 use super::node_class::NODE_CLASS_HAS_ATTRIBUTE_CHANGE_STEPS;
 use super::node_class::NODE_CLASS_HAS_BOX_KIND;
 use super::node_class::NODE_CLASS_HAS_CHILDREN_CHANGED_STEPS;
-use super::node_class::NODE_CLASS_HAS_FOCUS_CHANGE_STEPS;
-use super::node_class::NODE_CLASS_HAS_FOCUSABILITY;
 use super::node_class::NODE_CLASS_HAS_ID_OR_CLASS_CHANGE_STEPS;
 use super::node_class::NODE_CLASS_HAS_INSERTION_STEPS;
 use super::node_class::NODE_CLASS_HAS_MOVING_STEPS;
@@ -64,6 +62,7 @@ use crate::html::details;
 use crate::html::dialog;
 use crate::html::embed;
 use crate::html::field_set;
+use crate::html::focus::meets_focusable_area_rendering_requirements;
 use crate::html::form;
 use crate::html::form_controls;
 use crate::html::form_owner::is_form_associated_element;
@@ -542,6 +541,7 @@ const LISTED_CLASSES: &[(NodeClassId, ElementSteps)] = &[
             .with_payload(&hyperlink::ANCHOR_PAYLOAD)
             .with_attribute_change_steps(hyperlink::attribute_change_steps)
             .ignoring_id_and_class()
+            .with_focusability(hyperlink::is_anchor_focusable)
             .with_activation_behavior_where(hyperlink::activation_behavior, hyperlink::has_activation_behavior),
     ),
     (
@@ -552,6 +552,8 @@ const LISTED_CLASSES: &[(NodeClassId, ElementSteps)] = &[
             .ignoring_id_and_class()
             .with_insertion_steps(map::insertion_steps)
             .with_removing_steps(map::removing_steps)
+            .with_focusability(map::is_area_focusable)
+            .with_focus_change_steps(map::area_focus_change_steps)
             .with_activation_behavior_where(hyperlink::activation_behavior, hyperlink::has_activation_behavior),
     ),
     (
@@ -579,6 +581,7 @@ const LISTED_CLASSES: &[(NodeClassId, ElementSteps)] = &[
             .with_creation_steps(button::creation_steps)
             .with_attribute_change_steps(button::attribute_change_steps)
             .ignoring_id_and_class()
+            .with_focusability(button::is_focusable)
             .with_activation_behavior(button::activation_behavior)
             .with_form_value(button::optional_value),
     ),
@@ -613,7 +616,9 @@ const LISTED_CLASSES: &[(NodeClassId, ElementSteps)] = &[
             .with_insertion_steps(dialog::insertion_steps)
             .with_removing_steps(dialog::removing_steps)
             .with_attribute_change_steps(dialog::attribute_change_steps)
-            .ignoring_id_and_class(),
+            .ignoring_id_and_class()
+            // NB: Whether dialog elements are generally focusable is up to the user agent, see the dialog focusing steps.
+            .with_focusability(meets_focusable_area_rendering_requirements),
     ),
     (NodeClassId::HTMLDivElement, html::DIV),
     (
@@ -675,6 +680,8 @@ const LISTED_CLASSES: &[(NodeClassId, ElementSteps)] = &[
             .ignoring_id_and_class()
             .with_reset_algorithm(input_state::reset_algorithm)
             .with_clear_algorithm(input_state::clear_algorithm)
+            .with_focusability(input_state::is_focusable)
+            .with_focus_change_steps(input_state::focus_change_steps)
             .with_cloning_steps(input_state::cloning_steps)
             .with_form_value(input_state::form_value),
     ),
@@ -722,11 +729,11 @@ const LISTED_CLASSES: &[(NodeClassId, ElementSteps)] = &[
     ),
     (
         NodeClassId::HTMLAudioElement,
-        ElementSteps::box_kind(ElementBoxKind::Audio),
+        ElementSteps::box_kind(ElementBoxKind::Audio).with_focusability(meets_focusable_area_rendering_requirements),
     ),
     (
         NodeClassId::HTMLVideoElement,
-        ElementSteps::box_kind(ElementBoxKind::Video),
+        ElementSteps::box_kind(ElementBoxKind::Video).with_focusability(meets_focusable_area_rendering_requirements),
     ),
     (
         NodeClassId::HTMLMetaElement,
@@ -797,6 +804,8 @@ const LISTED_CLASSES: &[(NodeClassId, ElementSteps)] = &[
             .with_insertion_steps(select_rendering::insertion_steps)
             .with_removing_steps(select_rendering::removing_steps)
             .with_children_changed_steps(select_rendering::children_changed_steps)
+            .with_focusability(select_rendering::is_focusable)
+            .with_focus_change_steps(select_rendering::focus_change_steps)
             .with_activation_behavior(select_rendering::activation_behavior)
             .with_reset_algorithm(select::reset_algorithm)
             .with_form_value(select::form_value),
@@ -834,7 +843,9 @@ const LISTED_CLASSES: &[(NodeClassId, ElementSteps)] = &[
     ),
     (
         NodeClassId::HTMLSummaryElement,
-        ElementSteps::NONE.with_activation_behavior(summary::activation_behavior),
+        ElementSteps::NONE
+            .with_focusability(summary::is_focusable)
+            .with_activation_behavior(summary::activation_behavior),
     ),
     (NodeClassId::HTMLTableCaptionElement, html::TABLE_CAPTION),
     (NodeClassId::HTMLTableCellElement, html::TABLE_CELL),
@@ -909,7 +920,9 @@ const LISTED_CLASSES: &[(NodeClassId, ElementSteps)] = &[
             .with_attribute_change_steps(frame::attribute_change_steps)
             .ignoring_id_and_class()
             .with_post_connection_steps(frame::post_connection_steps)
-            .with_removing_steps(frame::removing_steps),
+            .with_removing_steps(frame::removing_steps)
+            // NB: A navigable container is a focusable area.
+            .with_focusability(meets_focusable_area_rendering_requirements),
     ),
     (
         NodeClassId::HTMLIFrameElement,
@@ -920,7 +933,9 @@ const LISTED_CLASSES: &[(NodeClassId, ElementSteps)] = &[
             .with_attribute_change_steps(iframe::attribute_change_steps)
             .ignoring_id_and_class()
             .with_post_connection_steps(iframe::post_connection_steps)
-            .with_removing_steps(iframe::removing_steps),
+            .with_removing_steps(iframe::removing_steps)
+            // NB: A navigable container is a focusable area.
+            .with_focusability(meets_focusable_area_rendering_requirements),
     ),
     (
         NodeClassId::HTMLObjectElement,
@@ -932,7 +947,9 @@ const LISTED_CLASSES: &[(NodeClassId, ElementSteps)] = &[
             .with_attribute_change_steps(object::attribute_change_steps)
             .ignoring_id_and_class()
             .with_removing_steps(object::removing_steps)
-            .with_adopting_steps(object::adopting_steps),
+            .with_adopting_steps(object::adopting_steps)
+            // NB: A navigable container is a focusable area.
+            .with_focusability(meets_focusable_area_rendering_requirements),
     ),
     (NodeClassId::MathMLElement, mathml::MATHML_ELEMENT),
     (
@@ -1166,14 +1183,15 @@ const RUST_FORWARDED_STEPS: [u16; NODE_CLASS_ID_COUNT] = {
         if steps.adopting_steps.is_some() {
             bits[index] |= NODE_CLASS_HAS_ADOPTING_STEPS;
         }
-        if steps.is_focusable.is_some() {
-            bits[index] |= NODE_CLASS_HAS_FOCUSABILITY;
-        }
-        if steps.focus_change_steps.is_some() {
-            bits[index] |= NODE_CLASS_HAS_FOCUS_CHANGE_STEPS;
-        }
         if steps.is_mutable.is_some() {
             bits[index] |= NODE_CLASS_HAS_MUTABILITY;
+        }
+        if NodeClassId::from_index(index).is_a(NodeClassId::SVGElement) {
+            bits[index] |= NODE_CLASS_HAS_INSERTION_STEPS
+                | NODE_CLASS_HAS_REMOVING_STEPS
+                | NODE_CLASS_HAS_MOVING_STEPS
+                | NODE_CLASS_HAS_CHILDREN_CHANGED_STEPS
+                | NODE_CLASS_HAS_ADOPTING_STEPS;
         }
         index += 1;
     }
@@ -1181,7 +1199,7 @@ const RUST_FORWARDED_STEPS: [u16; NODE_CLASS_ID_COUNT] = {
 };
 
 #[inline(always)]
-fn element_steps(class: NodeClassId) -> &'static ElementSteps {
+pub(crate) fn element_steps(class: NodeClassId) -> &'static ElementSteps {
     &ELEMENT_STEPS[class.index()]
 }
 
@@ -1318,41 +1336,6 @@ pub(super) fn run_attribute_change_steps(
     }
 }
 
-/// The override of DOM::EventTarget::is_focusable() in the C++ class of `element`.
-///
-/// # Safety
-///
-/// The element must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_is_class_focusable(element: &NodeCell) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { main_thread_and_node(element) };
-    let is_focusable = element_steps(element.class_id())
-        .is_focusable
-        .expect("only the C++ class of a class whose focusability Rust decides forwards to it");
-    is_focusable(&mut main_thread, element)
-}
-
-/// The overrides of DOM::Element::did_receive_focus() and did_lose_focus() in the C++ class of `element`.
-///
-/// # Safety
-///
-/// The element must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_run_class_focus_change_steps(element: &NodeCell, has_focus: bool) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { main_thread_and_node(element) };
-    let focus_change_steps = element_steps(element.class_id())
-        .focus_change_steps
-        .expect("only the C++ class of a class with focus change steps in Rust forwards to them");
-    focus_change_steps(&mut main_thread, element, has_focus);
-}
-
-/// The override of HTML::HTMLElement::is_mutable() in the C++ class of `element`.
-///
-/// # Safety
-///
-/// The element must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_dom_is_class_mutable(element: &NodeCell) -> bool {
     // SAFETY: Guaranteed by the caller.

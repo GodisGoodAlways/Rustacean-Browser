@@ -84,11 +84,6 @@ public:
 
     virtual ~HTMLMediaElement() override;
 
-    virtual bool is_focusable() const override
-    {
-        return meets_focusable_area_rendering_requirements();
-    }
-
     void queue_a_media_element_task(GC::Ref<GC::Function<void(HTMLMediaElement&)>>, Task::Retention = Task::Retention::DroppedWithDocument);
     Task::Source media_element_event_task_source() const { return m_media_element_event_task_source.source; }
 

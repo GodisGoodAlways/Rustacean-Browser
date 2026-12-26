@@ -153,8 +153,6 @@ pub const NODE_CLASS_HAS_BOX_KIND: u16 = 1 << 8;
 /// has.
 /// https://dom.spec.whatwg.org/#concept-node-adopt-ext
 pub const NODE_CLASS_HAS_ADOPTING_STEPS: u16 = 1 << 9;
-/// https://html.spec.whatwg.org/multipage/interaction.html#focusable-area
-pub const NODE_CLASS_HAS_FOCUSABILITY: u16 = 1 << 10;
 
 /// Whether the class has attribute change steps of its own for id or class in no namespace.
 /// The form-associated element steps act only on form and disabled.
@@ -164,7 +162,6 @@ pub(super) const NODE_CLASS_HAS_ID_OR_CLASS_CHANGE_STEPS: u16 = 1 << 11;
 /// that has no parent yet.
 pub(super) const NODE_CLASS_HAS_PARENTLESS_ATTRIBUTE_CHANGE_STEPS: u16 = 1 << 12;
 
-pub const NODE_CLASS_HAS_FOCUS_CHANGE_STEPS: u16 = 1 << 13;
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-fe-mutable
 pub const NODE_CLASS_HAS_MUTABILITY: u16 = 1 << 14;
 

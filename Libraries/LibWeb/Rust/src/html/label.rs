@@ -13,7 +13,6 @@ use crate::dom::element_kind_facts::ladybird_html_element_categories;
 use crate::dom::event::EventRef;
 use crate::dom::hooks;
 use crate::dom::id_map::get_an_element_by_id;
-use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
 use crate::html::focus::run_focusing_steps_for;
@@ -171,17 +170,4 @@ pub(crate) fn activation_behavior(
     }
 
     run_focusing_steps_for(main_thread, control);
-}
-
-/// The labeled control of `label`, a label element, for C++.
-/// https://html.spec.whatwg.org/multipage/forms.html#labeled-control
-///
-/// # Safety
-///
-/// The label must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_label_control(label: &NodeCell) -> *const NodeCell {
-    // SAFETY: Guaranteed by the caller.
-    let (main_thread, label) = unsafe { main_thread_and_node(label) };
-    control(&main_thread, label).map_or(core::ptr::null(), |control| core::ptr::from_ref(control.cell()))
 }

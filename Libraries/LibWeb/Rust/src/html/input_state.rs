@@ -12,12 +12,15 @@
 //! files and its radio button group stay in C++, which the steps here reach through hooks::input_step() and
 //! hooks::input_string().
 
+use core::ptr::NonNull;
+
 use crate::dom::clone::CloneError;
 use crate::dom::clone::Cloning;
 use crate::dom::element::{Element, as_element};
 use crate::dom::element_core::INPUT_TYPE_STATE_CHECKBOX;
 use crate::dom::element_core::INPUT_TYPE_STATE_COLOR;
 use crate::dom::element_core::INPUT_TYPE_STATE_FILE_UPLOAD;
+use crate::dom::element_core::INPUT_TYPE_STATE_HIDDEN;
 use crate::dom::element_core::INPUT_TYPE_STATE_NUMBER;
 use crate::dom::element_core::INPUT_TYPE_STATE_PASSWORD;
 use crate::dom::element_core::INPUT_TYPE_STATE_RADIO_BUTTON;
@@ -40,6 +43,7 @@ use crate::html::constraint_validation::VALIDITY_TOO_SHORT;
 use crate::html::constraint_validation::VALIDITY_VALUE_MISSING;
 use crate::html::date_time_fields;
 use crate::html::document_accessibility;
+use crate::html::focus::meets_focusable_area_rendering_requirements;
 use crate::html::form_controls::is_disabled_form_control;
 use crate::html::form_owner::form_owner;
 use crate::html::input;
@@ -758,6 +762,23 @@ pub(crate) fn is_mutable(main_thread: &MainThread<'_>, input: NodeRef, facts: u3
 }
 
 /// https://html.spec.whatwg.org/multipage/input.html#file-upload-state-(type%3Dfile)%3Asuffering-from-being-missing
+/// https://html.spec.whatwg.org/multipage/interaction.html#focusable-area
+pub(crate) fn is_focusable(main_thread: &mut MainThread<'_>, input: NodeRef) -> bool {
+    type_state(input) != INPUT_TYPE_STATE_HIDDEN
+        && !is_disabled_form_control(main_thread, input)
+        && meets_focusable_area_rendering_requirements(main_thread, input)
+}
+
+/// Runs the focus change steps of `input`, which C++ keeps.
+pub(crate) fn focus_change_steps(_main_thread: &mut MainThread<'_>, input: NodeRef, has_focus: bool) {
+    unsafe extern "C" {
+        /// Notes that `input` received the focus, where `has_focus`, or lost it.
+        fn web_html_input_element_focus_changed(input: NonNull<NodeCell>, has_focus: bool);
+    }
+    // SAFETY: The callback runs on the main thread, and the input is live.
+    unsafe { web_html_input_element_focus_changed(NonNull::from(input.cell()), has_focus) };
+}
+
 /// Whether `input`, in the File Upload state, is suffering from being missing.
 pub(crate) fn file_upload_suffering_from_being_missing(main_thread: &mut MainThread<'_>, input: NodeRef) -> bool {
     // If the element is required and the list of selected files is empty, then the element is suffering from being

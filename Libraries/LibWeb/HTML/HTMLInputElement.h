@@ -69,8 +69,6 @@ class WEB_API HTMLInputElement final
 public:
     virtual ~HTMLInputElement() override;
 
-    virtual void set_being_activated(bool) override;
-
     enum class TypeAttributeState : u8 {
 #define __ENUMERATE_HTML_INPUT_TYPE_ATTRIBUTE(_, state) state,
         ENUMERATE_HTML_INPUT_TYPE_ATTRIBUTES
@@ -88,6 +86,7 @@ public:
 
     // NB: libweb_rust runs these for the element, see Rust/src/dom/hooks.rs.
     bool run_input_step(DOM::RustFFI::InputStep, bool flag, DOM::Node* other);
+    void focus_changed(bool has_focus);
     Utf16String input_string(DOM::RustFFI::InputString);
 
     bool has_uncommitted_changes() const { return has_text_control_flag(DOM::RustFFI::INPUT_HAS_UNCOMMITTED_CHANGES); }
@@ -147,11 +146,6 @@ public:
     bool before_stepping_by_user_interaction(Utf16String const& value_as_string);
 
     // ^EventTarget
-    // https://html.spec.whatwg.org/multipage/interaction.html#the-tabindex-attribute:the-input-element
-    // https://html.spec.whatwg.org/multipage/interaction.html#focusable-area
-    // https://html.spec.whatwg.org/multipage/semantics-other.html#concept-element-disabled
-    virtual bool is_focusable() const override;
-
     // https://html.spec.whatwg.org/multipage/forms.html#concept-button
     // https://html.spec.whatwg.org/multipage/forms.html#concept-submit-button
     static bool is_submit_button(TypeAttributeState type_state) { return has_type_fact(type_state, DOM::RustFFI::INPUT_FACT_IS_SUBMIT_BUTTON); }
@@ -202,8 +196,8 @@ private:
     bool installed_style_needs_shadow_tree() const;
 
     // ^DOM::EventTarget
-    virtual void did_lose_focus() override;
-    virtual void did_receive_focus() override;
+    void did_lose_focus();
+    void did_receive_focus();
 
     // https://html.spec.whatwg.org/multipage/input.html#image-button-state-(type=image):dimension-attributes
     virtual bool supports_dimension_attributes() const override { return type_state() == TypeAttributeState::ImageButton; }

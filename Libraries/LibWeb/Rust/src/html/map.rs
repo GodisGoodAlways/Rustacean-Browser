@@ -6,15 +6,48 @@
 
 //! The map element, https://html.spec.whatwg.org/multipage/image-maps.html#the-map-element
 
+use core::ptr::NonNull;
+
 use crate::dom::hooks::IsSubtreeRoot;
+use crate::dom::node::NodeCell;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::qualified_name::QualifiedNameImpl;
 use crate::dom::strings::BorrowedString;
+use crate::html::focus::tabindex_value;
+use crate::html::hyperlink;
+use crate::html::image::area_has_rendered_associated_image;
 use crate::stage::MainThread;
 
 // NB: Which images a map is associated with hangs on its name or id and on where it is in the tree, so inserting or
 //     removing a map, or changing its name or id, can change the areas of the images the document publishes, as can
 //     inserting or removing an area.
+
+unsafe extern "C" {
+    /// Repaints the images that use the image map of the focused `area`.
+    fn web_html_repaint_images_associated_with_area(area: NonNull<NodeCell>);
+}
+
+/// https://html.spec.whatwg.org/multipage/interaction.html#focusable-area
+pub(crate) fn is_area_focusable(main_thread: &mut MainThread<'_>, area: NodeRef) -> bool {
+    // NB: Platform conventions decide whether an area element without a tabindex attribute is a focusable area. Only
+    //     area elements that create a hyperlink are considered focusable areas.
+    if !hyperlink::creates_a_hyperlink(main_thread, area) && tabindex_value(main_thread, area).is_none() {
+        return false;
+    }
+
+    // The shapes of area elements in an image map associated with an img element that is being rendered and is
+    // not inert.
+    // NB: Area elements are never rendered themselves, so the rendering and inertness requirements apply to an
+    //     associated image element instead.
+    area_has_rendered_associated_image(main_thread, area)
+}
+
+/// The focus change steps of an area element.
+pub(crate) fn area_focus_change_steps(_main_thread: &mut MainThread<'_>, area: NodeRef, _has_focus: bool) {
+    // NB: The images that use the image map of a focused area element paint its focus outline.
+    // SAFETY: The area is live, and the callback runs on the main thread.
+    unsafe { web_html_repaint_images_associated_with_area(NonNull::from(area.cell())) };
+}
 
 /// The insertion steps of a map or area element.
 pub(crate) fn insertion_steps(main_thread: &mut MainThread<'_>, inserted_node: NodeRef) {

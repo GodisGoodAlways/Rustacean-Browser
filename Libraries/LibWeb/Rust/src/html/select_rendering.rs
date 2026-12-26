@@ -42,8 +42,10 @@ use crate::dom::remove::remove_all_children;
 use crate::dom::rooted_nodes::with_rooted_nodes;
 use crate::dom::slots;
 use crate::dom::strings::BorrowedString;
+use crate::html::focus::meets_focusable_area_rendering_requirements;
 use crate::html::form_controls::is_disabled_form_control;
 use crate::html::html_element::set_attribute_value;
+use crate::html::key_input::editing_host_focus_changed;
 use crate::html::option;
 use crate::html::presentational_hints::has_attribute;
 use crate::html::scroll_into_view::{ScrollIntoViewAlignment, ScrollIntoViewMode, scroll_element_into_view};
@@ -777,13 +779,17 @@ pub struct ShowPickerException {
     pub message: &'static str,
 }
 
-fn meets_focusable_area_rendering_requirements(main_thread: &mut MainThread<'_>, select: NodeRef) -> bool {
-    hooks::select_step(
-        main_thread,
-        select,
-        SelectStep::MeetsFocusableAreaRenderingRequirements,
-        None,
-    )
+/// https://html.spec.whatwg.org/multipage/interaction.html#the-tabindex-attribute:the-select-element
+/// https://html.spec.whatwg.org/multipage/semantics-other.html#concept-element-disabled
+pub(crate) fn is_focusable(main_thread: &mut MainThread<'_>, select: NodeRef) -> bool {
+    !is_disabled_form_control(main_thread, select) && meets_focusable_area_rendering_requirements(main_thread, select)
+}
+
+pub(crate) fn focus_change_steps(main_thread: &mut MainThread<'_>, select: NodeRef, has_focus: bool) {
+    if has_focus {
+        hooks::select_step(main_thread, select, SelectStep::ForgetTypeAhead, None);
+    }
+    editing_host_focus_changed(main_thread, select, has_focus);
 }
 
 /// https://html.spec.whatwg.org/multipage/input.html#dom-select-showpicker

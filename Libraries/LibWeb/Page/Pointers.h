@@ -233,7 +233,12 @@ void web_page_pointers_did_remove_nodes_from(GC::ForeignCell&, DOM::Node& parent
 DOM::RustFFI::EventResult web_page_pointers_handle_input(GC::ForeignCell&, PointerInput const&, PointerInputOutcome&);
 
 // Defined in Page/PointersExports.cpp.
-void web_page_set_node_and_ancestors_being_activated(DOM::Node*, bool activated);
+GC::ForeignCell* web_page_event_handler_of_document(DOM::Node* document);
+GC::ForeignCell* web_page_key_input_facts(DOM::Node* document, DOM::RustFFI::KeyInputFacts*);
+bool web_compositor_context_of_document(DOM::Document*, CompositorContextOfDocument&);
+bool web_page_compositor_display_list_is_outdated(DOM::Document*);
+void web_page_adopt_async_scroll_offsets(DOM::Document*);
+GC::ForeignCell* web_page_scrolling_of_compositor_context(DOM::Document*, CompositorContextId);
 void web_page_note_press_event(DOM::Document*, PressEvent);
 void web_page_note_hover_may_be_stale(DOM::Document*);
 bool web_page_show_image_cursor(DOM::Document*, CSS::ComputedValuesFFI::ComputedCursor const*, u32 index, Compositing::RustFFI::NodeSlotId owner_slot, Compositing::RustFFI::NodeSlotId painted_for_slot);

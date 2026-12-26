@@ -185,15 +185,6 @@ void HTMLInputElement::adopted_from(DOM::Document& old_document)
     }
 }
 
-void HTMLInputElement::set_being_activated(bool activated)
-{
-    Base::set_being_activated(activated);
-    if (first_is_one_of(type_state(), TypeAttributeState::Checkbox, TypeAttributeState::RadioButton)) {
-        Painting::push_form_control_paint_facts(*this);
-        set_needs_repaint(InvalidateDisplayList::PaintCommands);
-    }
-}
-
 // https://html.spec.whatwg.org/multipage/input.html#dom-input-indeterminate
 bool HTMLInputElement::indeterminate() const
 {
@@ -480,6 +471,10 @@ bool HTMLInputElement::run_input_step(DOM::RustFFI::InputStep step, bool flag, D
         if (auto* state = m_type_specific_state.ptr(); state && state->selected_files)
             state->selected_files = FileAPI::FileList::create();
         return false;
+    case DOM::RustFFI::InputStep::BeingActivatedChanged:
+        Painting::push_form_control_paint_facts(*this);
+        set_needs_repaint(InvalidateDisplayList::PaintCommands);
+        return false;
     case DOM::RustFFI::InputStep::ClearSelectedFiles:
         if (auto* state = m_type_specific_state.ptr())
             state->selected_files = nullptr;
@@ -738,13 +733,21 @@ void HTMLInputElement::did_choose_data_list_suggestion(Utf16String const& choice
     DOM::RustFFI::rust_html_input_commit_pending_changes(this);
 }
 
+void HTMLInputElement::focus_changed(bool has_focus)
+{
+    if (has_focus)
+        did_receive_focus();
+    else
+        did_lose_focus();
+}
+
 void HTMLInputElement::did_receive_focus()
 {
-    auto focus_trigger = document().last_focus_trigger();
-    DOM::RustFFI::rust_html_web_authentication_field_received_focus(this, focus_trigger == FocusTrigger::Click || focus_trigger == FocusTrigger::Key);
+    auto focus_trigger = DOM::RustFFI::rust_html_focus_trigger(&document());
+    DOM::RustFFI::rust_html_web_authentication_field_received_focus(this, focus_trigger == DOM::RustFFI::FocusTrigger::Click || focus_trigger == DOM::RustFFI::FocusTrigger::Key);
 
     if (has_date_picker())
-        DOM::RustFFI::rust_html_input_date_time_fields_focus_changed(this, true, document().last_focus_trigger() == FocusTrigger::Click);
+        DOM::RustFFI::rust_html_input_date_time_fields_focus_changed(this, true, focus_trigger == DOM::RustFFI::FocusTrigger::Click);
 
     // NB: The caret of a focused input is painted in its text node, which an input with no value has not made yet.
     if (!DOM::RustFFI::rust_html_input_shadow_tree_step(this, DOM::RustFFI::InputShadowTreeStep::EnsureTextNode, false))
@@ -755,7 +758,7 @@ void HTMLInputElement::did_receive_focus()
         text_input_parts->parts.placeholder_text_node->set_needs_repaint(InvalidateDisplayList::PaintCommands);
 
     if (has_selectable_text()) {
-        if (document().last_focus_trigger() == FocusTrigger::Key)
+        if (focus_trigger == DOM::RustFFI::FocusTrigger::Key)
             set_the_selection_range(0, NumericLimits<WebIDL::UnsignedLong>::max());
         else
             document().get_selection()->remove_all_ranges();
@@ -1137,13 +1140,6 @@ bool HTMLInputElement::before_stepping_by_user_interaction(Utf16String const& va
     return type_state() == type_state_before_event && is_mutable();
 }
 
-bool HTMLInputElement::is_focusable() const
-{
-    return type_state() != TypeAttributeState::Hidden
-        && enabled()
-        && meets_focusable_area_rendering_requirements();
-}
-
 void HTMLInputElement::did_pick_date(Optional<Utf16String> picked_value)
 {
     set_is_open(false);
@@ -1202,7 +1198,7 @@ void HTMLInputElement::set_is_open(bool is_open)
         return;
 
     set_text_control_flag(DOM::RustFFI::INPUT_PICKER_IS_OPEN, is_open);
-    CSS::Invalidation::invalidate_style_after_input_open_state_change(*this, is_open);
+    CSS::StyleEngineFFI::style_engine_record_element_state_changed(this, CSS::StyleEngineFFI::FfiStateFact::Open, is_open);
 }
 
 bool HTMLInputElement::is_mutable() const

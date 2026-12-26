@@ -1232,14 +1232,7 @@ pub unsafe extern "C" fn rust_html_input_events_target_edit(
 
 /// Notes that `element` received the focus, where `focused`, or lost it, which makes it the active editing host of its
 /// document, or no longer, where it is a contenteditable element.
-///
-/// # Safety
-///
-/// The element must be a live HTML element, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_editing_host_focus_changed(element: &NodeCell, focused: bool) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { main_thread_and_node(element) };
+pub(crate) fn editing_host_focus_changed(main_thread: &mut MainThread<'_>, element: NodeRef, focused: bool) {
     let Some(prefix) = element.html_element_prefix() else {
         return;
     };
@@ -1255,7 +1248,7 @@ pub unsafe extern "C" fn rust_html_editing_host_focus_changed(element: &NodeCell
     document.document_core().set_active_editing_host(Some(element));
 
     // Don't update the selection if we're already part of the active range.
-    if let Some((start, end)) = get_selection(document).and_then(|selection| selection.points(&main_thread))
+    if let Some((start, end)) = get_selection(document).and_then(|selection| selection.points(main_thread))
         && (element.is_inclusive_ancestor_of(start.0) || element.is_inclusive_ancestor_of(end.0))
     {
         return;
@@ -1269,11 +1262,11 @@ pub unsafe extern "C" fn rust_html_editing_host_focus_changed(element: &NodeCell
         if !is_text(node) {
             return false;
         }
-        let data = node.read(&main_thread).data().units();
+        let data = node.read(main_thread).data().units();
         !(0..data.len()).all(|index| is_ascii_space(data.code_unit_at(index)))
     });
     if let Some(first_text) = first_text {
-        set_editing_host_selection_anchor(&mut main_thread, document, first_text, 0, false);
+        set_editing_host_selection_anchor(main_thread, document, first_text, 0, false);
         return;
     }
 
@@ -1281,13 +1274,13 @@ pub unsafe extern "C" fn rust_html_editing_host_focus_changed(element: &NodeCell
     if let Some(first_br) = first_br
         && let Some(parent) = first_br.parent()
     {
-        let index = first_br.read(&main_thread).index();
+        let index = first_br.read(main_thread).index();
         #[expect(clippy::cast_possible_truncation, reason = "an index fits in an unsigned long")]
-        set_editing_host_selection_anchor(&mut main_thread, document, parent, index as u32, false);
+        set_editing_host_selection_anchor(main_thread, document, parent, index as u32, false);
         return;
     }
 
-    set_editing_host_selection_anchor(&mut main_thread, document, element, 0, false);
+    set_editing_host_selection_anchor(main_thread, document, element, 0, false);
 }
 
 /// How a key scrolls the document, as its default action does where nothing else takes it.

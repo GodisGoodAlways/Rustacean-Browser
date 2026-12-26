@@ -1308,6 +1308,8 @@ pub enum InputStep {
     ClearSelectedFiles,
     /// Removes the shadow root of the target.
     RemoveShadowRoot,
+    /// Updates what shows whether the target, a checkbox or a radio button, is being activated.
+    BeingActivatedChanged,
     /// Tells the style engine what the replaced content of the target shows, which may have changed.
     RecordReplacedContentInput,
     /// Whether the style that the target installed needs its shadow tree.
@@ -1923,23 +1925,12 @@ pub(crate) fn fire_a_synthetic_pointer_event(
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FocusStep {
-    /// Answers whether the node, an element, is focusable, as DOM::Node::is_focusable() works it out from its kind,
-    /// its attributes and its rendering.
-    IsFocusable,
-    /// Answers whether the node, an element, is a focusable area as a scrollable region: whether it's rendered and
-    /// its box is one the user can scroll.
-    /// https://html.spec.whatwg.org/multipage/interaction.html#focusable-area
-    IsFocusableScrollContainer,
     /// Answers whether the viewport of the node, a document, is a focusable area: whether the document has a browsing
     /// context and is not inert.
     HasFocusableViewport,
     /// Answers whether the allow focus steps given the node, a document, return true.
     /// https://html.spec.whatwg.org/multipage/interaction.html#allow-focus-steps
     AllowFocus,
-    /// Answers whether the node, a navigable container, meets the rendering requirements of a focusable area and has a
-    /// content navigable, and gives the focusable area that stands for that navigable: its active document, or null,
-    /// where the navigable is in this process, and the container otherwise.
-    ContentNavigableFocusableArea,
     /// Gives the currently focused area of the top-level traversable of the node, a document, or the area that would
     /// be focused with system focus, or null.
     CurrentlyFocusedAreaOfFocusRoot,
@@ -1966,8 +1957,6 @@ pub enum FocusStep {
     /// Makes the navigable of the node, a focused area, the focused navigable of its page: the content navigable of a
     /// navigable container another process hosts, and the node navigable of the node otherwise.
     SetFocusedNavigable,
-    /// Answers whether the node, an element, indicates focus.
-    ShouldIndicateFocus,
     /// Answers whether a listener for blur or focusout events can run as they are dispatched at the node, an element:
     /// whether there is one on its flat tree inclusive ancestors, its node document, or its relevant global object.
     AHandlerMayReadStyleDuringBlur,
@@ -1975,12 +1964,6 @@ pub enum FocusStep {
     /// traversable, and gives the currently focused area that the focused navigable of the page shows below that
     /// local root.
     FocusedAreaBelowLocalRoot,
-    /// Answers whether the node, an element, meets the rendering requirements of a focusable area: whether it is being
-    /// rendered, as its style has it once updated.
-    /// https://html.spec.whatwg.org/multipage/interaction.html#focusable-area
-    MeetsFocusableAreaRenderingRequirements,
-    /// Answers whether the user last moved the focus of the node, a document, with the pointer or the keyboard.
-    FocusWasGivenByUser,
 }
 
 /// A step that C++ takes for the focus algorithms in Rust that changes state or fires events, see [`focus_action`].
@@ -1990,9 +1973,6 @@ pub enum FocusAction {
     /// Sets the focus changed during ongoing navigation flag of the navigation API of the relevant global object of
     /// the node to the value, 0 or 1.
     SetFocusChangedDuringOngoingNavigation,
-    /// Records, in the node document of the node, a new focus target, the FocusTrigger of the focus in the low four
-    /// bits of the value, and the RequestedFocusVisibility for the node in the high four bits.
-    RecordFocusTrigger,
     /// Asks the process that hosts the content navigable of the node, a navigable container, to run the focusing
     /// steps for it. The value is the FocusTrigger of the focus.
     RequestFocusingStepsForRemoteNavigable,
@@ -2006,7 +1986,7 @@ pub enum FocusAction {
 
 /// Runs `step` for `node`, and answers what the step answers and the node it gives, or none.
 ///
-/// Allocates and updates the style where the step is IsFocusable. Runs no script, and leaves the tree as it is.
+/// Runs no script, and leaves the tree as it is.
 #[inline]
 pub(crate) fn focus_step(main_thread: &mut MainThread<'_>, node: NodeRef, step: FocusStep) -> (bool, Option<NodeRef>) {
     let mut result = NullableNodeRef::from(None);
@@ -2126,8 +2106,7 @@ pub(crate) fn marquee_step(main_thread: &mut MainThread<'_>, marquee: NodeRef, s
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TopLayerStep {
     /// Has the style engine respond to the rendered in the top layer flag of the element, which changed: it records
-    /// the facts the layout tree build reads of the element, restyles what depends on the top layer boundary, and
-    /// moves the being activated state of the flat tree ancestors of the element up to the next top layer boundary.
+    /// the facts the layout tree build reads of the element, and restyles what depends on the top layer boundary.
     RenderedInTopLayerChanged,
     /// Notes that the element joined or left the top layer, for the layout tree update to plan its box again.
     MembershipChanged,
@@ -2485,9 +2464,6 @@ pub enum SelectStep {
     /// Answers whether the origin of the relevant settings object of the element, which may be an input element, is
     /// same origin with its top-level origin.
     IsSameOriginWithTopLevelOrigin,
-    /// Answers whether the element meets the rendering requirements of a focusable area, which treats an element
-    /// outside a display: none subtree as being rendered, without forcing layout.
-    MeetsFocusableAreaRenderingRequirements,
     /// Has the box of the element built again, as it switched between rendering as a drop-down box and as a list box,
     /// which its construction facts record.
     RebuildBox,
@@ -4182,6 +4158,12 @@ pub enum GeometryRead {
     LayoutIsUsable,
     /// Brings layout up to date for the element, as a property of its computed style reads it.
     ComputedStyleProperty,
+    /// Brings the whole layout of the node's document up to date, as the rendering requirements of a focusable area, whose
+    /// style depends on the size of a query container, read it.
+    FocusableAreaRendering,
+    /// Brings the whole layout of the node's document up to date, as whether a scroll container is a focusable area reads
+    /// it.
+    FocusableScrollContainer,
     /// Brings the whole layout of the node, a document, up to date, as the matches of a MediaQueryList of a document in
     /// a frame of it read it, whose viewport that can resize.
     MediaQueryListMatches,

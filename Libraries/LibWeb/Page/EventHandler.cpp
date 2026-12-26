@@ -783,7 +783,7 @@ EventResult EventHandler::handle_keydown(UIEvents::KeyCode key, u32 modifiers, u
     // Using the keyboard means focus is indicated again, even if a click moved it last. A shortcut, with Ctrl, Alt, or
     // Super held, doesn't count.
     if (!(modifiers & (UIEvents::KeyModifier::Mod_Alt | UIEvents::KeyModifier::Mod_Ctrl | UIEvents::KeyModifier::Mod_Super)))
-        m_navigable->active_document()->note_keyboard_interaction();
+        DOM::RustFFI::rust_html_note_keyboard_interaction(m_navigable->active_document().ptr());
 
     if (key == UIEvents::KeyCode::Key_Escape) {
         if (auto mouse = mouse_state(); mouse.is_dragging_and_dropping && mouse.press_is_drag_candidate)
@@ -1010,7 +1010,7 @@ void EventHandler::process_auto_scroll(double frame_timestamp)
 void EventHandler::cancel_keyboard_activation()
 {
     if (m_keyboard_activation_target)
-        m_keyboard_activation_target->set_being_activated(false);
+        DOM::RustFFI::rust_html_set_being_activated(m_keyboard_activation_target.ptr(), false);
     m_keyboard_activation_target = nullptr;
 }
 
@@ -1078,7 +1078,7 @@ DOM::Node* EventHandler::keyboard_activation_target(EventHandler* handler, DOM::
     case DOM::RustFFI::KeyboardActivationStep::Set: {
         auto& activation_target = as<DOM::Element>(*element);
         handler->m_keyboard_activation_target = activation_target;
-        activation_target.set_being_activated(true);
+        DOM::RustFFI::rust_html_set_being_activated(&activation_target, true);
         return nullptr;
     }
     case DOM::RustFFI::KeyboardActivationStep::Take: {

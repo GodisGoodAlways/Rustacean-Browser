@@ -203,8 +203,7 @@
                 },
                 "MathML::MathMLElement": {
                     "MathML::MathMLAnchorElement": [
-                        "shell",
-                        "focusability"
+                        "shell"
                     ],
                     "MathML::MathMLMiElement": "non-IDL shell",
                     "MathML::MathMLMspaceElement": "non-IDL shell"

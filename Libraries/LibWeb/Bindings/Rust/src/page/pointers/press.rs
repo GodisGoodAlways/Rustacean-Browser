@@ -10,14 +10,15 @@ use core::cell::{Cell, RefCell};
 
 use libcompositing_rust::css_pixels::FfiCssPixelPoint;
 use libjs_rust::api::{Trace, Vm};
+use libweb_rust::dom::bindings::OnMainThreadByContract;
 use libweb_rust::dom::node::NodeCell;
 use libweb_rust::html::mouse_selection::{
     MouseSelectionInput, MouseSelectionOutcome, MouseSelectionStep, mouse_selection_step,
 };
+use libweb_rust::html::pointer_input;
 
 use super::Pointers;
 use super::contact::ContentPointers;
-use super::mouse::web_page_set_node_and_ancestors_being_activated;
 use super::mouse_input::MouseInput;
 use crate::bindings::cpp_cell::{CppCell, WeakCppCell};
 use crate::bindings::dom_node::DomNode;
@@ -142,8 +143,9 @@ impl Pointers {
     pub(super) fn clear_press(&self, click_count: i32) {
         let press = &self.press;
         if let Some(target) = press.target.get() {
-            // SAFETY: The node is live.
-            unsafe { web_page_set_node_and_ancestors_being_activated(target.as_ptr(), false) };
+            // SAFETY: The pointer code runs on the main thread, which owns the DOM it reaches.
+            let on_main_thread = unsafe { OnMainThreadByContract::new() };
+            pointer_input::set_node_and_ancestors_being_activated(on_main_thread, target.cell(), false);
         }
         press.target.clear();
         press.position.set(None);

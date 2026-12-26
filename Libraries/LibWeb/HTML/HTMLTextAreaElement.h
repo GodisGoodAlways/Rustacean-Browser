@@ -26,14 +26,6 @@ public:
     virtual ~HTMLTextAreaElement() override;
 
     // ^EventTarget
-    // https://html.spec.whatwg.org/multipage/interaction.html#the-tabindex-attribute:the-textarea-element
-    // https://html.spec.whatwg.org/multipage/interaction.html#focusable-area
-    // https://html.spec.whatwg.org/multipage/semantics-other.html#concept-element-disabled
-    virtual bool is_focusable() const override;
-
-    virtual void did_lose_focus() override;
-    virtual void did_receive_focus() override;
-
     virtual void children_changed(ChildrenChangedMetadata const&) override;
 
     // ^FormAssociatedTextControlElement

@@ -86,14 +86,11 @@
 #include <LibWeb/HTML/HTMLImageElement.h>
 #include <LibWeb/HTML/HTMLInputElement.h>
 #include <LibWeb/HTML/HTMLLIElement.h>
-#include <LibWeb/HTML/HTMLLabelElement.h>
 #include <LibWeb/HTML/HTMLMenuElement.h>
 #include <LibWeb/HTML/HTMLOptGroupElement.h>
 #include <LibWeb/HTML/HTMLOptionElement.h>
-#include <LibWeb/HTML/HTMLSelectElement.h>
 #include <LibWeb/HTML/HTMLSlotElement.h>
 #include <LibWeb/HTML/HTMLTemplateElement.h>
-#include <LibWeb/HTML/HTMLTextAreaElement.h>
 #include <LibWeb/HTML/HTMLUListElement.h>
 #include <LibWeb/HTML/LocalNavigable.h>
 #include <LibWeb/HTML/LocalTraversableNavigable.h>
@@ -1630,20 +1627,6 @@ bool Element::is_the_active_element() const
     return document().active_element() == this;
 }
 
-void Element::set_being_activated(bool active)
-{
-    if (is_being_activated() != active) {
-        set_element_state_flag(RustFFI::ELEMENT_STATE_BEING_ACTIVATED, active);
-        CSS::Invalidation::invalidate_style_after_active_state_change(*this, active);
-    }
-
-    // NB: A label element is being activated together with its labeled control.
-    if (is<HTML::HTMLLabelElement>(*this)) {
-        if (auto* labeled_control = const_cast<Node*>(RustFFI::rust_html_label_control(this)))
-            as<Element>(*labeled_control).set_being_activated(active);
-    }
-}
-
 bool Element::is_target() const
 {
     return document().target_element() == this;
@@ -2456,6 +2439,12 @@ void Element::rust_prepare_geometry_read(Node* node, RustFFI::GeometryRead read,
         break;
     case RustFFI::GeometryRead::ComputedStyleProperty:
         document.update_layout_if_needed_for_node(element(), UpdateLayoutReason::ResolvedCSSStyleDeclarationProperty);
+        break;
+    case RustFFI::GeometryRead::FocusableAreaRendering:
+        document.update_layout(UpdateLayoutReason::ElementFocusableAreaRendering);
+        break;
+    case RustFFI::GeometryRead::FocusableScrollContainer:
+        document.update_layout(UpdateLayoutReason::ElementIsFocusableScrollContainer);
         break;
     case RustFFI::GeometryRead::MediaQueryListMatches:
         document.update_layout(UpdateLayoutReason::MediaQueryListMatches);
@@ -3537,63 +3526,6 @@ bool Element::not_rendered(Layout::BegunRead const& read) const
     return false;
 }
 
-// https://drafts.csswg.org/css-contain-2/#content-visibility
-// content-visibility applies to elements for which size containment can apply, so a content-visibility: hidden element
-// skips its contents only if it has a principal box that is not an internal table or ruby box (except a table cell),
-// and not a non-atomic inline-level box.
-// https://drafts.csswg.org/css-contain-2/#containment-size
-static bool content_visibility_hidden_skips_contents(Element const& element)
-{
-    auto const* misc_layout_values = element.style_group<CSS::ComputedValues::MiscLayoutValues>();
-    if (!misc_layout_values || static_cast<CSS::ContentVisibility>(misc_layout_values->content_visibility) != CSS::ContentVisibility::Hidden)
-        return false;
-
-    auto const* box_values = element.style_group<CSS::ComputedValues::BoxValues>();
-    if (!box_values)
-        return false;
-    auto display = CSS::display_from_ffi_display(box_values->display);
-    if (display.is_none() || display.is_contents())
-        return false;
-    if (display.is_internal() && !display.is_table_cell())
-        return false;
-    if (display.is_inline_outside() && display.is_flow_inside())
-        return false;
-    return true;
-}
-
-bool Element::meets_focusable_area_rendering_requirements() const
-{
-    // https://html.spec.whatwg.org/multipage/interaction.html#focusable-area
-    // Elements can only be focusable areas if they are being rendered, delegating their rendering to
-    // their children, or being used as relevant canvas fallback content. Reject display: none
-    // subtrees without forcing layout; display: contents is intentionally allowed by this check.
-    if (!is_connected())
-        return false;
-
-    if (!const_cast<Element&>(*this).document().update_style_for_element(AbstractElement { *this }, Document::StyleUpdateMode::StopAtDisplayNone))
-        return false;
-
-    // NB: Elements whose boxes are not visible cannot be focused.
-    auto const* values = style_inherited_set_values();
-    if (!values || CSS::visibility_from_inherited_bits(values->bits) != CSS::Visibility::Visible)
-        return false;
-
-    // NB: Skipped contents of a content-visibility: hidden element are not focusable, as in a closed details element.
-    for (auto const* ancestor = flat_tree_parent_element(); ancestor; ancestor = ancestor->flat_tree_parent_element()) {
-        if (content_visibility_hidden_skips_contents(*ancestor))
-            return false;
-    }
-
-    // Nothing in a child navigable's document is rendered while its container isn't (an iframe in a display: none
-    // subtree, e.g.).
-    if (auto navigable = document().navigable()) {
-        if (auto container = navigable->container(); container && !container->meets_focusable_area_rendering_requirements())
-            return false;
-    }
-
-    return true;
-}
-
 // https://drafts.csswg.org/css-view-transitions-1/#document-scoped-view-transition-name
 Optional<Utf16FlyString> Element::document_scoped_view_transition_name()
 {
@@ -3682,76 +3614,9 @@ void Element::play_or_cancel_animations_after_display_property_change()
     play_or_pause_css_animations_as_their_play_state_asks();
 }
 
-// https://drafts.csswg.org/selectors/#indicate-focus
-bool Element::should_indicate_focus() const
-{
-    // NB: When focus() moved focus with a focusVisible option, that option decides, ahead of every heuristic below.
-    // https://html.spec.whatwg.org/multipage/interaction.html#dom-focus
-    if (auto requested_focus_visibility = document().requested_focus_visibility_for(*this); requested_focus_visibility.has_value())
-        return *requested_focus_visibility;
-
-    // User agents can choose their own heuristics for when to indicate focus; however, the following (non-normative)
-    // suggestions can be used as a starting point for when to indicate focus on the currently focused element:
-
-    // FIXME: * If the user has expressed a preference (such as via a system preference or a browser setting) to always see a
-    //   visible focus indicator, indicate focus regardless of any other factors. (Another option may be for the user
-    //   agent to show its own focus indicator regardless of author styles.)
-
-    // * If the element which supports keyboard input (such as an input element, or any other element that would
-    //   triggers a virtual keyboard to be shown on focus if a physical keyboard were not present), indicate focus.
-    if (is<HTML::HTMLTextAreaElement>(this) || is_editable_or_editing_host())
-        return true;
-    if (auto const* input = as_if<HTML::HTMLInputElement>(this); input && (input->has_selectable_text() || input->has_date_picker()))
-        return true;
-    // INTEROP: A select element takes keyboard input to pick an option, and indicates focus when clicked.
-    if (is<HTML::HTMLSelectElement>(this))
-        return true;
-
-    // * If the user interacts with the page via keyboard or some other non-pointing device, indicate focus. (This means
-    //   keyboard usage may change whether this pseudo-class matches even if it doesn’t affect :focus).
-    if (document().last_focus_trigger() == HTML::FocusTrigger::Key)
-        return true;
-
-    // * If the user interacts with the page via a pointing device (mouse, touchscreen, etc.) and the focused element
-    //   does not support keyboard input, don’t indicate focus.
-    // NB: Keyboard use while the element stays focused brings the indication back, per the suggestion above.
-    if (document().last_focus_trigger() == HTML::FocusTrigger::Click)
-        return !document().last_user_focus_was_by_pointer();
-
-    // * If the previously-focused element indicated focus, and a script causes focus to move elsewhere, indicate focus
-    //   on the newly focused element.
-    //   Conversely, if the previously-focused element did not indicate focus, and a script causes focus to move
-    //   elsewhere, don’t indicate focus on the newly focused element.
-    // AD-HOC: Focus that a script moves follows how the user last moved focus, rather than whether the previously-
-    //         focused element indicated it: It isn't indicated if the user last moved focus with a pointing device and
-    //         hasn't used the keyboard since, even when the element clicked was a text control that indicated focus.
-    //         But focus that a script moves before the user has moved focus at all (while a page loads) is indicated.
-    if (document().last_focus_trigger() == HTML::FocusTrigger::Script)
-        return !document().last_user_focus_was_by_pointer();
-
-    // FIXME: * If a newly-displayed element automatically gains focus (such as an action button in a freshly opened dialog),
-    //   that element should indicate focus.
-
-    return false;
-}
-
-// https://html.spec.whatwg.org/multipage/interaction.html#focusable-area
 bool Element::is_focusable() const
 {
-    if (is_svg_element())
-        return RustFFI::rust_svg_is_focusable(this);
-    return RustFFI::rust_html_is_focusable_by_tabindex(this);
-}
-
-void Element::set_had_duplicate_attribute_during_tokenization(Badge<HTML::HTMLParser>)
-{
-    ensure_element_rare_data().had_duplicate_attribute_during_tokenization = true;
-}
-
-bool Element::had_duplicate_attribute_during_tokenization() const
-{
-    auto const* rare_data = element_rare_data();
-    return rare_data && rare_data->had_duplicate_attribute_during_tokenization;
+    return RustFFI::rust_html_is_focusable(this);
 }
 
 // The element to inherit style from.
@@ -3799,12 +3664,13 @@ void Element::unblock_rendering()
     document.remove_render_blocking_element(*this);
 }
 
-// NB: What setting the focused area asks of elements, see Rust/src/html/focus.rs.
-void RustFFI::web_dom_element_did_lose_focus(Node* element)
+// NB: A plain HTML element can run the rest of its removing steps in Rust, see Rust/src/dom/steps.rs.
+void RustFFI::web_dom_element_run_pointer_lock_removing_steps(Node* element)
 {
-    as<Element>(*element).did_lose_focus();
+    PointerLock::removing_steps(as<Element>(*element));
 }
 
+// NB: What the script elements ask of elements, see Rust/src/html/script.rs.
 bool RustFFI::web_dom_element_is_render_blocking(Node* element)
 {
     return element->document().is_render_blocking_element(as<Element>(*element));

@@ -13,6 +13,7 @@ use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::strings::BorrowedString;
+use crate::html::focus::{is_html_element_focusable, meets_focusable_area_rendering_requirements};
 use crate::stage::MainThread;
 
 crate::stage::main_thread_ffi_entries!(without_host);
@@ -74,6 +75,14 @@ pub unsafe extern "C" fn rust_html_summary_is_summary_for_its_parent_details(sum
     // SAFETY: Guaranteed by the caller.
     let (_, summary) = unsafe { main_thread_and_node(summary) };
     is_summary_for_its_parent_details(summary)
+}
+
+/// https://html.spec.whatwg.org/multipage/interaction.html#the-tabindex-attribute:the-summary-element
+pub(crate) fn is_focusable(main_thread: &mut MainThread<'_>, summary: NodeRef) -> bool {
+    // summary elements that are the first summary element child of a details element
+    is_html_element_focusable(main_thread, summary)
+        || (is_summary_for_its_parent_details(summary)
+            && meets_focusable_area_rendering_requirements(main_thread, summary))
 }
 
 /// The activation behavior of a summary element.

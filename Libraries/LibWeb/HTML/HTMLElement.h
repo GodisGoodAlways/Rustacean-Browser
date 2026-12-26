@@ -44,7 +44,6 @@ class WEB_API AK_COMPACT_EMPTY_BASES HTMLElement
 public:
     Optional<Utf16String> title() const { return attribute(HTML::AttributeNames::title); }
 
-    virtual bool is_focusable() const override;
     // https://html.spec.whatwg.org/multipage/interaction.html#dom-iscontenteditable
     bool is_content_editable() const { return is_editable_or_editing_host(); }
     ContentEditableState content_editable_state() const { return static_cast<ContentEditableState>(m_html_element_state & DOM::RustFFI::HTML_ELEMENT_STATE_CONTENT_EDITABLE_MASK); }
@@ -143,8 +142,6 @@ public:
     static void rust_inertness_step(DOM::Node*, DOM::RustFFI::InertnessStep);
 
 protected:
-    virtual void did_lose_focus() override;
-
     explicit HTMLElement(DOM::VtableProbe);
     explicit HTMLElement(DOM::RustMadePrefix);
     virtual ~HTMLElement() override;
@@ -176,8 +173,6 @@ private:
     RareData& ensure_html_element_rare_data() const;
     RareData* html_element_rare_data();
     RareData const* html_element_rare_data() const;
-
-    virtual void did_receive_focus() override;
 };
 
 // https://html.spec.whatwg.org/multipage/scripting.html#template-contents, which libweb_rust keeps, see
