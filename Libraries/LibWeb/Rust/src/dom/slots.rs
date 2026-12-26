@@ -443,7 +443,7 @@ fn is_slottable(node: NodeRef) -> bool {
     )
 }
 
-fn slot_core(slot: &NodeRef) -> &SlotCore {
+pub(super) fn slot_core(slot: &NodeRef) -> &SlotCore {
     slot.slot_core().expect("a slot has a slot core")
 }
 
@@ -688,6 +688,14 @@ pub(crate) fn assign_slottables_if_needed(main_thread: &mut MainThread<'_>, shad
         index += 1;
     }
     core_of(&shadow_root).slots_needing_assignment.set_to(&[]);
+}
+
+/// AD-HOC: Brings the assigned nodes of `slot` up to date, see the module documentation.
+pub(crate) fn assign_slottables_of_slot_if_needed(main_thread: &mut MainThread<'_>, slot: NodeRef) {
+    let root = slot.root();
+    if root.is_shadow_root() {
+        assign_slottables_if_needed(main_thread, root);
+    }
 }
 
 /// AD-HOC: Has the assigned nodes of `slot`, a slot of the shadow tree of `shadow_root`, recomputed before they are

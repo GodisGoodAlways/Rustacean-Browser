@@ -45,7 +45,7 @@ void SlottableMixin::set_assigned_slot(Node& node, GC::Ptr<HTML::HTMLSlotElement
     else
         as<Text>(node).set_assigned_slot_in_core({}, assigned_slot.ptr());
     if (node.document().may_have_blocking_wheel_event_listener())
-        node.update_inside_blocking_wheel_event_handler_state_for_subtree();
+        RustFFI::rust_dom_update_blocking_wheel_event_handler_state_for_subtree(&node);
     if (auto* element = as_if<Element>(node))
         node.document().note_element_assigned_slot_changed(*element);
 }

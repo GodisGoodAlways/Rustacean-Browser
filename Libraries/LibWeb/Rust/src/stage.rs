@@ -244,6 +244,7 @@ ffi_entry!(crate::dom::top_layer::MainThreadFfiEntry);
 ffi_entry!(crate::dom::fullscreen::MainThreadFfiEntry);
 ffi_entry!(crate::dom::element::MainThreadFfiEntry);
 ffi_entry!(crate::dom::editability::MainThreadFfiEntry);
+ffi_entry!(crate::dom::blocking_wheel_handlers::MainThreadFfiEntry);
 ffi_entry!(crate::dom::xpath::MainThreadFfiEntry);
 ffi_entry!(crate::dom::element_tree_positions::MainThreadFfiEntry);
 ffi_entry!(crate::mathml::MainThreadFfiEntry);

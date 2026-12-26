@@ -32,19 +32,20 @@ use ak::fly_string_raw;
 use libgc_api::member::store_member;
 use smallvec::SmallVec;
 
+use super::blocking_wheel_handlers;
 use super::dispatch;
 use super::event_target::EVENT_TARGET_IS_WINDOW;
 use super::event_target::EventTargetCell;
 use super::event_target::EventTargetRef;
 use super::event_target::RawEventTargetRef;
 use super::event_target::RustEventTargetCore;
-use super::layout_invalidation::set_needs_to_record_display_list_and_hit_test;
+use super::layout_invalidation::{set_needs_repaint, set_needs_to_record_display_list_and_hit_test};
 use super::node::NodeCell;
 use super::node::compress;
 use super::node::decompress;
 use super::node::heap_region_base;
 use super::node_class::NodeClassId;
-use super::node_core::NodePointer;
+use super::node_core::{DOCUMENT_MAY_HAVE_BLOCKING_WHEEL_EVENT_LISTENER, NodePointer};
 use super::node_ref::NodeRef;
 use super::node_ref::RawNodeRef;
 use super::node_ref::RawNullableNodeRef;
@@ -455,7 +456,6 @@ unsafe extern "C" {
     fn web_page_request_rendering_update(document: RawNodeRef);
     fn web_page_update_needs_beforeunload_check(document: RawNodeRef);
     fn web_dom_document_of_event_target(target: RawEventTargetRef) -> RawNullableNodeRef;
-    fn web_dom_update_blocking_wheel_event_handler_state_for_subtree(node: RawNodeRef);
 }
 
 fn invalidate_compositor_wheel_event_listener_state(
@@ -466,8 +466,10 @@ fn invalidate_compositor_wheel_event_listener_state(
     if let Some(node) = target.as_node() {
         // The document remembers that a blocking listener lives in it, so that a node arriving
         // under this one later derives the state it inherits.
-        // SAFETY: The node is live.
-        unsafe { web_dom_update_blocking_wheel_event_handler_state_for_subtree(node) };
+        node.document_core()
+            .add_flags(DOCUMENT_MAY_HAVE_BLOCKING_WHEEL_EVENT_LISTENER);
+        blocking_wheel_handlers::update_state_for_subtree(main_thread, node);
+        set_needs_repaint(main_thread, node);
     } else {
         set_needs_to_record_display_list_and_hit_test(main_thread, document);
     }
@@ -768,7 +770,7 @@ pub(super) fn has_non_passive_listener(target: &EventTargetRef, type_raw: usize)
     })
 }
 
-/// What C++ asks of the event listener list of a target, see rust_dom_event_listener_list_has().
+/// What is asked of the event listener list of a target, see [`event_listener_list_has`].
 #[repr(u8)]
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum EventListenerQuery {
@@ -796,7 +798,12 @@ pub unsafe extern "C" fn rust_dom_event_listener_list_has(
     let main_thread = unsafe { main_thread() };
     // SAFETY: The target is live.
     let target = unsafe { EventTargetRef::from_cell(target, &main_thread) };
-    let Some(list) = listener_list(&target) else {
+    event_listener_list_has(&target, query, type_raw)
+}
+
+/// Whether the event listener list of `target` has a listener `query` asks for, of type `type_raw` if it names one.
+pub(super) fn event_listener_list_has(target: &EventTargetRef, query: EventListenerQuery, type_raw: usize) -> bool {
+    let Some(list) = listener_list(target) else {
         return false;
     };
     (0..list.len()).any(|index| {

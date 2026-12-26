@@ -186,13 +186,6 @@ Node* RustFFI::web_dom_document_of_event_target(EventTarget* target)
     return nullptr;
 }
 
-void RustFFI::web_dom_update_blocking_wheel_event_handler_state_for_subtree(Node* node)
-{
-    node->document().set_may_have_blocking_wheel_event_listener();
-    node->update_inside_blocking_wheel_event_handler_state_for_subtree();
-    node->set_needs_repaint();
-}
-
 bool web_dom_inline_event_handler_is_blocked(Node* element, size_t value)
 {
     auto blocked = ContentSecurityPolicy::should_elements_inline_type_behavior_be_blocked_by_content_security_policy(
