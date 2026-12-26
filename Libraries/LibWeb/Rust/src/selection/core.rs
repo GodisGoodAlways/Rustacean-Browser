@@ -548,7 +548,7 @@ impl SelectionCore {
         Ok(())
     }
 
-    fn contains_node_steps(
+    pub(crate) fn contains_node_steps(
         &self,
         main_thread: &MainThread<'_>,
         node: NodeRef,

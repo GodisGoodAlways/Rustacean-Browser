@@ -196,6 +196,7 @@ enum class InvalidateLayoutTreeReason {
     X(DocumentSetDesignMode, false)                 \
     X(DumpDisplayList, false)                       \
     X(ElementCheckVisibility, false)                \
+    X(ElementFocusableAreaRendering, false)         \
     X(ElementClientHeight, true)                    \
     X(ElementClientWidth, true)                     \
     X(ElementGetClientRects, true)                  \

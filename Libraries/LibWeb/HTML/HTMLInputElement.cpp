@@ -1258,3 +1258,14 @@ void web_html_input_element_set_files(HTMLInputElement* element, Bindings::RustI
 }
 
 }
+
+// NB: What the focus change steps of the input element, which libweb_rust runs, ask of C++, see
+//     Rust/src/html/input_state.rs.
+namespace Web::DOM::RustFFI {
+
+extern "C" void web_html_input_element_focus_changed(Node* input, bool has_focus)
+{
+    as<HTML::HTMLInputElement>(*input).focus_changed(has_focus);
+}
+
+}

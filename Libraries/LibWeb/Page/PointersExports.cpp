@@ -52,26 +52,6 @@ void web_page_content_pointers(DOM::Node* node, ContentPointers& content)
     }
 }
 
-GC::ForeignCell* web_page_event_handler_of_document(DOM::Node* document)
-{
-    auto navigable = as<DOM::Document>(*document).navigable();
-    if (!navigable || navigable->active_document().ptr() != document)
-        return nullptr;
-    return &navigable->event_handler().pointers();
-}
-
-GC::ForeignCell* web_page_key_input_facts(DOM::Node* node, DOM::RustFFI::KeyInputFacts* facts)
-{
-    auto& document = as<DOM::Document>(*node);
-    auto& page = document.page();
-    *facts = {
-        .focused_navigable = bit_cast<size_t>(page.focused_navigable().ptr()),
-        .fully_active = document.is_fully_active(),
-    };
-    auto hosted_navigable = page.hosted_focused_navigable();
-    return hosted_navigable ? &hosted_navigable->event_handler().pointers() : nullptr;
-}
-
 void web_page_note_press_event(DOM::Document* document, PressEvent event)
 {
     auto navigable = document->navigable();

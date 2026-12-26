@@ -1010,7 +1010,7 @@ void EventHandler::process_auto_scroll(double frame_timestamp)
 void EventHandler::cancel_keyboard_activation()
 {
     if (m_keyboard_activation_target)
-        DOM::RustFFI::rust_html_set_being_activated(m_keyboard_activation_target.ptr(), false);
+        CSS::StyleEngineFFI::rust_html_set_being_activated(m_keyboard_activation_target.ptr().ptr(), false);
     m_keyboard_activation_target = nullptr;
 }
 
@@ -1078,7 +1078,7 @@ DOM::Node* EventHandler::keyboard_activation_target(EventHandler* handler, DOM::
     case DOM::RustFFI::KeyboardActivationStep::Set: {
         auto& activation_target = as<DOM::Element>(*element);
         handler->m_keyboard_activation_target = activation_target;
-        DOM::RustFFI::rust_html_set_being_activated(&activation_target, true);
+        CSS::StyleEngineFFI::rust_html_set_being_activated(&activation_target, true);
         return nullptr;
     }
     case DOM::RustFFI::KeyboardActivationStep::Take: {

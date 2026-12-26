@@ -260,7 +260,7 @@ double run_image_step(DOM::Node* node, DOM::RustFFI::ImageStep step, size_t stri
 
 namespace Web::DOM::RustFFI {
 
-void web_html_repaint_images_associated_with_area(Node* area)
+extern "C" void web_html_repaint_images_associated_with_area(Node* area)
 {
     HTML::repaint_images_associated_with_area(as<HTML::HTMLElement>(*area));
 }
