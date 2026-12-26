@@ -32,18 +32,24 @@ use crate::dom::hooks;
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
+use crate::dom::node_ref::RawNodeRef;
 use crate::dom::prefix::CONTENT_EDITABLE_STATE_FALSE;
 use crate::dom::prefix::CONTENT_EDITABLE_STATE_INHERIT;
 use crate::dom::prefix::CONTENT_EDITABLE_STATE_PLAINTEXT_ONLY;
 use crate::dom::prefix::CONTENT_EDITABLE_STATE_TRUE;
+use crate::dom::qualified_name::QualifiedNameImpl;
 use crate::dom::rare_extras::rare_extras;
 use crate::dom::strings::BorrowedString;
 use crate::dom::strings::units_equal_ascii;
 use crate::html::form_controls::is_disabled_form_control;
 use crate::html::form_owner::form_owner;
 use crate::html::form_owner::is_form_associated_custom_element;
+use crate::html::link::blocking_tokens_contain_render;
+use crate::html::link::is_potentially_render_blocking;
 use crate::html::microsyntaxes::parse_non_negative_integer_units;
 use crate::html::presentational_hints::attribute;
+use crate::html::style_element::is_render_blocking;
+use crate::html::style_element::unblock_rendering;
 use crate::stage::MainThread;
 
 crate::stage::main_thread_ffi_entries!(without_host);
@@ -928,4 +934,40 @@ pub unsafe extern "C" fn rust_html_used_autocorrection_state(element: &NodeCell)
 /// https://html.spec.whatwg.org/multipage/custom-elements.html#attached-internals
 pub(crate) fn attached_internals(element: NodeRef) -> Option<NonNull<c_void>> {
     rare_extras(element)?.rarer()?.attached_internals.get()
+}
+
+unsafe extern "C" {
+    fn web_dom_document_input_method_context_changed(document: RawNodeRef);
+}
+
+/// Tells the UI that the input method state of `document` changed, as the input mode of its focused area changed.
+pub(crate) fn input_method_context_changed(document: NodeRef) {
+    // SAFETY: The document is live.
+    unsafe { web_dom_document_input_method_context_changed(document) };
+}
+
+/// The attribute change steps of every HTML element for a change to its attribute named `name`, from `old_value` to
+/// `value`, where `value_changed` says whether they differ.
+// NB: The other HTML element attribute change steps are still C++'s, in HTMLElement::attribute_changed(), until the
+//     HTMLElement port moves them here.
+pub(crate) fn attribute_change_steps(
+    main_thread: &mut MainThread<'_>,
+    element: NodeRef,
+    name: &QualifiedNameImpl,
+    old_value: Option<Utf16StringUnits<'_>>,
+    _value: Option<Utf16StringUnits<'_>>,
+    value_changed: bool,
+) {
+    // 8. If localName is "blocking", oldValue is not value, and element is render-blocking but is no longer potentially
+    //    render-blocking, then unblock rendering on element.
+    // AD-HOC: An element that was not potentially render-blocking before the change is in the set for another reason,
+    //         which the change does not take away. See stylesheet_linked_resource_fetch_setup_steps().
+    if name.local_name().raw_identity() == ak::fly_string_raw!("blocking")
+        && value_changed
+        && is_render_blocking(element)
+        && !is_potentially_render_blocking(main_thread, element)
+        && old_value.is_some_and(blocking_tokens_contain_render)
+    {
+        unblock_rendering(element);
+    }
 }

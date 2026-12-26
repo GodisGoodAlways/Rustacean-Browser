@@ -887,6 +887,8 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
     ];
     for (rust_name, cpp_name) in [
         ("NodeCell", "Web::DOM::Node"),
+        ("EntryNode", "Web::DOM::Node const*"),
+        ("EntryEventTarget", "Web::DOM::EventTarget const*"),
         ("NodeRef", "GC::Ref<Web::DOM::Node>"),
         ("NullableNodeRef", "GC::Ptr<Web::DOM::Node>"),
         ("RustUrl", "URL::FFI::RustUrl"),

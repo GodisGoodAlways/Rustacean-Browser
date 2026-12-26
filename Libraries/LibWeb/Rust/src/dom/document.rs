@@ -36,18 +36,22 @@ use super::node_core::DOCUMENT_IS_HTML_DOCUMENT;
 use super::node_objects::DocumentObject;
 use super::node_objects::PayloadObject;
 use super::node_ref::NodeRef;
+use super::node_ref::RawNodeRef;
 use super::pre_insert::PreInsertValidity;
 use super::qualified_name::ValidationContext;
 use super::qualified_name::is_valid_element_local_name;
 use super::qualified_name::validate_and_extract;
 use super::rooted_nodes::RootedNodes;
 use super::strings::BorrowedString;
+use super::strings::FlyStringField;
 use crate::domurl;
 use crate::encoding_detection::standardized_encoding;
 use crate::html::custom_element_registry::CustomElementRegistry;
+use crate::html::form_owner;
 use crate::html::parser::utf16_view_from_ffi;
 use crate::namespace;
 use crate::stage::MainThread;
+use crate::svg::referrers;
 
 crate::stage::main_thread_ffi_entries!(without_host);
 
@@ -59,6 +63,8 @@ unsafe extern "C" {
     fn web_dom_document_content_type_is_xhtml(document: NonNull<NodeCell>) -> bool;
     fn web_dom_document_is_temporary_for_fragment_parsing(document: NonNull<NodeCell>) -> bool;
     fn web_dom_document_shared_element_data_cache(document: NonNull<NodeCell>) -> *mut core::ffi::c_void;
+    /// Marks the SVG paint resources of the document as changed, see Document::note_svg_paint_resources_changed().
+    fn web_dom_document_note_svg_paint_resources_changed(document: RawNodeRef);
 }
 
 /// The initial attribute lists a document keeps for its elements to share.
@@ -70,6 +76,30 @@ pub(crate) fn shared_element_data_cache(document: NodeRef) -> *mut core::ffi::c_
 pub(crate) fn is_temporary_document_for_fragment_parsing(document: NodeRef) -> bool {
     // SAFETY: The document is live.
     unsafe { web_dom_document_is_temporary_for_fragment_parsing(document.cell().into()) }
+}
+
+pub(super) fn element_id_changed(
+    main_thread: &mut MainThread<'_>,
+    document: NodeRef,
+    element: NodeRef,
+    old_id: Option<ak::Utf16FlyString>,
+) {
+    form_owner::reset_form_owners_after_id_change(main_thread, document);
+
+    let new_id = id_of(element);
+    // SAFETY: The document is live.
+    unsafe { web_dom_document_note_svg_paint_resources_changed(document) };
+    if let Some(old_id) = old_id {
+        referrers::resource_id_changed(main_thread, document, &old_id);
+    }
+    if let Some(new_id) = new_id {
+        referrers::resource_id_changed(main_thread, document, &new_id);
+    }
+}
+
+fn id_of(element: NodeRef) -> Option<ak::Utf16FlyString> {
+    let core = element.element_core().expect("only an element has an ID");
+    core.id().map(FlyStringField::to_fly_string)
 }
 
 /// https://dom.spec.whatwg.org/#dictdef-elementcreationoptions

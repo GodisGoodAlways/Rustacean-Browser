@@ -1056,7 +1056,7 @@ fn for_each_marked_text(spelling: &Spelling, document: NodeRef, texts: &mut Root
 }
 
 // https://html.spec.whatwg.org/multipage/interaction.html#spelling-and-grammar-checking
-fn did_change_checking_state(main_thread: &mut MainThread<'_>, element: NodeRef) {
+pub(crate) fn did_change_checking_state(main_thread: &mut MainThread<'_>, element: NodeRef) {
     let document = element.document();
     let Some(spelling) = spelling_of(&document) else {
         return;
@@ -1157,18 +1157,6 @@ pub unsafe extern "C" fn rust_editing_did_check_spelling(
     let tasks = did_check_spelling(&mut main_thread, document, request_id, errors.as_slice());
     crate::editing::document_editing::update_follows_caret(document);
     tasks
-}
-
-/// Tells the spellchecker of the document of `element` that whether its text is checked may have changed.
-///
-/// # Safety
-///
-/// The element must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_editing_did_change_checking_state(element: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { main_thread_and_node(element) };
-    did_change_checking_state(&mut main_thread, element);
 }
 
 /// Whether the spellchecker of `document` has nothing queued or in flight.

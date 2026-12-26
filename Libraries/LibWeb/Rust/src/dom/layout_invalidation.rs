@@ -20,9 +20,26 @@ pub enum LayoutUpdateReason {
     MathMLAttributeChange,
 }
 
+/// The reasons of C++'s SetNeedsLayoutTreeUpdateReason that Rust uses.
+#[repr(u8)]
+#[derive(Clone, Copy)]
+#[allow(
+    dead_code,
+    reason = "C++ maps every reason, and the ports that use some of them come with later changes"
+)]
+pub enum LayoutTreeUpdateReason {
+    CharacterDataReplaceData,
+    NodeInsertBefore,
+    NodeInsertBeforeWithDisplayContents,
+    NodeRemove,
+    StyleChange,
+    TableCellSpanAttribute,
+    WhitespaceTextBoxChange,
+}
+
 unsafe extern "C" {
     fn web_dom_set_needs_layout_update(node: RawNodeRef, reason: LayoutUpdateReason);
-    fn web_dom_set_needs_layout_tree_update(node: RawNodeRef);
+    fn web_dom_set_needs_layout_tree_update(node: RawNodeRef, reason: LayoutTreeUpdateReason);
     fn web_dom_set_needs_repaint(node: RawNodeRef);
     fn web_dom_document_set_needs_to_record_display_list_and_hit_test(document: RawNodeRef);
 }
@@ -32,9 +49,9 @@ pub(crate) fn set_needs_layout_update(_: &mut MainThread<'_>, node: NodeRef, rea
     unsafe { web_dom_set_needs_layout_update(node, reason) };
 }
 
-pub(crate) fn set_needs_layout_tree_update(_: &mut MainThread<'_>, node: NodeRef) {
+pub(crate) fn set_needs_layout_tree_update(_: &mut MainThread<'_>, node: NodeRef, reason: LayoutTreeUpdateReason) {
     // SAFETY: The node is live.
-    unsafe { web_dom_set_needs_layout_tree_update(node) };
+    unsafe { web_dom_set_needs_layout_tree_update(node, reason) };
 }
 
 pub(crate) fn set_needs_repaint(_: &mut MainThread<'_>, node: NodeRef) {

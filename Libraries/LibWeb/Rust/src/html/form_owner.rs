@@ -773,7 +773,7 @@ pub(crate) fn form_attribute_changed(main_thread: &mut MainThread<'_>, element: 
     reset_form_owner(main_thread, element);
 }
 
-/// Resets the form owners of the elements with a form attribute of `document`, whose elements' IDs changed, for C++.
+/// Resets the form owners of the elements with a form attribute of `document`, whose elements' IDs changed.
 ///
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#association-of-controls-and-forms:category-listed-4
 /// When a listed form-associated element has a form attribute and the ID of any of the elements in the tree changes,
@@ -782,6 +782,11 @@ pub(crate) fn form_attribute_changed(main_thread: &mut MainThread<'_>, element: 
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#association-of-controls-and-forms:category-listed-5
 /// When a listed form-associated element has a form attribute and an element with an ID is inserted into or removed
 /// from the Document, then the user agent must reset the form owner of that form-associated element.
+pub(crate) fn reset_form_owners_after_id_change(main_thread: &mut MainThread<'_>, document: NodeRef) {
+    reset_form_owners_of_elements_with_form_attribute(main_thread, document, |_| true);
+}
+
+/// Resets the form owners of the elements with a form attribute of `document`, whose elements' IDs changed, for C++.
 ///
 /// # Safety
 ///
@@ -790,7 +795,7 @@ pub(crate) fn form_attribute_changed(main_thread: &mut MainThread<'_>, element: 
 pub unsafe extern "C" fn rust_html_reset_form_owners_of_elements_with_form_attribute(document: &NodeCell) {
     // SAFETY: Guaranteed by the caller.
     let (mut main_thread, document) = unsafe { main_thread_and_node(document) };
-    reset_form_owners_of_elements_with_form_attribute(&mut main_thread, document, |_| true);
+    reset_form_owners_after_id_change(&mut main_thread, document);
 }
 
 /// Resets the form owners of the elements with a form attribute of `document` after `subtree` moved: all of them where

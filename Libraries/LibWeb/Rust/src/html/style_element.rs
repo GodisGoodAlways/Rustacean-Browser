@@ -44,6 +44,7 @@ use crate::dom::queries::child_text_content;
 use crate::dom::strings::BorrowedString;
 use crate::editing::document_editing::WeakNode;
 use crate::html::link::HeldSheet;
+use crate::html::link::is_potentially_render_blocking;
 use crate::html::presentational_hints::attribute;
 use crate::html::script;
 use crate::stage::MainThread;
@@ -394,11 +395,8 @@ fn create_the_associated_css_style_sheet(
     // 8. If element's media attribute's value matches the environment and element is potentially render-blocking, then
     //    block rendering on element.
     let mut keep_render_blocking = false;
-    // SAFETY: The element is live.
-    if core.has(STYLE_SHEET_MEDIA_MATCHES_ENVIRONMENT)
-        && unsafe { script::web_dom_element_is_potentially_render_blocking(element.cell().into()) }
-    {
-        // SAFETY: As above.
+    if core.has(STYLE_SHEET_MEDIA_MATCHES_ENVIRONMENT) && is_potentially_render_blocking(main_thread, element) {
+        // SAFETY: The element is live.
         unsafe { script::web_dom_element_block_rendering(element.cell().into()) };
         keep_render_blocking = true;
     }
@@ -699,17 +697,9 @@ pub unsafe extern "C" fn rust_html_style_element_critical_subresources_task(
     critical_subresources_task(&mut main_thread, element, success, style_sheet_update_generation);
 }
 
-/// Whether `element`, an HTML style element, is implicitly potentially render-blocking.
 /// https://html.spec.whatwg.org/multipage/semantics.html#the-style-element
-///
-/// # Safety
-///
-/// The element must be a live HTML style element, and the call made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_style_is_implicitly_potentially_render_blocking(element: &NodeCell) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { main_thread_and_node(element) };
+pub(super) fn is_implicitly_potentially_render_blocking(main_thread: &mut MainThread<'_>, element: NodeRef) -> bool {
     // A style element is implicitly potentially render-blocking if the element was created by its node document's
     // parser.
-    style_core(&mut main_thread, element).parser_document() == Some(element.document())
+    style_core(main_thread, element).parser_document() == Some(element.document())
 }

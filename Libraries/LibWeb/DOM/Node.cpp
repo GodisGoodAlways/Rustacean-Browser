@@ -2087,9 +2087,27 @@ void RustFFI::web_dom_set_needs_layout_update(Node* node, LayoutUpdateReason rea
     }());
 }
 
-void RustFFI::web_dom_set_needs_layout_tree_update(Node* node)
+void RustFFI::web_dom_set_needs_layout_tree_update(Node* node, LayoutTreeUpdateReason reason)
 {
-    node->set_needs_layout_tree_update(true, SetNeedsLayoutTreeUpdateReason::StyleChange);
+    node->set_needs_layout_tree_update(true, [&] {
+        switch (reason) {
+        case LayoutTreeUpdateReason::CharacterDataReplaceData:
+            return SetNeedsLayoutTreeUpdateReason::CharacterDataReplaceData;
+        case LayoutTreeUpdateReason::NodeInsertBefore:
+            return SetNeedsLayoutTreeUpdateReason::NodeInsertBefore;
+        case LayoutTreeUpdateReason::NodeInsertBeforeWithDisplayContents:
+            return SetNeedsLayoutTreeUpdateReason::NodeInsertBeforeWithDisplayContents;
+        case LayoutTreeUpdateReason::NodeRemove:
+            return SetNeedsLayoutTreeUpdateReason::NodeRemove;
+        case LayoutTreeUpdateReason::StyleChange:
+            return SetNeedsLayoutTreeUpdateReason::StyleChange;
+        case LayoutTreeUpdateReason::TableCellSpanAttribute:
+            return SetNeedsLayoutTreeUpdateReason::TableCellSpanAttribute;
+        case LayoutTreeUpdateReason::WhitespaceTextBoxChange:
+            return SetNeedsLayoutTreeUpdateReason::WhitespaceTextBoxChange;
+        }
+        VERIFY_NOT_REACHED();
+    }());
 }
 
 void RustFFI::web_dom_set_needs_repaint(Node* node)
