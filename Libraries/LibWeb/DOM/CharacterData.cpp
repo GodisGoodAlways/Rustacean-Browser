@@ -127,15 +127,8 @@ void RustCharacterDataHooks::character_data_replaced(Node* node, size_t old_raw_
     auto& character_data = static_cast<CharacterData&>(*node);
     auto old_data = Utf16String::from_raw(old_raw_data);
 
-    // NB: libweb_rust queues the mutation record of step 4 before this, see Rust/src/dom/character_data.rs.
-
-    // 12. If node’s parent is non-null, then run the children changed steps for node’s parent.
-    if (steps & RustFFI::CHARACTER_DATA_RUN_CHILDREN_CHANGED_STEPS) {
-        if (auto* parent = character_data.parent()) {
-            Node::ChildrenChangedMetadata metadata { Node::ChildrenChangedMetadata::Type::Mutation, character_data };
-            parent->children_changed(metadata);
-        }
-    }
+    // NB: libweb_rust queues the mutation record of step 4 and runs the children changed steps before this, see
+    //     Rust/src/dom/character_data.rs.
 
     if (steps & RustFFI::CHARACTER_DATA_WRITING_SUGGESTION_SELECTION_CHECK)
         Editing::queue_editing_tasks(character_data.document(), RustFFI::EDITING_TASK_WRITING_SUGGESTION_SELECTION_CHECK);

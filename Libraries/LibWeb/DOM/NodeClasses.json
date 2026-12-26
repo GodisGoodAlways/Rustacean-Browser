@@ -42,12 +42,10 @@
                     "HTML::HTMLDListElement": "shell",
                     "HTML::HTMLDataElement": "shell",
                     "HTML::HTMLDataListElement": [
-                        "shell",
-                        "children changed steps"
+                        "shell"
                     ],
                     "HTML::HTMLDetailsElement": [
-                        "shell",
-                        "children changed steps"
+                        "shell"
                     ],
                     "HTML::HTMLDialogElement": [
                         "shell",
@@ -56,8 +54,7 @@
                     "HTML::HTMLDirectoryElement": "shell",
                     "HTML::HTMLDivElement": "shell",
                     "HTML::HTMLFieldSetElement": [
-                        "shell",
-                        "children changed steps"
+                        "shell"
                     ],
                     "HTML::HTMLFontElement": "shell",
                     "HTML::HTMLFormElement": [
@@ -66,15 +63,13 @@
                         "named properties"
                     ],
                     "HTML::HTMLFrameSetElement": [
-                        "shell",
-                        "children changed steps"
+                        "shell"
                     ],
                     "HTML::HTMLHRElement": "shell",
                     "HTML::HTMLHeadElement": "shell",
                     "HTML::HTMLHeadingElement": "shell",
                     "HTML::HTMLHtmlElement": [
-                        "shell",
-                        "children changed steps"
+                        "shell"
                     ],
                     "HTML::HTMLImageElement": [
                         "shell",
@@ -115,8 +110,7 @@
                     "HTML::HTMLOptGroupElement": "shell",
                     "HTML::HTMLOptionElement": [
                         "shell",
-                        "inlines",
-                        "children changed steps"
+                        "inlines"
                     ],
                     "HTML::HTMLOutputElement": "shell",
                     "HTML::HTMLParagraphElement": "shell",
@@ -129,18 +123,14 @@
                     "HTML::HTMLQuoteElement": "shell",
                     "HTML::HTMLScriptElement": [
                         "shell",
-                        "post-connection steps",
-                        "children changed steps",
                         "adopting steps"
                     ],
                     "HTML::HTMLSelectElement": [
                         "shell",
-                        "inlines",
-                        "children changed steps"
+                        "inlines"
                     ],
                     "HTML::HTMLSelectedContentElement": [
-                        "shell",
-                        "post-connection steps"
+                        "shell"
                     ],
                     "HTML::HTMLSlotElement": [
                         "shell",
@@ -153,7 +143,6 @@
                     "HTML::HTMLSpanElement": "shell",
                     "HTML::HTMLStyleElement": [
                         "shell",
-                        "children changed steps",
                         "adopting steps"
                     ],
                     "HTML::HTMLSummaryElement": [
@@ -172,8 +161,7 @@
                     "HTML::HTMLTextAreaElement": {},
                     "HTML::HTMLTimeElement": "shell",
                     "HTML::HTMLTitleElement": [
-                        "shell",
-                        "children changed steps"
+                        "shell"
                     ],
                     "HTML::HTMLTrackElement": [
                         "shell"
@@ -183,17 +171,14 @@
                     "HTML::NavigableContainer": {
                         "HTML::HTMLEmbedElement": [
                             "shell",
-                            "post-connection steps",
                             "adopting steps"
                         ],
                         "HTML::HTMLFrameElement": [
-                            "shell",
-                            "post-connection steps"
+                            "shell"
                         ],
                         "HTML::HTMLIFrameElement": [
                             "shell",
-                            "inlines",
-                            "post-connection steps"
+                            "inlines"
                         ],
                         "HTML::HTMLObjectElement": [
                             "shell",
@@ -282,8 +267,7 @@
                         "SVG::SVGMaskElement": "shell",
                         "SVG::SVGSVGElement": [
                             "shell",
-                            "adopting steps",
-                            "children changed steps"
+                            "adopting steps"
                         ],
                         "SVG::SVGSwitchElement": "shell",
                         "SVG::SVGSymbolElement": "shell",
@@ -310,19 +294,15 @@
                     ],
                     "SVG::SVGScriptElement": [
                         "shell",
-                        "post-connection steps",
-                        "children changed steps",
                         "adopting steps"
                     ],
                     "SVG::SVGStopElement": "shell",
                     "SVG::SVGStyleElement": [
                         "shell",
-                        "children changed steps",
                         "adopting steps"
                     ],
                     "SVG::SVGTitleElement": [
-                        "shell",
-                        "children changed steps"
+                        "shell"
                     ]
                 }
             }

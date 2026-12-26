@@ -36,7 +36,6 @@ use super::node_ref::RawNodeRef;
 use super::node_ref::RawNullableNodeRef;
 use super::qualified_name::QualifiedNameImpl;
 use super::range::RangeCell;
-use super::steps::children_changed_steps_do_nothing;
 use super::steps::element_has_list_owner;
 use crate::css::css_pixels::{CssPixelPoint, FfiCssPixelPoint};
 use crate::css::declaration_block::{DeclarationBlock, SharedDeclarationBlock};
@@ -69,11 +68,9 @@ pub enum IsSubtreeRoot {
     Yes,
 }
 
-/// What inserts nodes, which decides the steps of inserting that the C++ side leaves out. Each kind has callbacks of its
-/// own, see InsertionHooks, which the Rust side picks through an Inserter when it is compiled.
-#[repr(u8)]
+/// What inserts nodes, which decides the steps of inserting that are left out.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum InsertionKind {
+pub(crate) enum InsertionKind {
     /// The DOM's algorithms, which run every step.
     Dom,
     /// The HTML or XML parser, which inserts one node it has just created into a tree the style engine does not track.
@@ -84,7 +81,7 @@ pub enum InsertionKind {
     Parser,
 }
 
-/// The kind of insertion code is compiled for, which picks the callbacks it calls.
+/// The kind of insertion code is compiled for.
 pub(crate) trait Inserter {
     const KIND: InsertionKind;
 }
@@ -223,21 +220,10 @@ pub struct SlotHooks {
     pub shadow_root_needs_slot_assignment: unsafe extern "C" fn(shadow_root: RawNodeRef),
 }
 
-/// The callbacks of one kind of insertion, see InsertionKind.
-#[repr(C)]
-pub struct InsertionHooks {
-    /// See [`end_insertion`].
-    pub end_insertion: unsafe extern "C" fn(parent: RawNodeRef, node: RawNodeRef, nodes: ak::Span<'_, NodeRef>),
-}
-
 /// The callbacks, as DOM/Node.cpp registers them. Each takes the nodes it acts on as DOM::Node pointers, null only
 /// where a RawNullableNodeRef may be.
 #[repr(C)]
 pub struct DomHooks {
-    /// The callbacks of InsertionKind::Dom.
-    pub insertion: InsertionHooks,
-    /// The callbacks of InsertionKind::Parser.
-    pub parser_insertion: InsertionHooks,
     /// See [`begin_insertion`].
     pub begin_insertion: unsafe extern "C" fn(parent: RawNodeRef, node: RawNullableNodeRef),
     /// See [`with_subtree_insertion_scope`].
@@ -258,16 +244,14 @@ pub struct DomHooks {
         node: RawNodeRef,
         any_node_has_post_connection_steps: &mut bool,
     ),
-    /// See [`run_post_connection_steps`].
-    pub run_post_connection_steps: unsafe extern "C" fn(nodes: ak::Span<'_, NodeRef>),
     /// See [`schedule_list_item_renumbering`].
     pub schedule_list_item_renumbering: unsafe extern "C" fn(list_item: RawNodeRef),
     /// See [`schedule_list_item_renumbering_for_list_owner`].
     pub schedule_list_item_renumbering_for_list_owner: unsafe extern "C" fn(element: RawNodeRef),
     /// See [`begin_removing_all_children`].
     pub begin_removing_all_children: unsafe extern "C" fn(parent: RawNodeRef) -> ChildrenRemoval,
-    /// See [`end_removing_all_children`].
-    pub end_removing_all_children: unsafe extern "C" fn(parent: RawNodeRef),
+    /// See [`tell_pointers_of_removal`].
+    pub tell_pointers_of_removal: unsafe extern "C" fn(old_parent: RawNodeRef),
     /// See [`prepare_removal`].
     pub prepare_removal: unsafe extern "C" fn(
         node: RawNodeRef,
@@ -281,9 +265,6 @@ pub struct DomHooks {
         old_assigned_slot: RawNullableNodeRef,
         facts: RemovalFacts,
     ),
-    /// See [`finish_removal`].
-    pub finish_removal:
-        unsafe extern "C" fn(node: RawNodeRef, parent: RawNodeRef, old_previous_sibling: RawNullableNodeRef),
     /// See [`preserve_main_world_wrapper`].
     pub preserve_main_world_wrapper: unsafe extern "C" fn(node: RawNodeRef),
     /// The callbacks of cloning a node.
@@ -880,7 +861,6 @@ pub struct PresentationalHintHooks {
 // What the character_data_replaced hook runs, a bit each in its steps byte.
 
 /// Run the children changed steps for the node's parent.
-pub const CHARACTER_DATA_RUN_CHILDREN_CHANGED_STEPS: u8 = 1 << 1;
 /// The data is not what it was, so its style, its layout and its version move.
 pub const CHARACTER_DATA_DATA_CHANGED: u8 = 1 << 2;
 /// The writing suggestion of the document showed in the node, so queue the check whether the caret is still at it, see
@@ -908,15 +888,6 @@ struct RegisteredHooks(UnsafeCell<Option<&'static DomHooks>>);
 unsafe impl Sync for RegisteredHooks {}
 
 static HOOKS: RegisteredHooks = RegisteredHooks(UnsafeCell::new(None));
-
-#[inline(always)]
-fn insertion_hooks<I: Inserter>(main_thread: &mut MainThread<'_>) -> &'static InsertionHooks {
-    let hooks = hooks(main_thread);
-    match I::KIND {
-        InsertionKind::Dom => &hooks.insertion,
-        InsertionKind::Parser => &hooks.parser_insertion,
-    }
-}
 
 /// Tells the editing history of `document`, if it has one, of a mutation, and answers whether its style engine may have
 /// deferred a style change event to consume before one.
@@ -1155,19 +1126,6 @@ pub(crate) fn begin_insertion(main_thread: &mut MainThread<'_>, parent: NodeRef,
     }
     // SAFETY: The callback is called on the main thread with live nodes, which the caller roots.
     unsafe { (hooks(main_thread).begin_insertion)(parent, node.into()) }
-}
-
-/// Step 12 of inserting nodes, for `nodes`, the nodes of staticNodeList whose class has post-connection steps: runs
-/// the post-connection steps with each node that is connected as its turn comes. The callback roots the nodes before it
-/// runs any step.
-/// https://dom.spec.whatwg.org/#concept-node-insert
-///
-/// Can run script, allocate and change the tree.
-#[inline]
-pub(crate) fn run_post_connection_steps(main_thread: &mut MainThread<'_>, nodes: &[NodeRef]) {
-    // SAFETY: The callback is called on the main thread with live nodes, which it roots before anything can collect
-    //         them.
-    unsafe { (hooks(main_thread).run_post_connection_steps)(ak::Span::new(nodes)) }
 }
 
 /// Schedules renumbering for the first li element in a DOM insertion.
@@ -3402,38 +3360,6 @@ pub(crate) fn inserted_into_connected_children(
     }
 }
 
-/// Step 9 of inserting `node`, whose nodes are `nodes`, into `parent`: runs the children changed steps for `parent`.
-/// Then marks the layout tree for the inserted nodes.
-///
-/// Can run script, allocate and change the tree.
-#[inline]
-pub(crate) fn end_insertion<I: Inserter>(
-    main_thread: &mut MainThread<'_>,
-    parent: NodeRef,
-    node: NodeRef,
-    nodes: &[NodeRef],
-) {
-    if children_changed_steps_do_nothing(parent) {
-        // Only a DOM insertion into a connected parent also marks the layout tree.
-        if I::KIND == InsertionKind::Parser || !parent.is_connected() {
-            return;
-        }
-        // A new element and its children can still be waiting for style node IDs.
-        // set_needs_layout_tree_update() has nothing to mark until they arrive.
-        // An element with no installed style can't mark its own parent for display:contents.
-        if parent
-            .read(main_thread)
-            .as_element()
-            .is_some_and(|element| element.installed_style().is_none())
-            && nodes.iter().all(|node| node.core().style_node_id().is_none())
-        {
-            return;
-        }
-    }
-    // SAFETY: The callback is called on the main thread with live nodes, which the caller roots.
-    unsafe { (insertion_hooks::<I>(main_thread).end_insertion)(parent, node, ak::Span::new(nodes)) }
-}
-
 /// The steps of removing all children of `parent` that concern only `parent`, and so run once before the first child
 /// is removed: tells the editing history of the mutation and consumes the deferred style change events of the document.
 /// Answers what the removals keep across them.
@@ -3457,19 +3383,16 @@ pub(crate) fn begin_removing_all_children(main_thread: &mut MainThread<'_>, pare
     unsafe { (hooks(main_thread).begin_removing_all_children)(parent) }
 }
 
-/// The steps of removing all children of `parent` that concern only `parent`, and so run once after the last child is
-/// removed: runs the children changed steps for `parent`.
+/// Tells the pointers of the page that nodes left `old_parent`, which they may have been over.
 ///
-/// Can run script, allocate and change the tree.
+/// Allocates. Runs no script, and leaves the tree as it is.
 #[inline]
-pub(crate) fn end_removing_all_children(main_thread: &mut MainThread<'_>, parent: NodeRef) {
-    // OPTIMIZATION: The children changed steps can have nothing to do, see children_changed_steps_do_nothing(). Nor
-    //               can the steps for the targets of pointers, see DOCUMENT_STYLE_HAS_HAD_POINTER_BOUNDARY_TARGET.
-    if children_changed_steps_do_nothing(parent) && !parent.document_core().has_had_pointer_boundary_target() {
-        return;
+pub(crate) fn tell_pointers_of_removal(main_thread: &mut MainThread<'_>, old_parent: NodeRef) {
+    // OPTIMIZATION: No pointer was over a node of a document without DOCUMENT_STYLE_HAS_HAD_POINTER_BOUNDARY_TARGET.
+    if old_parent.document_core().has_had_pointer_boundary_target() {
+        // SAFETY: The callback is called on the main thread with a live node.
+        unsafe { (hooks(main_thread).tell_pointers_of_removal)(old_parent) }
     }
-    // SAFETY: The callback is called on the main thread with a live node.
-    unsafe { (hooks(main_thread).end_removing_all_children)(parent) }
 }
 
 /// The steps of removing `node` from `parent` that come before the node leaves its parent's children, but for the live
@@ -3529,26 +3452,6 @@ pub(crate) fn after_removal_unlink(
 ) {
     // SAFETY: The callback is called on the main thread with live nodes.
     unsafe { (hooks(main_thread).after_removal_unlink)(node, parent, old_assigned_slot.into(), facts) }
-}
-
-/// Step 17 of removing `node` from `parent`, whose previous sibling was `old_previous_sibling`: runs the children changed
-/// steps for `parent`.
-///
-/// Can run script, allocate and change the tree.
-#[inline]
-pub(crate) fn finish_removal(
-    main_thread: &mut MainThread<'_>,
-    node: NodeRef,
-    parent: NodeRef,
-    old_previous_sibling: Option<NodeRef>,
-) {
-    // OPTIMIZATION: The children changed steps can have nothing to do, see children_changed_steps_do_nothing(). Nor
-    //               can the steps for the targets of pointers, see DOCUMENT_STYLE_HAS_HAD_POINTER_BOUNDARY_TARGET.
-    if children_changed_steps_do_nothing(parent) && !parent.document_core().has_had_pointer_boundary_target() {
-        return;
-    }
-    // SAFETY: The callback is called on the main thread with live nodes.
-    unsafe { (hooks(main_thread).finish_removal)(node, parent, old_previous_sibling.into()) }
 }
 
 /// Preserves the wrapper of `node` in the main world, so that the node keeps the realm it was created in.

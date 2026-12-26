@@ -425,14 +425,6 @@ void SVGElement::run_cxx_insertion_steps()
     note_svg_paint_resource_description_may_have_changed();
 }
 
-void SVGElement::children_changed(ChildrenChangedMetadata const& metadata)
-{
-    Base::children_changed(metadata);
-
-    DOM::RustFFI::rust_svg_element_changed(this);
-    note_svg_paint_resource_description_may_have_changed();
-}
-
 // NB: The state of a use element and its shadow root are made in Rust, see Rust/src/svg/use_element.rs.
 void SVGElement::initialize_element()
 {
@@ -562,6 +554,15 @@ Gfx::Size<double> SVGElement::viewport_size_for_percentage_resolution(Layout::Be
     if (Layout::RustFFI::FfiSvgViewBox view_box; Layout::RustFFI::rust_svg_active_view_box(viewport_element, &view_box) && view_box.width > 0 && view_box.height > 0)
         return { view_box.width, view_box.height };
     return {};
+}
+
+}
+
+namespace Web::DOM::RustFFI {
+
+extern "C" void web_svg_element_note_paint_resource_description_may_have_changed(Node* element)
+{
+    as<Web::SVG::SVGElement>(*element).note_svg_paint_resource_description_may_have_changed();
 }
 
 }

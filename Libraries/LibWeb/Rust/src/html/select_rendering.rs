@@ -1344,23 +1344,12 @@ pub unsafe extern "C" fn rust_html_select_appearance_changed(select: &NodeCell, 
     appearance_changed(&mut main_thread, select, appearance_is_none);
 }
 
-/// Has the rendering of the select elements of `option` show its label, as text below one of its descendants changed.
-///
-/// # Safety
-///
-/// The element must be a live option element, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_option_label_may_have_changed(option: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, option) = unsafe { main_thread_and_node(option) };
-    option::update_selection_label(&mut main_thread, option);
-}
-
 /// The children changed steps of select elements.
 pub(crate) fn children_changed_steps(
     main_thread: &mut MainThread<'_>,
     select: NodeRef,
     kind: ChildrenChangeKind,
+    _: Option<NodeRef>,
     _: Option<NodeRef>,
 ) {
     // NB: A change to the data of a child of the select changes no option or optgroup child. The children changed steps

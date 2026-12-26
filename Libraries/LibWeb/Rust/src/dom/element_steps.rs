@@ -85,6 +85,7 @@ use crate::html::legend;
 use crate::html::link;
 use crate::html::map;
 use crate::html::marquee;
+use crate::html::media;
 use crate::html::meta;
 use crate::html::navigable_container;
 use crate::html::object;
@@ -138,15 +139,15 @@ pub(crate) type RemovingStep = fn(&mut MainThread<'_>, NodeRef, IsSubtreeRoot, N
 pub(crate) type MovingStep = fn(&mut MainThread<'_>, NodeRef, IsSubtreeRoot, NodeRef);
 
 /// The children changed steps of a class, which run after those of every node and every element, with the node whose
-/// children changed, the kind of the change, and the child that was removed where the change removed one child.
+/// children changed, the kind of the change, and the child that was removed and its old previous sibling where the change
+/// removed one child.
 /// https://dom.spec.whatwg.org/#concept-node-children-changed-ext
-pub(crate) type ChildrenChangedStep = fn(&mut MainThread<'_>, NodeRef, ChildrenChangeKind, Option<NodeRef>);
+pub(crate) type ChildrenChangedStep =
+    fn(&mut MainThread<'_>, NodeRef, ChildrenChangeKind, Option<NodeRef>, Option<NodeRef>);
 
-/// The kind of a change to the children of a node, laid out as C++'s DOM::Node::ChildrenChangedMetadata::Type, whose
-/// values Node.cpp asserts are these.
-#[repr(u8)]
+/// The kind of a change to the children of a node.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ChildrenChangeKind {
+pub(crate) enum ChildrenChangeKind {
     /// A child was inserted.
     Inserted,
     /// A child was removed.
@@ -237,11 +238,9 @@ pub(crate) struct ElementSteps {
     pub(crate) insertion_steps: Option<InsertionStep>,
     pub(crate) removing_steps: Option<RemovingStep>,
     pub(crate) moving_steps: Option<MovingStep>,
-    /// The post-connection steps of a class, which its C++ class forwards to, see RUST_FORWARDED_STEPS. Those of a class
-    /// that Rust has none for are those of its C++ class.
+    /// The post-connection steps of a class.
     pub(crate) post_connection_steps: Option<InsertionStep>,
-    /// The children changed steps of a class, which its C++ class forwards to, see RUST_FORWARDED_STEPS. Those of a class
-    /// that Rust has none for are those of its C++ class.
+    /// The children changed steps of a class, which run after those of every element.
     pub(crate) children_changed_steps: Option<ChildrenChangedStep>,
     /// The activation behavior of a class.
     pub(crate) activation_behavior: Option<ActivationBehaviorStep>,
@@ -729,11 +728,15 @@ const LISTED_CLASSES: &[(NodeClassId, ElementSteps)] = &[
     ),
     (
         NodeClassId::HTMLAudioElement,
-        ElementSteps::box_kind(ElementBoxKind::Audio).with_focusability(meets_focusable_area_rendering_requirements),
+        ElementSteps::box_kind(ElementBoxKind::Audio)
+            .with_children_changed_steps(media::children_changed_steps)
+            .with_focusability(meets_focusable_area_rendering_requirements),
     ),
     (
         NodeClassId::HTMLVideoElement,
-        ElementSteps::box_kind(ElementBoxKind::Video).with_focusability(meets_focusable_area_rendering_requirements),
+        ElementSteps::box_kind(ElementBoxKind::Video)
+            .with_children_changed_steps(media::children_changed_steps)
+            .with_focusability(meets_focusable_area_rendering_requirements),
     ),
     (
         NodeClassId::HTMLMetaElement,
@@ -1144,6 +1147,12 @@ pub(super) const RUST_CLASS_STEPS: [u16; NODE_CLASS_ID_COUNT] = {
         if steps.moving_steps.is_some() {
             bits[index] |= NODE_CLASS_HAS_MOVING_STEPS;
         }
+        if steps.post_connection_steps.is_some() {
+            bits[index] |= NODE_CLASS_HAS_POST_CONNECTION_STEPS;
+        }
+        if steps.children_changed_steps.is_some() {
+            bits[index] |= NODE_CLASS_HAS_CHILDREN_CHANGED_STEPS;
+        }
         if steps.activation_behavior.is_some() {
             bits[index] |= NODE_CLASS_HAS_ACTIVATION_BEHAVIOR;
         }
@@ -1156,30 +1165,32 @@ pub(super) const RUST_CLASS_STEPS: [u16; NODE_CLASS_ID_COUNT] = {
                 bits[index] |= NODE_CLASS_HAS_ID_OR_CLASS_CHANGE_STEPS;
             }
         }
+        if NodeClassId::from_index(index).is_a(NodeClassId::SVGElement) {
+            bits[index] |= NODE_CLASS_HAS_INSERTION_STEPS
+                | NODE_CLASS_HAS_REMOVING_STEPS
+                | NODE_CLASS_HAS_MOVING_STEPS
+                | NODE_CLASS_HAS_CHILDREN_CHANGED_STEPS
+                | NODE_CLASS_HAS_ATTRIBUTE_CHANGE_STEPS
+                | NODE_CLASS_HAS_PARENTLESS_ATTRIBUTE_CHANGE_STEPS
+                | NODE_CLASS_HAS_ID_OR_CLASS_CHANGE_STEPS;
+        }
         index += 1;
     }
     bits
 };
 
 /// The NODE_CLASS_HAS_* bits of the steps that Rust has for each class whose C++ class forwards to them, by class id.
-/// The C++ class of each class with such steps forwards to them from its overrides of post_connection(),
-/// children_changed(), adopted_from(), is_focusable(), did_receive_focus(), did_lose_focus() and is_mutable(), after
-/// those of its base class, so they run where the steps of a C++ class run. The insertion, removing and moving steps of
-/// a class are in RUST_CLASS_STEPS, which run_insertion_steps(), run_removing_steps() and run_moving_steps() run. The
-/// classes whose steps C++ has bits for are thus those that have them in either language.
-// OPTIMIZATION: The callbacks that run the tree steps of every node reach the steps of a class through its vtable,
-//               which they load anyway, so the nodes of the classes without tree steps in Rust run no code for them.
+/// The C++ class of each class with such steps forwards to them from its override of adopted_from(), after those of its
+/// base class, so they run where the steps of a C++ class run.
+/// The insertion, removing and moving steps of a class are in RUST_CLASS_STEPS, which run_insertion_steps(),
+/// run_removing_steps() and run_moving_steps() run. The classes whose steps C++ has bits for are thus those that have
+/// them in either language.
+// OPTIMIZATION: Only the classes with such steps override the virtual functions, so the nodes of others run no code.
 const RUST_FORWARDED_STEPS: [u16; NODE_CLASS_ID_COUNT] = {
     let mut bits = [0; NODE_CLASS_ID_COUNT];
     let mut index = 0;
     while index < NODE_CLASS_ID_COUNT {
         let steps = &ELEMENT_STEPS_BY_CLASS[index];
-        if steps.post_connection_steps.is_some() {
-            bits[index] |= NODE_CLASS_HAS_POST_CONNECTION_STEPS;
-        }
-        if steps.children_changed_steps.is_some() {
-            bits[index] |= NODE_CLASS_HAS_CHILDREN_CHANGED_STEPS;
-        }
         if steps.adopting_steps.is_some() {
             bits[index] |= NODE_CLASS_HAS_ADOPTING_STEPS;
         }
@@ -1190,7 +1201,6 @@ const RUST_FORWARDED_STEPS: [u16; NODE_CLASS_ID_COUNT] = {
             bits[index] |= NODE_CLASS_HAS_INSERTION_STEPS
                 | NODE_CLASS_HAS_REMOVING_STEPS
                 | NODE_CLASS_HAS_MOVING_STEPS
-                | NODE_CLASS_HAS_CHILDREN_CHANGED_STEPS
                 | NODE_CLASS_HAS_ADOPTING_STEPS;
         }
         index += 1;
@@ -1452,43 +1462,37 @@ pub(super) fn run_moving_steps(
     }
 }
 
-/// Runs the post-connection steps that Rust has for the class of `node`, for the override of
-/// DOM::Node::post_connection() in its C++ class, after those of its base class.
+/// Runs the post-connection steps with `node`.
+/// https://dom.spec.whatwg.org/#concept-node-post-connection-ext
 ///
-/// # Safety
-///
-/// The node must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_run_class_post_connection_steps(node: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, node) = unsafe { main_thread_and_node(node) };
-    let post_connection_steps = element_steps(node.class_id())
-        .post_connection_steps
-        .expect("only the C++ class of a class with post-connection steps in Rust forwards to them");
-    post_connection_steps(&mut main_thread, node);
+/// Can run script, allocate and change the tree.
+pub(super) fn run_post_connection_steps(main_thread: &mut MainThread<'_>, node: NodeRef) {
+    if let Some(post_connection_steps) = element_steps(node.class_id()).post_connection_steps {
+        post_connection_steps(main_thread, node);
+    }
 }
 
-/// Runs the children changed steps that Rust has for the class of `node`, for the override of
-/// DOM::Node::children_changed() in its C++ class, after those of its base class, with `kind`, the kind of the change,
-/// and `removed_child`, the child that was removed where the change removed one child.
+/// Runs the children changed steps with `node`: those of every element, and those of its class.
+/// https://dom.spec.whatwg.org/#concept-node-children-changed-ext
 ///
-/// # Safety
-///
-/// The nodes must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_run_class_children_changed_steps(
-    node: &NodeCell,
+/// Can run script, allocate and change the tree.
+pub(super) fn run_children_changed_steps(
+    main_thread: &mut MainThread<'_>,
+    node: NodeRef,
     kind: ChildrenChangeKind,
-    removed_child: Option<&NodeCell>,
+    removed_child: Option<NodeRef>,
+    old_previous_sibling: Option<NodeRef>,
 ) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, node) = unsafe { main_thread_and_node(node) };
-    // SAFETY: The child is live.
-    let removed_child = removed_child.map(|child| unsafe { NodeRef::from_cell(child, &main_thread) });
-    let children_changed_steps = element_steps(node.class_id())
-        .children_changed_steps
-        .expect("only the C++ class of a class with children changed steps in Rust forwards to them");
-    children_changed_steps(&mut main_thread, node, kind, removed_child);
+    if !node.is_element() {
+        return;
+    }
+    element::children_changed_steps(main_thread, node);
+    if node.class_id().is_a(NodeClassId::SVGElement) {
+        crate::svg::use_element::children_changed_steps(main_thread, node);
+    }
+    if let Some(children_changed_steps) = element_steps(node.class_id()).children_changed_steps {
+        children_changed_steps(main_thread, node, kind, removed_child, old_previous_sibling);
+    }
 }
 
 /// Runs the adopting steps that Rust has for the class of `node`, with `old_document`, for the override of

@@ -90,6 +90,7 @@ pub(crate) fn children_changed_steps(
     element: NodeRef,
     _: ChildrenChangeKind,
     _: Option<NodeRef>,
+    _: Option<NodeRef>,
 ) {
     // NB: A disconnected title element isn't the document's title element, so changing its text changes nothing.
     if title_text_replacement(main_thread) != Some(element) && element.is_connected() {
@@ -134,6 +135,7 @@ pub(crate) fn svg_title_children_changed_steps(
     main_thread: &mut MainThread<'_>,
     element: NodeRef,
     _: ChildrenChangeKind,
+    _: Option<NodeRef>,
     _: Option<NodeRef>,
 ) {
     if title_text_replacement(main_thread) != Some(element) {

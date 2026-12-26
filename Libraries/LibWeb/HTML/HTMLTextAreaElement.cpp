@@ -52,12 +52,6 @@ bool HTMLTextAreaElement::is_mutable() const
     return DOM::RustFFI::rust_dom_is_class_mutable(this);
 }
 
-void HTMLTextAreaElement::children_changed(ChildrenChangedMetadata const& metadata)
-{
-    Base::children_changed(metadata);
-    DOM::RustFFI::rust_dom_run_class_children_changed_steps(this, static_cast<DOM::RustFFI::ChildrenChangeKind>(metadata.type), metadata.type == ChildrenChangedMetadata::Type::Removal ? metadata.node.ptr() : nullptr);
-}
-
 }
 
 namespace Web::DOM {

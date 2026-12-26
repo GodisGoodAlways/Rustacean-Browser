@@ -712,15 +712,12 @@ protected:
     bool has_element_state_flag(u8 flag) const { return m_element_core.state_flags & flag; }
     void set_element_state_flag(u8 flag, bool value) { m_element_core.state_flags = static_cast<u8>(value ? (m_element_core.state_flags | flag) : (m_element_core.state_flags & ~flag)); }
 
-    virtual void children_changed(ChildrenChangedMetadata const&) override;
-
     // NB: The attribute change steps of every element are in libweb_rust now, see Rust/src/dom/element.rs. This runs
     //     the attribute change steps that C++ classes still have of their own, until they move to Rust too.
     MUST_UPCALL virtual void attribute_changed(Utf16FlyString const& local_name, Optional<Utf16String> const& old_value, Optional<Utf16String> const& value, Optional<Utf16FlyString> const& namespace_);
 
     virtual void computed_properties_changed() { }
     virtual void prepare_for_style_computation() { }
-
     virtual void visit_edges(Cell::Visitor&) override;
     virtual void finalize() override;
     virtual size_t external_memory_size() const override;

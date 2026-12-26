@@ -25,9 +25,6 @@ class WEB_API HTMLTextAreaElement final
 public:
     virtual ~HTMLTextAreaElement() override;
 
-    // ^EventTarget
-    virtual void children_changed(ChildrenChangedMetadata const&) override;
-
     // ^FormAssociatedTextControlElement
     virtual HTMLElement& text_control_to_html_element() override { return *this; }
     virtual GC::Ptr<DOM::Element const> text_control_scroll_container() const override { return this; }

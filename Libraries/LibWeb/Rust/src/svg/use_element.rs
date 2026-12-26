@@ -1107,6 +1107,19 @@ fn remove_from_use_elements_that_reference(main_thread: &mut MainThread<'_>, ele
     });
 }
 
+/// Has the element instances of `element`, an SVG element whose children changed, and the use elements that reference
+/// it, follow the change.
+pub(crate) fn children_changed_steps(main_thread: &mut MainThread<'_>, element: NodeRef) {
+    invalidate_element_instances(main_thread, element, ElementInstancesToInvalidate::All);
+    update_use_elements_that_reference(main_thread, element);
+
+    unsafe extern "C" {
+        fn web_svg_element_note_paint_resource_description_may_have_changed(element: RawNodeRef);
+    }
+    // SAFETY: The element is live.
+    unsafe { web_svg_element_note_paint_resource_description_may_have_changed(element) }
+}
+
 /// Has the element instances of `element`, an SVG element that changed, and the use elements that reference it, follow
 /// the change.
 ///
@@ -1117,8 +1130,7 @@ fn remove_from_use_elements_that_reference(main_thread: &mut MainThread<'_>, ele
 pub unsafe extern "C" fn rust_svg_element_changed(element: &NodeCell) {
     // SAFETY: Guaranteed by the caller.
     let (mut main_thread, element) = unsafe { main_thread_and_node(element) };
-    invalidate_element_instances(&mut main_thread, element, ElementInstancesToInvalidate::All);
-    update_use_elements_that_reference(&mut main_thread, element);
+    children_changed_steps(&mut main_thread, element);
 }
 
 /// Has the use elements that reference `element`, an SVG element that was inserted, follow the insertion.

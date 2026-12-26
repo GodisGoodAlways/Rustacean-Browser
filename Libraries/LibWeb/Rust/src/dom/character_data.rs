@@ -11,9 +11,10 @@
 //! state C++ keeps, mutation records, the editing history, the children changed steps of the node's parent, and the
 //! style and layout of the node's text, C++ does in one callback, which Rust skips where it has nothing to do.
 
+use super::element_steps::ChildrenChangeKind;
+use super::element_steps::run_children_changed_steps;
 use super::hooks;
 use super::hooks::CHARACTER_DATA_DATA_CHANGED;
-use super::hooks::CHARACTER_DATA_RUN_CHILDREN_CHANGED_STEPS;
 use super::hooks::CHARACTER_DATA_WRITING_SUGGESTION_SELECTION_CHECK;
 use super::insert::insert;
 use super::mutation_observers::MutationRecordFacts;
@@ -160,11 +161,6 @@ pub(crate) fn replace_data(
 
     let mut steps = 0;
 
-    // 12. If node's parent is non-null, then run the children changed steps for node's parent.
-    if node.parent().is_some() {
-        steps |= CHARACTER_DATA_RUN_CHILDREN_CHANGED_STEPS;
-    }
-
     // NB: Mutations during a recorded editing command must go through the Editing proxy functions.
     if document_flags & DOCUMENT_HAS_EDITING_HISTORY != 0 {
         history::notify_dom_mutation(node.document());
@@ -188,6 +184,10 @@ pub(crate) fn replace_data(
         {
             steps |= CHARACTER_DATA_WRITING_SUGGESTION_SELECTION_CHECK;
         }
+    }
+    // 13. If node's parent is non-null, then run the children changed steps for node's parent.
+    if let Some(parent) = node.parent() {
+        run_children_changed_steps(main_thread, parent, ChildrenChangeKind::Mutation, None, None);
     }
     if steps != 0 {
         hooks::character_data_replaced(main_thread, node, old_data.raw_identity(), steps);

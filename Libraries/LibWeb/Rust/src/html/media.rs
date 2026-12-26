@@ -29,6 +29,7 @@ use libmediaclient_rust::ffi::release_playback_manager_of_facade;
 use libmediaclient_rust::remote_playback_manager::RemotePlaybackManager;
 
 use crate::dom::element_objects::HTML_ELEMENT_PAYLOAD_OFFSET;
+use crate::dom::element_steps::ChildrenChangeKind;
 use crate::dom::hooks;
 use crate::dom::hooks::MediaStep;
 use crate::dom::hooks::MediaTask;
@@ -1865,35 +1866,27 @@ fn source_element_child_left(element: NodeRef, child: NodeRef) {
     }
 }
 
-/// Reports a change of the children of `element`, a media element whose resource selection algorithm runs in its
-/// children mode: the removal of `child`, whose previous sibling was `old_previous_sibling`, where `child` is not null,
-/// the removal of all its children where `all_children_removed` says so, and an insertion otherwise.
-///
-/// # Safety
-///
-/// As for [`media_element`], and the other nodes must be live.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_media_source_selection_children_changed(
-    element: &NodeCell,
-    child: Option<&NodeCell>,
-    old_previous_sibling: Option<&NodeCell>,
-    all_children_removed: bool,
+/// https://html.spec.whatwg.org/multipage/media.html#concept-media-load-algorithm
+pub(crate) fn children_changed_steps(
+    main_thread: &mut MainThread<'_>,
+    element: NodeRef,
+    kind: ChildrenChangeKind,
+    removed_child: Option<NodeRef>,
+    old_previous_sibling: Option<NodeRef>,
 ) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { media_element(element) };
-    if let Some(child) = child {
-        // SAFETY: The nodes are live.
-        let child = unsafe { NodeRef::from_cell(child, &main_thread) };
-        // SAFETY: The nodes are live.
-        let old_previous_sibling = old_previous_sibling.map(|node| unsafe { NodeRef::from_cell(node, &main_thread) });
-        source_element_child_removed(element, child, old_previous_sibling);
-        source_element_child_left(element, child);
-    } else if all_children_removed {
-        let core = media_core(&element);
+    let core = media_core(&element);
+    if !core.has(MEDIA_HAS_SOURCE_SELECTION) {
+        return;
+    }
+
+    if let Some(removed_child) = removed_child {
+        source_element_child_removed(element, removed_child, old_previous_sibling);
+        source_element_child_left(element, removed_child);
+    } else if kind == ChildrenChangeKind::AllChildrenRemoved {
         core.node_before_pointer.set(None);
         core.source_candidate.set(None);
     }
-    process_next_candidate(&mut main_thread, element);
+    process_next_candidate(main_thread, element);
 }
 
 /// Tells the resource selection algorithm of `element` that a child moved into the element.

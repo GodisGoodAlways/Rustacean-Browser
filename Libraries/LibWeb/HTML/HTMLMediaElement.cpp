@@ -1146,21 +1146,6 @@ WebIDL::ExceptionOr<void> HTMLMediaElement::load_element()
     return media_exception_to_exception_or(DOM::RustFFI::rust_html_media_load_element(this, false));
 }
 
-void HTMLMediaElement::children_changed(ChildrenChangedMetadata const& metadata)
-{
-    Base::children_changed(metadata);
-
-    if (has_media_flag(DOM::RustFFI::MEDIA_HAS_SOURCE_SELECTION)) {
-        DOM::Node const* removed_child = nullptr;
-        DOM::Node const* old_previous_sibling = nullptr;
-        if (metadata.type == ChildrenChangedMetadata::Type::Removal) {
-            removed_child = metadata.node.ptr();
-            old_previous_sibling = metadata.old_previous_sibling.ptr();
-        }
-        DOM::RustFFI::rust_html_media_source_selection_children_changed(this, removed_child, old_previous_sibling, metadata.type == ChildrenChangedMetadata::Type::AllChildrenRemoved);
-    }
-}
-
 void HTMLMediaElement::end_source_selection()
 {
     set_media_flag(DOM::RustFFI::MEDIA_HAS_SOURCE_SELECTION, false);

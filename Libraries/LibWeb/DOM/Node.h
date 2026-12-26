@@ -371,7 +371,6 @@ public:
     GC::Ptr<Element> parent_element();
     GC::Ptr<Element const> parent_element() const;
 
-    virtual void post_connection();
     using IsSubtreeRoot = RustFFI::IsSubtreeRoot;
 
     // Runs the insertion steps that are still C++'s, after those of libweb_rust, see element_steps::run_insertion_steps()
@@ -383,21 +382,6 @@ public:
     // Runs the moving steps that are still C++'s, after those of libweb_rust, see element_steps::run_moving_steps()
     // in Rust/src/dom/element_steps.rs.
     virtual void run_cxx_moving_steps(IsSubtreeRoot, Node*) { }
-
-    struct ChildrenChangedMetadata {
-        enum class Type {
-            Inserted,
-            Removal,
-            AllChildrenRemoved,
-            Mutation,
-        };
-        Type type {};
-        GC::Ref<Node> node;
-        // For a removal, the sibling that was before the removed node, if any.
-        GC::Ptr<Node> old_previous_sibling {};
-    };
-    // FIXME: It would be good if we could always provide this metadata for use in optimizations.
-    virtual void children_changed(ChildrenChangedMetadata const&) { }
 
     virtual void adopted_from(Document&) { }
     virtual WebIDL::ExceptionOr<void> cloned(Node&, bool) const { return {}; }
@@ -705,8 +689,6 @@ struct CellConstructionHook<T> {
             steps |= NODE_CLASS_HAS_REMOVING_STEPS;
         if (!IsOneOf<decltype(&T::run_cxx_moving_steps), void (Node::*)(IsSubtreeRoot, Node*), void (HTML::HTMLElement::*)(IsSubtreeRoot, Node*)>)
             steps |= NODE_CLASS_HAS_MOVING_STEPS;
-        if (!IsSame<decltype(&T::post_connection), void (Node::*)()>)
-            steps |= NODE_CLASS_HAS_POST_CONNECTION_STEPS;
         if constexpr (IsBaseOf<DOM::Element, T>) {
             using AttributeChanged = void (DOM::Element::*)(Utf16FlyString const&, Optional<Utf16String> const&, Optional<Utf16String> const&, Optional<Utf16FlyString> const&);
             using HTMLElementAttributeChanged = void (HTML::HTMLElement::*)(Utf16FlyString const&, Optional<Utf16String> const&, Optional<Utf16String> const&, Optional<Utf16FlyString> const&);
@@ -722,8 +704,6 @@ struct CellConstructionHook<T> {
             if (!IsSame<decltype(&T::is_mutable), bool (HTML::HTMLElement::*)() const>)
                 steps |= NODE_CLASS_HAS_MUTABILITY;
         }
-        if (!IsOneOf<decltype(&T::children_changed), void (Node::*)(Node::ChildrenChangedMetadata const&), void (DOM::Element::*)(Node::ChildrenChangedMetadata const&)>)
-            steps |= NODE_CLASS_HAS_CHILDREN_CHANGED_STEPS;
         if (!IsSame<decltype(&T::adopted_from), void (Node::*)(DOM::Document&)>)
             steps |= NODE_CLASS_HAS_ADOPTING_STEPS;
         return steps;
