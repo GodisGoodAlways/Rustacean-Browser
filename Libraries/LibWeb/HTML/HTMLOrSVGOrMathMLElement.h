@@ -25,7 +25,6 @@ public:
 
 protected:
     void attribute_changed(Utf16FlyString const&, Optional<Utf16String> const&, Optional<Utf16String> const&, Optional<Utf16FlyString> const&);
-    WebIDL::ExceptionOr<void> cloned(DOM::Node&, bool) const;
     void inserted();
 
 private:

@@ -410,13 +410,6 @@ void SVGElement::adopted_from(DOM::Document& old_document)
     m_presentation_attribute_style.clear();
 }
 
-WebIDL::ExceptionOr<void> SVGElement::cloned(DOM::Node& copy, bool clone_children) const
-{
-    TRY(Base::cloned(copy, clone_children));
-    TRY(HTMLOrSVGOrMathMLElement::cloned(copy, clone_children));
-    return {};
-}
-
 void SVGElement::run_cxx_insertion_steps()
 {
     HTMLOrSVGOrMathMLElement::inserted();

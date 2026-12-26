@@ -24,7 +24,6 @@ protected:
     virtual ~MathMLElement() override;
 
     virtual void attribute_changed(Utf16FlyString const& name, Optional<Utf16String> const& old_value, Optional<Utf16String> const& value, Optional<Utf16FlyString> const& namespace_) override;
-    virtual WebIDL::ExceptionOr<void> cloned(DOM::Node&, bool) const override;
     virtual void run_cxx_insertion_steps() override;
 };
 

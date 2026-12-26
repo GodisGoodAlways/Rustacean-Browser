@@ -122,3 +122,32 @@ pub(super) fn schedule_for_removal(main_thread: &mut MainThread<'_>, node: NodeR
     schedule_list_item_renumber(main_thread, list_owner);
     true
 }
+
+#[cfg(test)]
+mod tests {
+    use super::is_list_owner;
+    use crate::dom::element_core::ElementCore;
+    use crate::dom::node_class::NodeClassId;
+    use crate::dom::node_ref::NodeRef;
+    use crate::dom::qualified_name::QualifiedNameField;
+    use crate::dom::test_tree::element_of_class;
+    use crate::stage::MainThread;
+
+    #[test]
+    fn only_ol_ul_and_menu_are_list_owners() {
+        let main_thread = MainThread::for_test();
+        let is_owner = |class_id| {
+            let element = element_of_class(
+                &main_thread,
+                class_id,
+                ElementCore::for_test(QualifiedNameField::for_test("div", None)),
+            );
+            is_list_owner(NodeRef::from(element.node()))
+        };
+        assert!(is_owner(NodeClassId::HTMLOListElement));
+        assert!(is_owner(NodeClassId::HTMLUListElement));
+        assert!(is_owner(NodeClassId::HTMLMenuElement));
+        assert!(!is_owner(NodeClassId::HTMLElement));
+        assert!(!is_owner(NodeClassId::HTMLLIElement));
+    }
+}

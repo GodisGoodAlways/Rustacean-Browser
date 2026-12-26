@@ -97,16 +97,6 @@ void HTMLOrSVGOrMathMLElement<ElementBase>::attribute_changed(Utf16FlyString con
 
 // https://html.spec.whatwg.org/multipage/urls-and-fetching.html#dom-noncedelement-nonce
 template<typename ElementBase>
-WebIDL::ExceptionOr<void> HTMLOrSVGOrMathMLElement<ElementBase>::cloned(DOM::Node& copy, bool) const
-{
-    // The cloning steps for elements that include HTMLOrSVGOrMathMLElement given node, copy, and subtree
-    // are to set copy's [[CryptographicNonce]] to node's [[CryptographicNonce]].
-    static_cast<ElementBase&>(copy).set_nonce(nonce());
-    return {};
-}
-
-// https://html.spec.whatwg.org/multipage/urls-and-fetching.html#dom-noncedelement-nonce
-template<typename ElementBase>
 void HTMLOrSVGOrMathMLElement<ElementBase>::inserted()
 {
     // NB: libweb_rust leaves out the call for an HTML element with neither a nonce nor an autofocus attribute, among

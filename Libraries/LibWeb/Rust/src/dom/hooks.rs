@@ -126,20 +126,9 @@ fn drop_hook_exception(exception: &mut HookException) {
     unsafe { (hooks.drop_hook_exception)(exception) }
 }
 
-/// The callbacks of cloning a node.
+/// The callbacks of cloning a node that C++ keeps.
 #[repr(C)]
 pub struct CloneHooks {
-    /// See [`clone_single_node`].
-    pub clone_single_node: unsafe extern "C" fn(
-        exception: &mut HookException,
-        document: RawNodeRef,
-        node: RawNodeRef,
-        subtree: bool,
-        copy: &mut NullableNodeRef,
-    ) -> bool,
-    /// See [`run_element_cloning_steps`].
-    pub run_element_cloning_steps:
-        unsafe extern "C" fn(exception: &mut HookException, node: RawNodeRef, copy: RawNodeRef, subtree: bool) -> bool,
     /// See [`attach_shadow_root_copy`].
     pub attach_shadow_root_copy: unsafe extern "C" fn(
         exception: &mut HookException,
@@ -3324,47 +3313,6 @@ pub(crate) fn transient_registered_observer_added(
     // SAFETY: The callback is called on the main thread with a live observer, which node's registered observer list
     //         keeps alive, and a live node.
     unsafe { (hooks(main_thread).transient_registered_observer_added)(observer, node) }
-}
-
-/// Cloning a single node `node`, a document or a document fragment, with `document`, followed by the cloning steps of
-/// cloning a node with `subtree`, step 3 of it. Answers the copy, or none where a step threw, whose exception `exception`
-/// then holds.
-/// https://dom.spec.whatwg.org/#clone-a-single-node
-/// https://dom.spec.whatwg.org/#concept-node-clone
-///
-/// Allocates, and changes no tree. Runs no script.
-#[inline]
-pub(crate) fn clone_single_node(
-    main_thread: &mut MainThread<'_>,
-    exception: &mut HookException,
-    document: NodeRef,
-    node: NodeRef,
-    subtree: bool,
-) -> Option<NodeRef> {
-    let mut copy = NullableNodeRef::from(None);
-    // SAFETY: The callback is called on the main thread with live nodes and the slot of the clone's exception.
-    let ok = unsafe { (hooks(main_thread).cloning.clone_single_node)(exception, document, node, subtree, &mut copy) };
-    ok.then(|| Option::from(copy).expect("a callback that does not throw makes a copy"))
-}
-
-/// The rest of cloning a single node, the element `node`, into `copy` after its attributes: has `copy` take the inline
-/// style declarations of `node`, and runs the cloning steps of cloning a node with `subtree`, step 3 of it. Answers
-/// false where a step threw, whose exception `exception` then holds.
-/// https://dom.spec.whatwg.org/#clone-a-single-node
-/// https://dom.spec.whatwg.org/#concept-node-clone
-///
-/// Allocates, and changes no tree but for the template contents the cloning steps of a template clone into. Runs no
-/// script.
-#[inline]
-pub(crate) fn run_element_cloning_steps(
-    main_thread: &mut MainThread<'_>,
-    exception: &mut HookException,
-    node: NodeRef,
-    copy: NodeRef,
-    subtree: bool,
-) -> bool {
-    // SAFETY: The callback is called on the main thread with live nodes and the slot of the clone's exception.
-    unsafe { (hooks(main_thread).cloning.run_element_cloning_steps)(exception, node, copy, subtree) }
 }
 
 /// Steps 6.1 to 6.6 of cloning a node, for `node`, a shadow host, and its copy `copy`: where the shadow root of `node`

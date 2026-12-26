@@ -53,7 +53,6 @@ protected:
 
     virtual void attribute_changed(Utf16FlyString const& name, Optional<Utf16String> const& old_value, Optional<Utf16String> const& value, Optional<Utf16FlyString> const& namespace_) override;
     virtual void adopted_from(DOM::Document&) override;
-    virtual WebIDL::ExceptionOr<void> cloned(DOM::Node&, bool) const override;
     virtual void run_cxx_insertion_steps() override;
     virtual void run_cxx_removing_steps(IsSubtreeRoot, Node* old_ancestor, Node& old_root) override;
     virtual void run_cxx_moving_steps(IsSubtreeRoot, Node* old_ancestor) override;

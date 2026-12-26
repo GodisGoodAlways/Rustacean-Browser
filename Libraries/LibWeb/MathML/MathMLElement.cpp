@@ -26,13 +26,6 @@ void MathMLElement::attribute_changed(Utf16FlyString const& local_name, Optional
     HTMLOrSVGOrMathMLElement::attribute_changed(local_name, old_value, value, namespace_);
 }
 
-WebIDL::ExceptionOr<void> MathMLElement::cloned(DOM::Node& node, bool clone_children) const
-{
-    TRY(Base::cloned(node, clone_children));
-    TRY(HTMLOrSVGOrMathMLElement::cloned(node, clone_children));
-    return {};
-}
-
 void MathMLElement::run_cxx_insertion_steps()
 {
     HTMLOrSVGOrMathMLElement::inserted();

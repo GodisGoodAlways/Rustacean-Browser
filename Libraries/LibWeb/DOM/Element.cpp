@@ -97,6 +97,7 @@
 #include <LibWeb/HTML/Parser/HTMLParser.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/Scripting/TemporaryExecutionContext.h>
+#include <LibWeb/HTML/HTMLElement.h>
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/HTML/XMLSerializer.h>
 #include <LibWeb/Layout/LayoutRustBridge.h>
@@ -1923,6 +1924,21 @@ void Element::clone_inline_style_from(Element const& source)
     else
         RustFFI::rust_dom_element_replace_inline_declarations(this, source_declarations);
     set_element_state_flag(RustFFI::ELEMENT_STATE_STYLE_ATTRIBUTE_AWAITS_CONTENT_SECURITY_POLICY_CHECK, false);
+}
+
+void RustFFI::web_dom_element_clone_inline_style(Node* node, Node* copy)
+{
+    as<Element>(*copy).clone_inline_style_from(as<Element>(*node));
+}
+
+void RustFFI::web_dom_element_clone_nonce(Node* node, Node* copy)
+{
+    if (is<HTML::HTMLElement>(*node))
+        as<HTML::HTMLElement>(*copy).set_nonce(as<HTML::HTMLElement>(*node).nonce());
+    else if (is<SVG::SVGElement>(*node))
+        as<SVG::SVGElement>(*copy).set_nonce(as<SVG::SVGElement>(*node).nonce());
+    else if (is<MathML::MathMLElement>(*node))
+        as<MathML::MathMLElement>(*copy).set_nonce(as<MathML::MathMLElement>(*node).nonce());
 }
 
 void RustFFI::web_dom_element_mark_style_attribute_dirty(Node* element)

@@ -431,13 +431,6 @@ void HTMLElement::rust_inertness_step(DOM::Node* node, DOM::RustFFI::InertnessSt
     VERIFY_NOT_REACHED();
 }
 
-WebIDL::ExceptionOr<void> HTMLElement::cloned(Web::DOM::Node& copy, bool clone_children) const
-{
-    TRY(Base::cloned(copy, clone_children));
-    TRY(HTMLOrSVGOrMathMLElement::cloned(copy, clone_children));
-    return {};
-}
-
 void HTMLElement::run_cxx_insertion_steps()
 {
     // NB: libweb_rust leaves out the call for some elements where these steps have nothing to do for them, as
