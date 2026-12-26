@@ -95,7 +95,7 @@ pub(crate) struct Arrivals {
 
 impl Arrivals {
     /// libweb_rust reads from the document whether a connecting node that waits to arrive with its parent element needs
-    /// an arrival of its own recorded, see Node::inserted().
+    /// an arrival of its own recorded, see dom::node::insertion_steps().
     fn publish(&self, document: NodeRef) {
         document.document_core().set_rust_style_flag(
             DOCUMENT_STYLE_NOTES_ARRIVALS_WITHOUT_WAITING_CHILDREN,
@@ -892,18 +892,11 @@ pub unsafe extern "C" fn style_engine_pending_arrivals_cannot_affect_chain(
 }
 
 /// Notes that `node`, a connected element or Text node without an identity, waits to arrive.
-///
-/// # Safety
-///
-/// `node` must be live, on its document's thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn style_engine_record_node_connected(node: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    let (main_thread, node) = unsafe { main_thread_and_node(node) };
+pub(crate) fn record_connected_node_waits_to_arrive(main_thread: &MainThread<'_>, node: NodeRef) {
     if let Some(host) = tracking_host(&node)
         && node.style_node_id().is_none()
     {
-        record_node_connected(&main_thread, host, node);
+        record_node_connected(main_thread, host, node);
     }
 }
 
@@ -911,7 +904,7 @@ pub unsafe extern "C" fn style_engine_record_node_connected(node: &NodeCell) {
 ///
 /// # Safety
 ///
-/// As for [`style_engine_record_node_connected`].
+/// The node must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn style_engine_record_subtree_connecting(root: &NodeCell) {
     // SAFETY: Guaranteed by the caller.
@@ -944,7 +937,7 @@ fn record_waiting_element_change(element: NodeRef, reaches_anchor: impl FnOnce(&
 ///
 /// # Safety
 ///
-/// As for [`style_engine_record_node_connected`], and `name` must be the raw identity of a live `AK::Utf16FlyString`.
+/// `name` must be the raw identity of a live `AK::Utf16FlyString`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn style_engine_record_waiting_element_name_changed(
     element: &NodeCell,
@@ -986,7 +979,7 @@ pub(super) fn record_waiting_element_state_changed(element: NodeRef, fact: u8) {
 ///
 /// # Safety
 ///
-/// As for [`style_engine_record_node_connected`].
+/// The node must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn style_engine_record_element_emptiness(element: &NodeCell, is_empty: bool) {
     // SAFETY: Guaranteed by the caller.
@@ -1019,7 +1012,7 @@ pub enum ElementInputChange {
 ///
 /// # Safety
 ///
-/// As for [`style_engine_record_node_connected`].
+/// The node must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn style_engine_record_element_input_changed(element: &NodeCell, change: ElementInputChange) {
     // SAFETY: Guaranteed by the caller.
@@ -1058,7 +1051,7 @@ pub(crate) fn record_element_input_changed(
 ///
 /// # Safety
 ///
-/// As for [`style_engine_record_node_connected`].
+/// The node must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn style_engine_record_element_state_changed(
     element: &NodeCell,
@@ -1075,7 +1068,7 @@ pub unsafe extern "C" fn style_engine_record_element_state_changed(
 ///
 /// # Safety
 ///
-/// As for [`style_engine_record_node_connected`].
+/// The node must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn style_engine_waiting_element_state_change_matters(element: &NodeCell) -> bool {
     // SAFETY: Guaranteed by the caller.
@@ -1107,7 +1100,7 @@ pub(super) fn record_shadow_host_connected(host: &DocumentHost, shadow_host: Nod
 ///
 /// # Safety
 ///
-/// As for [`style_engine_record_node_connected`].
+/// The node must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn style_engine_record_element_associated_with_animation(element: &NodeCell) {
     // SAFETY: Guaranteed by the caller.
@@ -1127,7 +1120,7 @@ pub unsafe extern "C" fn style_engine_record_element_associated_with_animation(e
 ///
 /// # Safety
 ///
-/// As for [`style_engine_record_node_connected`].
+/// The node must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn style_engine_record_waiting_children_may_be_revealed(element: &NodeCell) {
     // SAFETY: Guaranteed by the caller.

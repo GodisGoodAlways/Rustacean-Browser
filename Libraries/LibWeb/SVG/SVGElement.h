@@ -55,8 +55,8 @@ protected:
     virtual void adopted_from(DOM::Document&) override;
     virtual WebIDL::ExceptionOr<void> cloned(DOM::Node&, bool) const override;
     virtual void children_changed(ChildrenChangedMetadata const&) override;
-    virtual void inserted() override;
-    virtual void removed_from(IsSubtreeRoot, Node* old_ancestor, Node& old_root) override;
+    virtual void run_cxx_insertion_steps() override;
+    virtual void run_cxx_removing_steps(IsSubtreeRoot, Node* old_ancestor, Node& old_root) override;
     virtual void moved_from(IsSubtreeRoot, GC::Ptr<Node> old_ancestor) override;
     virtual void prepare_for_style_computation() override;
     virtual void initialize_element() override;

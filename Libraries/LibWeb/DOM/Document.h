@@ -696,7 +696,7 @@ public:
 
     // Whether an element of the kind has ever connected. Neither is cleared, so a document that never
     // held one can skip the removal-time bookkeeping that only such an element makes necessary.
-    // NB: The flag is in the document's core, where libweb_rust reads it.
+    // NB: The flags are in the document's core, where libweb_rust reads them.
     bool has_element_with_auto_directionality() const { return m_document_core.style_flags & RustFFI::DOCUMENT_STYLE_HAS_ELEMENT_WITH_AUTO_DIRECTIONALITY; }
     bool has_form_or_fieldset_element() const { return m_document_core.extra_flags & RustFFI::DOCUMENT_EXTRA_HAS_FORM_OR_FIELDSET_ELEMENT; }
 

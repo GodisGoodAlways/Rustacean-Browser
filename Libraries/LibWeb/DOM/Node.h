@@ -336,7 +336,6 @@ public:
     bool is_closed_shadow_hidden_from(Node const& other) const { return RustFFI::rust_dom_is_closed_shadow_hidden_from(this, &other); }
 
     bool is_connected() const { return m_core.flags & RustFFI::NODE_IS_CONNECTED; }
-    void set_is_connected(bool is_connected) { set_core_flag(RustFFI::NODE_IS_CONNECTED, is_connected); }
 
     bool is_tracked_by_style_engine() const;
 
@@ -372,11 +371,16 @@ public:
     GC::Ptr<Element> parent_element();
     GC::Ptr<Element const> parent_element() const;
 
-    MUST_UPCALL virtual void inserted();
     virtual void post_connection();
     using IsSubtreeRoot = RustFFI::IsSubtreeRoot;
-    MUST_UPCALL virtual void removed_from(IsSubtreeRoot, Node* old_ancestor, Node& old_root);
     MUST_UPCALL virtual void moved_from(IsSubtreeRoot, GC::Ptr<Node> old_ancestor);
+
+    // Runs the insertion steps that are still C++'s, after those of libweb_rust, see element_steps::run_insertion_steps()
+    // in Rust/src/dom/element_steps.rs.
+    virtual void run_cxx_insertion_steps() { }
+    // Runs the removing steps that are still C++'s, after those of libweb_rust, see element_steps::run_removing_steps()
+    // in Rust/src/dom/element_steps.rs.
+    virtual void run_cxx_removing_steps(IsSubtreeRoot, Node*, Node&) { }
 
     struct ChildrenChangedMetadata {
         enum class Type {
@@ -694,9 +698,12 @@ struct CellConstructionHook<T> {
         // NB: libweb_rust adds the steps of a form-associated element, which HTML::HTMLElement runs, to those of each
         //     form-associated class.
         u16 steps = 0;
-        if (!IsOneOf<decltype(&T::inserted), void (Node::*)(), void (DOM::Element::*)(), void (HTML::HTMLElement::*)()>)
+        // NB: The insertion and removing steps of HTML, SVG and MathML elements are still C++'s, in overrides of
+        //     run_cxx_insertion_steps() and run_cxx_removing_steps() in their classes, until the HTMLElement port
+        //     moves them to Rust.
+        if (!IsOneOf<decltype(&T::run_cxx_insertion_steps), void (Node::*)(), void (HTML::HTMLElement::*)()>)
             steps |= NODE_CLASS_HAS_INSERTION_STEPS;
-        if (!IsOneOf<decltype(&T::removed_from), void (Node::*)(IsSubtreeRoot, Node*, Node&), void (DOM::Element::*)(IsSubtreeRoot, Node*, Node&), void (HTML::HTMLElement::*)(IsSubtreeRoot, Node*, Node&)>)
+        if (!IsOneOf<decltype(&T::run_cxx_removing_steps), void (Node::*)(IsSubtreeRoot, Node*, Node&), void (HTML::HTMLElement::*)(IsSubtreeRoot, Node*, Node&)>)
             steps |= NODE_CLASS_HAS_REMOVING_STEPS;
         if (!IsOneOf<decltype(&T::moved_from), void (Node::*)(IsSubtreeRoot, GC::Ptr<Node>), void (DOM::Element::*)(IsSubtreeRoot, GC::Ptr<Node>), void (HTML::HTMLElement::*)(IsSubtreeRoot, GC::Ptr<Node>)>)
             steps |= NODE_CLASS_HAS_MOVING_STEPS;

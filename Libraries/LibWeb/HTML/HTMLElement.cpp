@@ -493,12 +493,11 @@ WebIDL::ExceptionOr<void> HTMLElement::cloned(Web::DOM::Node& copy, bool clone_c
     return {};
 }
 
-void HTMLElement::inserted()
+void HTMLElement::run_cxx_insertion_steps()
 {
     // NB: libweb_rust leaves out the call for some elements where these steps have nothing to do for them, as
     //     connecting_element_insertion_steps_do_nothing() in Rust/src/dom/steps.rs works out, which a change to these
     //     steps must keep in step.
-    Base::inserted();
     HTMLOrSVGOrMathMLElement::inserted();
 
     DOM::RustFFI::rust_html_update_inertness(this, DOM::RustFFI::InertnessUpdate::InsertedOrMoved);
@@ -618,16 +617,14 @@ void HTMLElement::did_lose_focus()
 }
 
 // https://html.spec.whatwg.org/multipage/infrastructure.html#dom-trees:concept-node-remove-ext
-void HTMLElement::removed_from(IsSubtreeRoot is_subtree_root, Node* old_ancestor, Node& old_root)
+void HTMLElement::run_cxx_removing_steps(IsSubtreeRoot, Node* old_ancestor, Node&)
 {
-    Element::removed_from(is_subtree_root, old_ancestor, old_root);
-
-    // NB: Node::removed_from() performs steps 1 and 2, which fix up focus for all namespaces.
+    // NB: node::removing_steps() performs steps 1 and 2, which fix up focus for all namespaces.
 
     // 3. If removedNode is an element whose namespace is the HTML namespace, and this standard defines HTML element
     //    removing steps for removedNode's local name, then run the corresponding HTML element removing steps given
     //    removedNode, isSubtreeRoot, and oldAncestor.
-    // NB: This is done by overriding removed_from() in subclasses.
+    // NB: This is done by overriding run_cxx_removing_steps() in subclasses.
 
     // 4. If removedNode is a form-associated element with a non-null form owner and removedNode and its form owner are
     //    no longer in the same tree, then reset the form owner of removedNode.

@@ -28,7 +28,6 @@ use super::node_class::NodeClassId;
 use super::node_core::DOCUMENT_STYLE_HAS_SPELLING_MARKERS;
 use super::node_ref::NodeRef;
 use super::node_ref::RawNodeRef;
-use super::node_ref::RawNullableNodeRef;
 use super::prefix::CUSTOM_ELEMENT_STATE_CUSTOM;
 use super::prefix::CUSTOM_ELEMENT_STATE_FAILED;
 use super::prefix::CUSTOM_ELEMENT_STATE_PRECUSTOMIZED;
@@ -472,7 +471,7 @@ pub(super) fn run_attribute_change_steps(
 }
 
 /// https://dom.spec.whatwg.org/#concept-node-insert-ext
-fn insertion_steps(main_thread: &mut MainThread<'_>, inserted_node: NodeRef) {
+pub(super) fn insertion_steps(main_thread: &mut MainThread<'_>, inserted_node: NodeRef) {
     // NB: Keep in sync with connecting_element_insertion_steps_do_nothing().
     let core = inserted_node.element_core().expect("the node is an element");
 
@@ -546,11 +545,11 @@ fn check_awaiting_style_attribute(main_thread: &mut MainThread<'_>, element: Nod
 }
 
 /// https://dom.spec.whatwg.org/#concept-node-remove-ext
-fn removing_steps(
+pub(super) fn removing_steps(
     main_thread: &mut MainThread<'_>,
     removed_node: NodeRef,
     is_subtree_root: IsSubtreeRoot,
-    _old_ancestor: Option<NodeRef>,
+    _old_ancestor: NodeRef,
     old_root: NodeRef,
 ) {
     let document = removed_node.document();
@@ -602,18 +601,8 @@ fn removing_steps(
         note_counter_style_scope_to_settle(shadow_root.document(), shadow_root);
     }
 
-    // NB: The HTML element removing steps are still C++'s, in HTMLElement::removed_from(), which receives old_ancestor,
-    //     until the HTMLElement port moves them here.
-}
-
-/// # Safety
-///
-/// The element must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_element_insertion_steps(element: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { main_thread_and_node(element) };
-    insertion_steps(&mut main_thread, element);
+    // NB: The HTML, SVG and MathML element removing steps are still C++'s, in their classes, see
+    //     element_steps::run_removing_steps().
 }
 
 /// # Safety
@@ -624,29 +613,6 @@ pub unsafe extern "C" fn rust_dom_element_check_awaiting_style_attribute(element
     // SAFETY: Guaranteed by the caller.
     let (mut main_thread, element) = unsafe { main_thread_and_node(element) };
     check_awaiting_style_attribute(&mut main_thread, element);
-}
-
-/// # Safety
-///
-/// The nodes must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_element_removing_steps(
-    element: &NodeCell,
-    is_subtree_root: IsSubtreeRoot,
-    old_ancestor: RawNullableNodeRef,
-    old_root: &NodeCell,
-) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { main_thread_and_node(element) };
-    // SAFETY: Guaranteed by the caller.
-    let (_, old_root) = unsafe { main_thread_and_node(old_root) };
-    removing_steps(
-        &mut main_thread,
-        element,
-        is_subtree_root,
-        old_ancestor.into(),
-        old_root,
-    );
 }
 
 #[cfg(test)]

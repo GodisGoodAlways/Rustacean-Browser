@@ -120,6 +120,8 @@ impl NodeClassId {
 
 /// Whether the class has insertion steps of its own, or is form-associated.
 /// https://dom.spec.whatwg.org/#concept-node-insert-ext
+// NB: DOM/Node.h works out the bits of the C++ classes that still have insertion and removing steps in C++, so C++ needs
+//     these two until those classes are ported.
 pub const NODE_CLASS_HAS_INSERTION_STEPS: u16 = 1 << 0;
 /// Whether the class has removing steps of its own, or is form-associated.
 /// https://dom.spec.whatwg.org/#concept-node-remove-ext
@@ -172,7 +174,7 @@ unsafe extern "C" {
     safe static ladybird_dom_node_class_steps: [u16; NODE_CLASS_ID_COUNT];
 }
 
-/// The unit tests model the steps of an input element and the insertion steps of a select element.
+/// The unit tests model the C++ steps of an input element.
 #[cfg(test)]
 #[allow(non_upper_case_globals, reason = "the table is named as in C++")]
 static ladybird_dom_node_class_steps: [u16; NODE_CLASS_ID_COUNT] = {

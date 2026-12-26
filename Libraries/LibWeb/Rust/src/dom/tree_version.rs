@@ -271,16 +271,9 @@ pub unsafe extern "C" fn rust_dom_bump_character_data_version(node: &NodeCell) {
 }
 
 /// Starts both version counters of the tree `shadow_root` heads over, with a stamp no tree has had, as it leaves the
-/// document whose counters its tree followed while it was connected, for DOM::Node.
-///
-/// # Safety
-///
-/// The shadow root must be live and not connected, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_restart_tree_versions(shadow_root: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, shadow_root) = unsafe { main_thread_and_node(shadow_root) };
-    let stamp = take_next_stamp(&mut main_thread);
+/// document whose counters its tree followed while it was connected.
+pub(super) fn restart_tree_versions(main_thread: &mut MainThread<'_>, shadow_root: NodeRef) {
+    let stamp = take_next_stamp(main_thread);
     let versions = shadow_root
         .tree_versions()
         .expect("a shadow root is a DocumentFragment");

@@ -33,9 +33,8 @@ WebIDL::ExceptionOr<void> MathMLElement::cloned(DOM::Node& node, bool clone_chil
     return {};
 }
 
-void MathMLElement::inserted()
+void MathMLElement::run_cxx_insertion_steps()
 {
-    Base::inserted();
     HTMLOrSVGOrMathMLElement::inserted();
 }
 

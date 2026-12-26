@@ -998,9 +998,9 @@ void HTMLInputElement::update_radio_button_group_registration()
     DOM::RustFFI::rust_html_input_update_radio_button_group_registration(this);
 }
 
-void HTMLInputElement::inserted()
+void HTMLInputElement::run_cxx_insertion_steps()
 {
-    Base::inserted();
+    HTMLElement::run_cxx_insertion_steps();
 
     // NB: The user-agent shadow tree is rendering state. It is created when a style update installs a style that gives
     //     the connected control a box, see installed_style_needs_shadow_tree(). Creating it in the insertion steps
@@ -1019,10 +1019,10 @@ void HTMLInputElement::inserted()
     CSS::Invalidation::invalidate_style_after_placeholder_shown_change(*this);
 }
 
-void HTMLInputElement::removed_from(IsSubtreeRoot is_subtree_root, DOM::Node* old_ancestor, DOM::Node& old_root)
+void HTMLInputElement::run_cxx_removing_steps(IsSubtreeRoot is_subtree_root, DOM::Node* old_ancestor, DOM::Node& old_root)
 {
     close_data_list_suggestions();
-    Base::removed_from(is_subtree_root, old_ancestor, old_root);
+    HTMLElement::run_cxx_removing_steps(is_subtree_root, old_ancestor, old_root);
     update_radio_button_group_registration();
 }
 

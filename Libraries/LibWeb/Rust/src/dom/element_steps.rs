@@ -18,11 +18,13 @@ use smallvec::SmallVec;
 
 use super::clone::CloneError;
 use super::clone::Cloning;
+use super::element;
 use super::element::Element;
 use super::element_objects::PayloadClass;
 use super::event::EventRef;
 use super::hooks;
 use super::hooks::IsSubtreeRoot;
+use super::node;
 use super::node::NodeCell;
 use super::node_class::NODE_CLASS_HAS_ACTIVATION_BEHAVIOR;
 use super::node_class::NODE_CLASS_HAS_ADOPTING_STEPS;
@@ -43,6 +45,7 @@ use super::node_class::NODE_CLASS_ID_COUNT;
 use super::node_class::NodeClassId;
 use super::node_class::SHELL_FORWARDED_STEPS;
 use super::node_ref::NodeRef;
+use super::node_ref::RawNodeRef;
 use super::qualified_name::QualifiedNameImpl;
 use super::rooted_nodes::RootedNodes;
 use super::slots;
@@ -1115,6 +1118,12 @@ pub(super) const RUST_CLASS_STEPS: [u16; NODE_CLASS_ID_COUNT] = {
         if steps.box_kind.is_some() {
             bits[index] |= NODE_CLASS_HAS_BOX_KIND;
         }
+        if steps.insertion_steps.is_some() {
+            bits[index] |= NODE_CLASS_HAS_INSERTION_STEPS;
+        }
+        if steps.removing_steps.is_some() {
+            bits[index] |= NODE_CLASS_HAS_REMOVING_STEPS;
+        }
         if steps.activation_behavior.is_some() {
             bits[index] |= NODE_CLASS_HAS_ACTIVATION_BEHAVIOR;
         }
@@ -1133,10 +1142,11 @@ pub(super) const RUST_CLASS_STEPS: [u16; NODE_CLASS_ID_COUNT] = {
 };
 
 /// The NODE_CLASS_HAS_* bits of the steps that Rust has for each class whose C++ class forwards to them, by class id.
-/// The C++ class of each class with such steps forwards to them from its overrides of inserted(), removed_from(),
-/// moved_from(), post_connection(), children_changed() and adopted_from(), after those of its base class, so they run
-/// where the steps of a C++ class run. The classes whose steps C++ has bits for are thus those that have them in either
-/// language.
+/// The C++ class of each class with such steps forwards to them from its overrides of moved_from(), post_connection(),
+/// children_changed(), adopted_from(), is_focusable(), did_receive_focus(), did_lose_focus() and is_mutable(), after
+/// those of its base class, so they run where the steps of a C++ class run. The insertion and removing steps of a class
+/// are in RUST_CLASS_STEPS, which run_insertion_steps() and run_removing_steps() run. The classes whose steps C++ has
+/// bits for are thus those that have them in either language.
 // OPTIMIZATION: The callbacks that run the tree steps of every node reach the steps of a class through its vtable,
 //               which they load anyway, so the nodes of the classes without tree steps in Rust run no code for them.
 const RUST_FORWARDED_STEPS: [u16; NODE_CLASS_ID_COUNT] = {
@@ -1144,12 +1154,6 @@ const RUST_FORWARDED_STEPS: [u16; NODE_CLASS_ID_COUNT] = {
     let mut index = 0;
     while index < NODE_CLASS_ID_COUNT {
         let steps = &ELEMENT_STEPS_BY_CLASS[index];
-        if steps.insertion_steps.is_some() {
-            bits[index] |= NODE_CLASS_HAS_INSERTION_STEPS;
-        }
-        if steps.removing_steps.is_some() {
-            bits[index] |= NODE_CLASS_HAS_REMOVING_STEPS;
-        }
         if steps.moving_steps.is_some() {
             bits[index] |= NODE_CLASS_HAS_MOVING_STEPS;
         }
@@ -1186,8 +1190,11 @@ fn element_steps(class: NodeClassId) -> &'static ElementSteps {
 pub(super) fn verify_class_steps() {
     for index in 0..NODE_CLASS_ID_COUNT {
         let class = NodeClassId::from_index(index);
-        // NB: SVG and MathML elements also have the attribute change steps of their C++ base class.
-        let shared_cxx_steps = if class.is_a(NodeClassId::SVGElement) || class.is_a(NodeClassId::MathMLElement) {
+        // NB: SVG and MathML elements also have the attribute change steps of their C++ base class, and SVG elements
+        //     the insertion and removing steps of theirs.
+        let shared_cxx_steps = if class.is_a(NodeClassId::SVGElement) {
+            NODE_CLASS_HAS_ATTRIBUTE_CHANGE_STEPS | NODE_CLASS_HAS_INSERTION_STEPS | NODE_CLASS_HAS_REMOVING_STEPS
+        } else if class.is_a(NodeClassId::MathMLElement) {
             NODE_CLASS_HAS_ATTRIBUTE_CHANGE_STEPS
         } else {
             0
@@ -1353,49 +1360,89 @@ pub unsafe extern "C" fn rust_dom_is_class_mutable(element: &NodeCell) -> bool {
     is_mutable(&main_thread, element)
 }
 
-/// Runs the insertion steps that Rust has for the class of `node`, for the override of DOM::Node::inserted() in its
-/// C++ class, after those of its base class.
-///
-/// # Safety
-///
-/// The node must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_run_class_insertion_steps(node: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, node) = unsafe { main_thread_and_node(node) };
-    let insertion_steps = element_steps(node.class_id())
-        .insertion_steps
-        .expect("only the C++ class of a class with insertion steps in Rust forwards to them");
-    insertion_steps(&mut main_thread, node);
+unsafe extern "C" {
+    /// Runs the insertion steps that are still C++'s, see [`run_insertion_steps`].
+    fn web_dom_element_cxx_insertion_steps(node: RawNodeRef);
+    /// Runs the removing steps that are still C++'s, see [`run_removing_steps`].
+    fn web_dom_element_cxx_removing_steps(
+        node: RawNodeRef,
+        is_subtree_root: bool,
+        old_ancestor: RawNodeRef,
+        old_root: RawNodeRef,
+    );
 }
 
-/// Runs the removing steps that Rust has for the class of `node`, with `is_subtree_root`, `old_ancestor` and
-/// `old_root`, for the override of DOM::Node::removed_from() in its C++ class, after those of its base class.
+/// Runs the insertion steps with `node`: those of every node, those of every element, and those of its class.
+///
+/// Can run script, allocate and change the tree.
+pub(super) fn run_insertion_steps(
+    main_thread: &mut MainThread<'_>,
+    node: NodeRef,
+    subtree_insertion_root: Option<NodeRef>,
+) {
+    node::insertion_steps(main_thread, node, subtree_insertion_root);
+    if !node.is_element() {
+        return;
+    }
+    element::insertion_steps(main_thread, node);
+    // NB: The insertion steps of HTML, SVG and MathML elements are still C++'s, in their classes, until the HTMLElement
+    //     port moves them here.
+    // SAFETY: The element is live.
+    unsafe { web_dom_element_cxx_insertion_steps(node) };
+    if let Some(insertion_steps) = element_steps(node.class_id()).insertion_steps {
+        insertion_steps(main_thread, node);
+    }
+}
+
+/// Runs the removing steps with `node`: those of every node, those of every element, and those of its class.
+///
+/// Can run script, allocate and change the tree.
+pub(super) fn run_removing_steps(
+    main_thread: &mut MainThread<'_>,
+    node: NodeRef,
+    is_subtree_root: IsSubtreeRoot,
+    old_ancestor: NodeRef,
+    old_root: NodeRef,
+) {
+    node::removing_steps(main_thread, node, old_ancestor, old_root);
+    if !node.is_element() {
+        return;
+    }
+    element::removing_steps(main_thread, node, is_subtree_root, old_ancestor, old_root);
+    // NB: The removing steps of HTML, SVG and MathML elements are still C++'s, in their classes, until the HTMLElement
+    //     port moves them here.
+    // SAFETY: The nodes are live.
+    unsafe { web_dom_element_cxx_removing_steps(node, is_subtree_root == IsSubtreeRoot::Yes, old_ancestor, old_root) };
+    if let Some(removing_steps) = element_steps(node.class_id()).removing_steps {
+        removing_steps(main_thread, node, is_subtree_root, old_ancestor, old_root);
+    }
+}
+
+/// Runs the removing steps of `node`, with `is_subtree_root`, `old_ancestor` and `old_root`, for DOM::Element, which
+/// removes the children of a shadow root that it replaces or removes.
 ///
 /// # Safety
 ///
 /// The nodes must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_run_class_removing_steps(
+pub unsafe extern "C" fn rust_dom_run_removing_steps(
     node: &NodeCell,
-    is_subtree_root: IsSubtreeRoot,
+    is_subtree_root: bool,
     old_ancestor: &NodeCell,
     old_root: &NodeCell,
 ) {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The nodes are live.
-    let (node, old_ancestor, old_root) = unsafe {
-        (
-            NodeRef::from_cell(node, &main_thread),
-            NodeRef::from_cell(old_ancestor, &main_thread),
-            NodeRef::from_cell(old_root, &main_thread),
-        )
+    let (mut main_thread, node) = unsafe { main_thread_and_node(node) };
+    // SAFETY: Guaranteed by the caller.
+    let (_, old_ancestor) = unsafe { main_thread_and_node(old_ancestor) };
+    // SAFETY: Guaranteed by the caller.
+    let (_, old_root) = unsafe { main_thread_and_node(old_root) };
+    let is_subtree_root = if is_subtree_root {
+        IsSubtreeRoot::Yes
+    } else {
+        IsSubtreeRoot::No
     };
-    let removing_steps = element_steps(node.class_id())
-        .removing_steps
-        .expect("only the C++ class of a class with removing steps in Rust forwards to them");
-    removing_steps(&mut main_thread, node, is_subtree_root, old_ancestor, old_root);
+    run_removing_steps(&mut main_thread, node, is_subtree_root, old_ancestor, old_root);
 }
 
 /// Runs the moving steps that Rust has for the class of `node`, with `is_subtree_root` and `old_ancestor`, for the

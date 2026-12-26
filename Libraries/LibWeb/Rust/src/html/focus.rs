@@ -1191,7 +1191,7 @@ fn currently_focused_area_of_top_level_traversable(
 }
 
 /// Designates `focused_area`, or the viewport where it is none, as the focused area of `document`.
-fn set_focused_area(
+pub(crate) fn set_focused_area(
     main_thread: &mut MainThread<'_>,
     document: NodeRef,
     focused_area: Option<NodeRef>,
@@ -1392,7 +1392,11 @@ pub unsafe extern "C" fn rust_html_flush_autofocus_candidates(top_document: &Nod
     flush_autofocus_candidates(&mut main_thread, top_document);
 }
 
-fn set_focus_changed_during_ongoing_navigation(main_thread: &mut MainThread<'_>, node: NodeRef, value: bool) {
+pub(crate) fn set_focus_changed_during_ongoing_navigation(
+    main_thread: &mut MainThread<'_>,
+    node: NodeRef,
+    value: bool,
+) {
     hooks::focus_action(
         main_thread,
         node,
@@ -2957,7 +2961,11 @@ pub unsafe extern "C" fn rust_html_publish_is_in_focused_text_control(
 }
 
 /// See [`rust_html_publish_is_in_focused_text_control`].
-fn publish_is_in_focused_text_control(main_thread: &MainThread<'_>, node: NodeRef, is_in_focused_text_control: bool) {
+pub(crate) fn publish_is_in_focused_text_control(
+    main_thread: &MainThread<'_>,
+    node: NodeRef,
+    is_in_focused_text_control: bool,
+) {
     let read = node.read(main_thread);
     let (Some(style_node), Some(host)) = (read.core().style_node_id(), read.document_core().style_engine_host()) else {
         return;

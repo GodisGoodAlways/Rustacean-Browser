@@ -67,12 +67,6 @@ bool HTMLTextAreaElement::is_mutable() const
     return DOM::RustFFI::rust_dom_is_class_mutable(this);
 }
 
-void HTMLTextAreaElement::inserted()
-{
-    Base::inserted();
-    DOM::RustFFI::rust_dom_run_class_insertion_steps(this);
-}
-
 void HTMLTextAreaElement::children_changed(ChildrenChangedMetadata const& metadata)
 {
     Base::children_changed(metadata);

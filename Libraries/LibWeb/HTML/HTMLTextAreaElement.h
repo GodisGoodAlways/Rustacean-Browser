@@ -34,8 +34,6 @@ public:
     virtual void did_lose_focus() override;
     virtual void did_receive_focus() override;
 
-    virtual void inserted() override;
-
     virtual void children_changed(ChildrenChangedMetadata const&) override;
 
     // ^FormAssociatedTextControlElement

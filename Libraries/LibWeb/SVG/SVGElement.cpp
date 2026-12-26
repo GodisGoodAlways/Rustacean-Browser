@@ -418,9 +418,8 @@ WebIDL::ExceptionOr<void> SVGElement::cloned(DOM::Node& copy, bool clone_childre
     return {};
 }
 
-void SVGElement::inserted()
+void SVGElement::run_cxx_insertion_steps()
 {
-    Base::inserted();
     HTMLOrSVGOrMathMLElement::inserted();
 
     DOM::RustFFI::rust_svg_element_inserted(this);
@@ -450,9 +449,8 @@ void SVGElement::prepare_for_style_computation()
         DOM::RustFFI::rust_svg_use_element_prepare_for_style_computation(this);
 }
 
-void SVGElement::removed_from(IsSubtreeRoot is_subtree_root, Node* old_ancestor, Node& old_root)
+void SVGElement::run_cxx_removing_steps(IsSubtreeRoot, Node*, Node& old_root)
 {
-    Base::removed_from(is_subtree_root, old_ancestor, old_root);
     note_svg_paint_resource_description_may_have_changed();
 
     if (!DOM::RustFFI::rust_svg_element_removed(this, &old_root))

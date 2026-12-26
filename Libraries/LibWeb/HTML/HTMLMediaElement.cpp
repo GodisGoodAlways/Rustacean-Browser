@@ -478,9 +478,9 @@ WebIDL::ExceptionOr<void> HTMLMediaElement::set_src_object(MediaProvider src_obj
 }
 
 // https://html.spec.whatwg.org/multipage/media.html#playing-the-media-resource:media-element-83
-void HTMLMediaElement::removed_from(IsSubtreeRoot is_subtree_root, DOM::Node* old_ancestor, DOM::Node& old_root)
+void HTMLMediaElement::run_cxx_removing_steps(IsSubtreeRoot is_subtree_root, DOM::Node* old_ancestor, DOM::Node& old_root)
 {
-    Base::removed_from(is_subtree_root, old_ancestor, old_root);
+    HTMLElement::run_cxx_removing_steps(is_subtree_root, old_ancestor, old_root);
 
     // When a media element is removed from a Document, the user agent must run the following steps:
 
