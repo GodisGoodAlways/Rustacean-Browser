@@ -27,11 +27,11 @@
 //!   handler state is only worked out in a document that may have such a handler.
 //! - Node::removed_from() clears the connected flag, which is clear, and the editable flag, and does the rest for a
 //!   connected parent, a shadow root, or the focused area of the document, which is connected.
-//! - Element::inserted() does its work for a connected element, besides settling the counter style scope of a shadow
-//!   host. Element::removed_from() does its work for an element whose old root is connected, besides taking an element
-//!   with an ID out of the shadow root it left, settling the counter style scope of a shadow host, and clearing the
-//!   styles of the element and its synthetic pseudo-elements. An element only takes a style while it has an identity in
-//!   the style engine, and drops it in the removing steps that run as it disconnects. Fullscreen elements and the
+//! - element::insertion_steps() does its work for a connected element, besides settling the counter style scope of a
+//!   shadow host. element::removing_steps() does its work for an element whose old root is connected, besides taking an
+//!   element with an ID out of the shadow root it left, settling the counter style scope of a shadow host, and clearing
+//!   the styles of the element and its synthetic pseudo-elements. An element only takes a style while it has an identity
+//!   in the style engine, and drops it in the removing steps that run as it disconnects. Fullscreen elements and the
 //!   animations it plays or cancels are connected.
 //! - HTMLElement::inserted() also makes the subtree inert if the nearest HTML element of the parent is inert.
 //!   HTMLElement::removed_from() only recomputes inertness for an inert element. A popover that shows is connected.
@@ -42,6 +42,8 @@
 //!   longer inert, where it is not inert and the nearest HTML element of its new parent is, or the other way around.
 //! - What runs the steps also enqueues custom element reactions for connected elements, see insert.rs and remove.rs, and
 //!   cancels the animations of elements the style engine tracked, which are connected.
+
+use core::ptr::NonNull;
 
 use super::element_core::ELEMENT_CHILD_STYLE_USES_TREE_COUNTING_FUNCTION;
 use super::element_core::ELEMENT_HAS_CONTENT_EDITABLE_STATE;
@@ -316,6 +318,8 @@ pub(super) fn note_connected_auto_directionality(main_thread: &MainThread<'_>, n
 }
 
 unsafe extern "C" {
+    pub(super) fn web_dom_element_run_pointer_lock_removing_steps(element: NonNull<NodeCell>);
+
     /// Whether the subtree joined a parent with no inclusive form or fieldset ancestor.
     fn web_dom_subtree_is_outside_forms_and_fieldsets(subtree_root: &NodeCell) -> bool;
 }

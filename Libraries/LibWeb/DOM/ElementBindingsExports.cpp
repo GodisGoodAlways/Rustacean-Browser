@@ -148,6 +148,8 @@ void web_dom_element_request_fullscreen(Element* element, WebIDL::Promise* promi
 
 void* web_html_or_svg_element_object(Element* element, HTMLOrSVGObject which)
 {
+    // NB: Script cannot reach the elements of a user agent shadow tree, which are exempt from the check.
+    RustFFI::rust_dom_element_check_awaiting_style_attribute(element);
     switch (which) {
     case HTMLOrSVGObject::Dataset:
         return visit_html_or_svg_or_mathml_element(*element, [](auto& element) { return element.dataset().ptr(); });

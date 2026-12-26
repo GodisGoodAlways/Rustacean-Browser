@@ -1323,6 +1323,12 @@ fn parent_style_scope(scope: NodeRef) -> Option<NodeRef> {
     root.is_document().then_some(root)
 }
 
+/// Has `scope`, a shadow root, settle its counter style registry in the next style update of its document.
+pub(crate) fn note_counter_style_scope_to_settle(_document: NodeRef, scope: NodeRef) {
+    // SAFETY: The scope is live.
+    unsafe { web_css_note_counter_style_scope_to_settle(scope.cell()) };
+}
+
 fn mark_counter_style_cache_for_update(scope: NodeRef) {
     set_flag(scope, STYLE_SCOPE_NEEDS_COUNTER_STYLE_CACHE_UPDATE, true);
     if scope.is_shadow_root() {
