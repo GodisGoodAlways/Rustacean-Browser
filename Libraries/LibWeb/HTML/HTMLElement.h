@@ -105,7 +105,7 @@ public:
     virtual bool is_mutable() const { return true; }
 
     virtual void run_cxx_removing_steps(IsSubtreeRoot, Node* old_ancestor, Node& old_root) override;
-    virtual void moved_from(IsSubtreeRoot, GC::Ptr<DOM::Node> old_ancestor) override;
+    virtual void run_cxx_moving_steps(IsSubtreeRoot, Node* old_ancestor) override;
 
     enum class PopoverVisibilityState : u8 {
         Hidden,

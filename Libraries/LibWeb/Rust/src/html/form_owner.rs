@@ -671,6 +671,14 @@ pub unsafe extern "C" fn rust_html_form_associated_elements(form: &NodeCell, cou
 }
 
 /// Moves the form-associated elements in the inclusive subtree of `root`, which a move took to another place, to their
+/// new places in the associated elements of their forms.
+pub(crate) fn reposition_associated_elements_after_move(main_thread: &mut MainThread<'_>, root: NodeRef) {
+    for (form, moved_elements) in associated_elements_by_form(root) {
+        reposition_moved_associated_elements(main_thread, form, &moved_elements);
+    }
+}
+
+/// Moves the form-associated elements in the inclusive subtree of `root`, which a move took to another place, to their
 /// new places in the associated elements of their forms, for C++.
 ///
 /// # Safety
@@ -680,9 +688,7 @@ pub unsafe extern "C" fn rust_html_form_associated_elements(form: &NodeCell, cou
 pub unsafe extern "C" fn rust_html_reposition_associated_elements_after_move(root: &NodeCell) {
     // SAFETY: Guaranteed by the caller.
     let (mut main_thread, root) = unsafe { main_thread_and_node(root) };
-    for (form, moved_elements) in associated_elements_by_form(root) {
-        reposition_moved_associated_elements(&mut main_thread, form, &moved_elements);
-    }
+    reposition_associated_elements_after_move(&mut main_thread, root);
 }
 
 /// Tells the form owner of `element` that whether `element` is a submit button may have changed, for C++.
@@ -787,25 +793,17 @@ pub(crate) fn reset_form_owners_after_id_change(main_thread: &mut MainThread<'_>
 }
 
 /// Resets the form owners of the elements with a form attribute of `document` after `subtree` moved: all of them where
-/// `moved_ids` is set, and otherwise those in `subtree` where its root changed, for C++.
-///
-/// # Safety
-///
-/// The nodes must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_reset_form_owners_after_subtree_move(
-    document: &NodeCell,
-    subtree: &NodeCell,
+/// `moved_ids` is set, and otherwise those in `subtree` where its root changed.
+pub(crate) fn reset_form_owners_after_subtree_move(
+    main_thread: &mut MainThread<'_>,
+    document: NodeRef,
+    subtree: NodeRef,
     root_changed: bool,
     moved_ids: bool,
 ) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, document) = unsafe { main_thread_and_node(document) };
-    // SAFETY: See above.
-    let subtree = unsafe { NodeRef::from_cell(subtree, &main_thread) };
     // NB: An ID-less control can gain a form owner when it enters a different tree scope. Descendants in a nested
     //     shadow tree keep their scope, so only ordinary descendants need this additional reset.
-    reset_form_owners_of_elements_with_form_attribute(&mut main_thread, document, |element| {
+    reset_form_owners_of_elements_with_form_attribute(main_thread, document, |element| {
         moved_ids || (root_changed && subtree.is_inclusive_ancestor_of(element))
     });
 }

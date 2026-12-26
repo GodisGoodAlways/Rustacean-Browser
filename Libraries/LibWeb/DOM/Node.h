@@ -373,7 +373,6 @@ public:
 
     virtual void post_connection();
     using IsSubtreeRoot = RustFFI::IsSubtreeRoot;
-    MUST_UPCALL virtual void moved_from(IsSubtreeRoot, GC::Ptr<Node> old_ancestor);
 
     // Runs the insertion steps that are still C++'s, after those of libweb_rust, see element_steps::run_insertion_steps()
     // in Rust/src/dom/element_steps.rs.
@@ -381,6 +380,9 @@ public:
     // Runs the removing steps that are still C++'s, after those of libweb_rust, see element_steps::run_removing_steps()
     // in Rust/src/dom/element_steps.rs.
     virtual void run_cxx_removing_steps(IsSubtreeRoot, Node*, Node&) { }
+    // Runs the moving steps that are still C++'s, after those of libweb_rust, see element_steps::run_moving_steps()
+    // in Rust/src/dom/element_steps.rs.
+    virtual void run_cxx_moving_steps(IsSubtreeRoot, Node*) { }
 
     struct ChildrenChangedMetadata {
         enum class Type {
@@ -619,10 +621,6 @@ private:
     void report_removal_to_style_engine();
     void update_layout_tree_for_removal(Node& parent);
 
-    bool begin_move(Node& old_parent, Node& old_parent_root, Node& new_parent);
-    void after_move_link(Node& old_parent_root, Node& new_parent, GC::Ptr<Node> old_flat_tree_parent);
-    void end_move(Node& old_parent, Node& new_parent, GC::Ptr<Node> old_previous_sibling);
-
     mutable OwnPtr<RareData> m_rare_data;
 };
 
@@ -705,7 +703,7 @@ struct CellConstructionHook<T> {
             steps |= NODE_CLASS_HAS_INSERTION_STEPS;
         if (!IsOneOf<decltype(&T::run_cxx_removing_steps), void (Node::*)(IsSubtreeRoot, Node*, Node&), void (HTML::HTMLElement::*)(IsSubtreeRoot, Node*, Node&)>)
             steps |= NODE_CLASS_HAS_REMOVING_STEPS;
-        if (!IsOneOf<decltype(&T::moved_from), void (Node::*)(IsSubtreeRoot, GC::Ptr<Node>), void (DOM::Element::*)(IsSubtreeRoot, GC::Ptr<Node>), void (HTML::HTMLElement::*)(IsSubtreeRoot, GC::Ptr<Node>)>)
+        if (!IsOneOf<decltype(&T::run_cxx_moving_steps), void (Node::*)(IsSubtreeRoot, Node*), void (HTML::HTMLElement::*)(IsSubtreeRoot, Node*)>)
             steps |= NODE_CLASS_HAS_MOVING_STEPS;
         if (!IsSame<decltype(&T::post_connection), void (Node::*)()>)
             steps |= NODE_CLASS_HAS_POST_CONNECTION_STEPS;

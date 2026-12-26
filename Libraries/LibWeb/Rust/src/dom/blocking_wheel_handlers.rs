@@ -126,15 +126,3 @@ pub unsafe extern "C" fn rust_dom_update_blocking_wheel_event_handler_state_for_
     let (mut main_thread, root) = unsafe { main_thread_and_node(root) };
     update_state_for_subtree(&mut main_thread, root);
 }
-
-/// Derives the state of `node` again after its place in the tree changed.
-///
-/// # Safety
-///
-/// The node must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_derive_blocking_wheel_event_handler_state_after_tree_change(node: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, node) = unsafe { main_thread_and_node(node) };
-    derive_state_after_tree_change(&mut main_thread, node);
-}

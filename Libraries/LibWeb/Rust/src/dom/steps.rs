@@ -35,11 +35,12 @@
 //! - HTMLElement::run_cxx_insertion_steps() also makes the subtree inert if the nearest HTML element of the parent is
 //!   inert. HTMLElement::run_cxx_removing_steps() only recomputes inertness for an inert element. A popover that shows
 //!   is connected.
-//! - Node::moved_from() recomputes the editable flag and the blocking wheel event handler state as node::insertion_steps()
-//!   does, and publishes the paint facts of a node with an identity in the style engine. Element::moved_from() does
-//!   its work for a connected element, a shadow host, and the element a move starts from, whose subtree's
-//!   form-associated elements it repositions in their forms. HTMLElement::moved_from() makes an element inert, or no
-//!   longer inert, where it is not inert and the nearest HTML element of its new parent is, or the other way around.
+//! - node::moving_steps() recomputes the editable flag and the blocking wheel event handler state as
+//!   node::insertion_steps() does, and publishes the paint facts of a node with an identity in the style engine.
+//!   element::moving_steps() does its work for a connected element, a shadow host, and the element a move starts from,
+//!   whose subtree's form-associated elements it repositions in their forms. HTMLElement::run_cxx_moving_steps() makes
+//!   an element inert, or no longer inert, where it is not inert and the nearest HTML element of its new parent is, or
+//!   the other way around.
 //! - What runs the steps also enqueues custom element reactions for connected elements, see insert.rs and remove.rs, and
 //!   cancels the animations of elements the style engine tracked, which are connected.
 

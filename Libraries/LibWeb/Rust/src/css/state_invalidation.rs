@@ -272,6 +272,17 @@ fn record_states_implied_by_attribute(
 
 /// Whether moving `subtree` would move the `:focus-within` chain of `source`.
 /// A shadow root does not itself occur on the path from its children to its host.
+pub(crate) fn subtree_holds_focus_within_source(subtree: NodeRef, source: NodeRef) -> bool {
+    // A slot can acquire assigned nodes and a host can take the children of its shadow root.
+    // No other childless node can be above the source in the flat tree.
+    if subtree.first_child().is_none() && subtree.shadow_root().is_none() && !is_slot(subtree) {
+        return subtree == source;
+    }
+    let shadow_root = subtree.is_shadow_root();
+    focus_within_chain(Some(source)).any(|node| node == subtree || (shadow_root && node.parent() == Some(subtree)))
+}
+
+/// Whether moving `subtree` would move the `:focus-within` chain of `source`, for C++.
 ///
 /// # Safety
 ///
@@ -282,13 +293,7 @@ pub unsafe extern "C" fn style_engine_subtree_holds_focus_within_source(subtree:
     let (main_thread, subtree) = unsafe { main_thread_and_node(subtree) };
     // SAFETY: Guaranteed by the caller.
     let source = unsafe { NodeRef::from_cell(source, &main_thread) };
-    // A slot can acquire assigned nodes and a host can take the children of its shadow root.
-    // No other childless node can be above the source in the flat tree.
-    if subtree.first_child().is_none() && subtree.shadow_root().is_none() && !is_slot(subtree) {
-        return subtree == source;
-    }
-    let shadow_root = subtree.is_shadow_root();
-    focus_within_chain(Some(source)).any(|node| node == subtree || (shadow_root && node.parent() == Some(subtree)))
+    subtree_holds_focus_within_source(subtree, source)
 }
 
 /// Has the style engine hear whether each element `:focus-within` would hold on with `from` as the focused area matches
@@ -312,6 +317,16 @@ pub(crate) fn republish_focus_within(from: NodeRef) {
             record_element_state_changed(node, FfiStateFact::FocusWithin, matches_focus_within(node));
         }
     }
+}
+
+/// Has the style engine hear which elements have the focus within them, after `subtree`, which holds it, left.
+pub(crate) fn invalidate_after_subtree_holding_a_state_source_left(subtree: NodeRef, old_parent: NodeRef) {
+    let Some(source) = focused_area(subtree.document()) else {
+        return;
+    };
+    republish_focus_within(source);
+    republish_focus_within(subtree);
+    republish_focus_within(old_parent);
 }
 
 /// Has the style engine hear whether `element` is in the state `fact` now, for C++.

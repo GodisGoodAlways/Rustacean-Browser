@@ -1896,30 +1896,29 @@ pub unsafe extern "C" fn rust_html_media_source_selection_children_changed(
     process_next_candidate(&mut main_thread, element);
 }
 
-/// Reports to the resource selection algorithm of `element`, which runs in its children mode, that `child`, whose
-/// previous sibling was `old_previous_sibling`, moved out of it, or within it.
-///
-/// # Safety
-///
-/// As for [`media_element`], and the other nodes must be live.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_media_source_selection_child_moved_out(
-    element: &NodeCell,
-    child: &NodeCell,
-    old_previous_sibling: Option<&NodeCell>,
+/// Tells the resource selection algorithm of `element` that a child moved into the element.
+pub(crate) fn child_moved_in(main_thread: &mut MainThread<'_>, element: NodeRef) {
+    if media_core(&element).has(MEDIA_HAS_SOURCE_SELECTION) {
+        process_next_candidate(main_thread, element);
+    }
+}
+
+/// Tells the resource selection algorithm of `element` that `child` moved out of the element, or within it.
+pub(crate) fn child_moved_out(
+    main_thread: &mut MainThread<'_>,
+    element: NodeRef,
+    child: NodeRef,
+    old_previous_sibling: Option<NodeRef>,
 ) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { media_element(element) };
-    // SAFETY: The nodes are live.
-    let child = unsafe { NodeRef::from_cell(child, &main_thread) };
-    // SAFETY: The nodes are live.
-    let old_previous_sibling = old_previous_sibling.map(|node| unsafe { NodeRef::from_cell(node, &main_thread) });
+    if !media_core(&element).has(MEDIA_HAS_SOURCE_SELECTION) {
+        return;
+    }
     source_element_child_removed(element, child, old_previous_sibling);
     // NB: A child moved within this element is still in it, so it stays the candidate.
     if child.parent() != Some(element) {
         source_element_child_left(element, child);
     }
-    process_next_candidate(&mut main_thread, element);
+    process_next_candidate(main_thread, element);
 }
 
 /// Reports the failure of the resource fetch algorithm that the resource selection algorithm of `element` ran for a

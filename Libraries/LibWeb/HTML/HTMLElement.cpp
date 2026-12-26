@@ -655,14 +655,12 @@ void HTMLElement::run_cxx_removing_steps(IsSubtreeRoot, Node* old_ancestor, Node
 }
 
 // https://html.spec.whatwg.org/multipage/infrastructure.html#dom-trees:concept-node-move-ext
-void HTMLElement::moved_from(IsSubtreeRoot is_subtree_root, GC::Ptr<DOM::Node> old_ancestor)
+void HTMLElement::run_cxx_moving_steps(IsSubtreeRoot, Node* old_ancestor)
 {
-    Element::moved_from(is_subtree_root, old_ancestor);
-
     // 1. If movedNode is an element whose namespace is the HTML namespace, and this standard defines HTML element
     //    moving steps for movedNode's local name, then run the corresponding HTML element moving steps given
     //    movedNode, isSubtreeRoot, and oldAncestor.
-    // NB: This is done by overriding moved_from() in subclasses.
+    // NB: This is done by overriding run_cxx_moving_steps() in subclasses.
 
     // 2. If movedNode is a form-associated element with a non-null form owner and movedNode and its form owner are no
     //    longer in the same tree, then reset the form owner of movedNode.

@@ -397,10 +397,9 @@ void SVGElement::note_svg_paint_resource_description_may_have_changed()
         document().note_svg_paint_resources_changed();
 }
 
-void SVGElement::moved_from(IsSubtreeRoot is_subtree_root, GC::Ptr<Node> old_ancestor)
+void SVGElement::run_cxx_moving_steps(IsSubtreeRoot, Node* old_ancestor)
 {
-    Base::moved_from(is_subtree_root, old_ancestor);
-    auto const* old_svg_ancestor = as_if<SVGElement>(old_ancestor.ptr());
+    auto const* old_svg_ancestor = as_if<SVGElement>(old_ancestor);
     if (describes_svg_paint_resource() || (old_svg_ancestor && old_svg_ancestor->describes_svg_paint_resource()))
         document().note_svg_paint_resources_changed();
 }

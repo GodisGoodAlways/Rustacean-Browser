@@ -1681,7 +1681,7 @@ void Element::set_shadow_root(GC::Ptr<ShadowRoot> shadow_root)
     //     connected in the first place)
     if (old_shadow_root && was_connected) {
         old_shadow_root->for_each_shadow_including_descendant([&](DOM::Node& descendant) {
-            RustFFI::rust_dom_run_removing_steps(&descendant, false, old_shadow_root.ptr(), old_shadow_root.ptr());
+            RustFFI::rust_dom_run_removing_steps(&descendant, RustFFI::IsSubtreeRoot::No, old_shadow_root.ptr(), old_shadow_root.ptr());
             return TraversalDecision::Continue;
         });
     }
@@ -1986,7 +1986,30 @@ void RustFFI::web_dom_element_cancel_css_animations_and_transitions(Node* elemen
 
 void RustFFI::web_dom_element_unregister_anchor_names(Node* element, Node* tree_root)
 {
-    as<Element>(*element).unregister_anchor_names_before_leaving_tree_scope(*tree_root);
+    // Positioned boxes in the scope left behind may hold geometry resolved against these names, which the partial
+    // relayout planner's subtree check can no longer see.
+    if (unregister_current_anchor_names(as<Element>(*element), *tree_root))
+        element->document().record_partial_relayout_escape(PartialRelayoutEscapeReason::AnchorNamesUnregisteredByElementRemoval);
+}
+
+void Element::register_anchor_names_again_after_move()
+{
+    // The anchor names an element registers are kept in tree order, which a move changes without changing its style.
+    // A move into another tree scope has already unregistered them from the old one.
+    if (!is_connected())
+        return;
+    if (auto const* anchor_values = style_group<CSS::ComputedValues::AnchorValues>(); anchor_values && !anchor_values->anchor_names_span().is_empty()) {
+        auto scope = anchor_name_scope_of(*this, root());
+        for (auto const& name : anchor_values->anchor_names_span()) {
+            scope.names.unregister_name(name, *this, scope.host);
+            scope.names.register_name(name, *this, scope.host);
+        }
+    }
+}
+
+void RustFFI::web_dom_element_register_anchor_names_again_after_move(Node* element)
+{
+    as<Element>(*element).register_anchor_names_again_after_move();
 }
 
 void RustFFI::web_dom_element_clear_styles(Node* element)
@@ -2010,38 +2033,6 @@ void Element::clear_styles()
         pseudo_element.clear_computed_style();
     });
     clear_custom_highlight_styles();
-}
-
-void Element::unregister_anchor_names_before_leaving_tree_scope(Node& tree_root)
-{
-    // Positioned boxes in the scope left behind may hold geometry resolved against these names, which the partial
-    // relayout planner's subtree check can no longer see.
-    if (unregister_current_anchor_names(*this, tree_root))
-        document().record_partial_relayout_escape(PartialRelayoutEscapeReason::AnchorNamesUnregisteredByElementRemoval);
-}
-
-void Element::moved_from(IsSubtreeRoot is_subtree_root, GC::Ptr<Node> old_ancestor)
-{
-    Base::moved_from(is_subtree_root, old_ancestor);
-
-    // The anchor names an element registers are kept in tree order, which a move changes without changing its style.
-    // A move into another tree scope has already unregistered them from the old one.
-    if (is_connected()) {
-        if (auto const* anchor_values = style_group<CSS::ComputedValues::AnchorValues>(); anchor_values && !anchor_values->anchor_names_span().is_empty()) {
-            auto scope = anchor_name_scope_of(*this, root());
-            for (auto const& name : anchor_values->anchor_names_span()) {
-                scope.names.unregister_name(name, *this, scope.host);
-                scope.names.register_name(name, *this, scope.host);
-            }
-        }
-    }
-
-    if (is_subtree_root == IsSubtreeRoot::Yes)
-        HTML::FormAssociatedElement::reposition_associated_elements_after_move({}, *this);
-
-    // A shadow root's counter style names pass on to the scope its host is in, which a move of the host can change.
-    if (m_element_core.shadow_root)
-        document().note_counter_style_scope_to_settle(*m_element_core.shadow_root);
 }
 
 void Element::children_changed(ChildrenChangedMetadata const& metadata)

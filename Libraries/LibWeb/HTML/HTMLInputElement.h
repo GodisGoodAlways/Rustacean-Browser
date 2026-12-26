@@ -160,7 +160,7 @@ public:
 
     virtual void run_cxx_insertion_steps() override;
     virtual void run_cxx_removing_steps(IsSubtreeRoot, DOM::Node* old_ancestor, DOM::Node& old_root) override;
-    virtual void moved_from(IsSubtreeRoot, GC::Ptr<DOM::Node> old_ancestor) override;
+    virtual void run_cxx_moving_steps(IsSubtreeRoot, DOM::Node* old_ancestor) override;
 
     // NB: libweb_rust runs this as step 4 of the type change steps, see Rust/src/html/input_attributes.rs. Answers
     //     whether the element needs its shadow tree made again, which libweb_rust does.

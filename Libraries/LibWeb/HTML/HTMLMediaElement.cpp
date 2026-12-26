@@ -1161,19 +1161,6 @@ void HTMLMediaElement::children_changed(ChildrenChangedMetadata const& metadata)
     }
 }
 
-void HTMLMediaElement::child_moved_out(DOM::Node const& child, GC::Ptr<DOM::Node> old_previous_sibling)
-{
-    if (!has_media_flag(DOM::RustFFI::MEDIA_HAS_SOURCE_SELECTION))
-        return;
-    DOM::RustFFI::rust_html_media_source_selection_child_moved_out(this, &child, old_previous_sibling.ptr());
-}
-
-void HTMLMediaElement::child_moved_in()
-{
-    if (has_media_flag(DOM::RustFFI::MEDIA_HAS_SOURCE_SELECTION))
-        DOM::RustFFI::rust_html_media_source_selection_children_changed(this, nullptr, nullptr, false);
-}
-
 void HTMLMediaElement::end_source_selection()
 {
     set_media_flag(DOM::RustFFI::MEDIA_HAS_SOURCE_SELECTION, false);

@@ -82,10 +82,6 @@ public:
     static void rust_set_media_error(DOM::Node*, u8 code, size_t message);
     static void rust_media_playback_manager_error(DOM::Node*, size_t message, bool has_generation, u64 generation);
 
-    // NB: A move runs no children changed steps, so the move algorithm reports these instead.
-    void child_moved_out(DOM::Node const& child, GC::Ptr<DOM::Node> old_previous_sibling);
-    void child_moved_in();
-
     virtual ~HTMLMediaElement() override;
 
     virtual bool is_focusable() const override

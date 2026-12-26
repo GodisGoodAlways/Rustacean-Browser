@@ -206,7 +206,6 @@ struct NodeClass {
 /// kind, as in ["shell", "post-connection steps"].
 #[derive(Clone, Copy, PartialEq)]
 enum ForwardedStep {
-    Moving,
     PostConnection,
     ChildrenChanged,
     Adopting,
@@ -218,7 +217,6 @@ enum ForwardedStep {
 impl ForwardedStep {
     fn from_name(name: &str) -> Option<Self> {
         match name {
-            "moving steps" => Some(Self::Moving),
             "post-connection steps" => Some(Self::PostConnection),
             "children changed steps" => Some(Self::ChildrenChanged),
             "adopting steps" => Some(Self::Adopting),
@@ -232,7 +230,6 @@ impl ForwardedStep {
     /// The name of the step's NODE_CLASS_HAS_* bit in libweb_rust.
     fn bit(self) -> &'static str {
         match self {
-            Self::Moving => "NODE_CLASS_HAS_MOVING_STEPS",
             Self::PostConnection => "NODE_CLASS_HAS_POST_CONNECTION_STEPS",
             Self::ChildrenChanged => "NODE_CLASS_HAS_CHILDREN_CHANGED_STEPS",
             Self::Adopting => "NODE_CLASS_HAS_ADOPTING_STEPS",
@@ -245,13 +242,6 @@ impl ForwardedStep {
     /// The override of the step's C++ virtual function in a shell, which forwards to the step in Rust.
     fn forwarder(self) -> &'static str {
         match self {
-            Self::Moving => {
-                "    virtual void moved_from(IsSubtreeRoot is_subtree_root, GC::Ptr<Node> old_ancestor) override\n    \
-                 {\n        \
-                 Base::moved_from(is_subtree_root, old_ancestor);\n        \
-                 DOM::RustFFI::rust_dom_run_class_moving_steps(this, is_subtree_root, old_ancestor.ptr());\n    \
-                 }\n"
-            }
             Self::PostConnection => {
                 "    virtual void post_connection() override\n    \
                  {\n        \

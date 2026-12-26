@@ -1026,9 +1026,9 @@ void HTMLInputElement::run_cxx_removing_steps(IsSubtreeRoot is_subtree_root, DOM
     update_radio_button_group_registration();
 }
 
-void HTMLInputElement::moved_from(IsSubtreeRoot is_subtree_root, GC::Ptr<DOM::Node> old_ancestor)
+void HTMLInputElement::run_cxx_moving_steps(IsSubtreeRoot is_subtree_root, DOM::Node* old_ancestor)
 {
-    Base::moved_from(is_subtree_root, old_ancestor);
+    HTMLElement::run_cxx_moving_steps(is_subtree_root, old_ancestor);
     update_radio_button_group_registration();
 }
 

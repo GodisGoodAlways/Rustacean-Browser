@@ -1268,8 +1268,6 @@ public:
     RefPtr<HTML::SessionHistoryEntry> latest_entry() const { return m_latest_entry; }
     void set_latest_entry(RefPtr<HTML::SessionHistoryEntry>);
 
-    void subtree_was_moved(Badge<DOM::Node>, DOM::Node& subtree, DOM::Node& old_root);
-
     // https://drafts.csswg.org/css-anchor-position-1/#determining
     AnchorNameMap& anchor_name_map() { return m_anchor_name_map; }
 
@@ -1642,8 +1640,6 @@ private:
     friend struct AdoptedStyleSheetsAccess;
     friend class CSS::StyleScope;
     friend struct CompositorAnimationUpdatePass;
-
-    void svg_resource_id_changed(Utf16FlyString const&);
 
     void finish_animated_style_update();
     void service_compositor_animation_wakeup(double timestamp);

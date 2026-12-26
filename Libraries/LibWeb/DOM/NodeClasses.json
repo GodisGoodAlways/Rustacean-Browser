@@ -27,12 +27,10 @@
                     ],
                     "HTML::HTMLBRElement": "shell",
                     "HTML::HTMLBaseElement": [
-                        "shell",
-                        "moving steps"
+                        "shell"
                     ],
                     "HTML::HTMLBodyElement": [
-                        "shell",
-                        "moving steps"
+                        "shell"
                     ],
                     "HTML::HTMLButtonElement": [
                         "shell"
@@ -69,7 +67,6 @@
                     ],
                     "HTML::HTMLFrameSetElement": [
                         "shell",
-                        "moving steps",
                         "children changed steps"
                     ],
                     "HTML::HTMLHRElement": "shell",
@@ -82,7 +79,6 @@
                     "HTML::HTMLImageElement": [
                         "shell",
                         "inlines",
-                        "moving steps",
                         "adopting steps"
                     ],
                     "HTML::HTMLInputElement": {},
@@ -91,12 +87,10 @@
                         "shell"
                     ],
                     "HTML::HTMLLegendElement": [
-                        "shell",
-                        "moving steps"
+                        "shell"
                     ],
                     "HTML::HTMLLinkElement": [
                         "shell",
-                        "moving steps",
                         "adopting steps"
                     ],
                     "HTML::HTMLMapElement": [
@@ -122,7 +116,6 @@
                     "HTML::HTMLOptionElement": [
                         "shell",
                         "inlines",
-                        "moving steps",
                         "children changed steps"
                     ],
                     "HTML::HTMLOutputElement": "shell",
@@ -155,13 +148,11 @@
                     ],
                     "HTML::HTMLSourceElement": [
                         "shell",
-                        "moving steps",
                         "adopting steps"
                     ],
                     "HTML::HTMLSpanElement": "shell",
                     "HTML::HTMLStyleElement": [
                         "shell",
-                        "moving steps",
                         "children changed steps",
                         "adopting steps"
                     ],
@@ -185,8 +176,7 @@
                         "children changed steps"
                     ],
                     "HTML::HTMLTrackElement": [
-                        "shell",
-                        "moving steps"
+                        "shell"
                     ],
                     "HTML::HTMLUListElement": "shell",
                     "HTML::HTMLUnknownElement": "shell",
@@ -222,20 +212,16 @@
                 "SVG::SVGElement": {
                     "SVG::SVGAnimationElement": {
                         "SVG::SVGAnimateElement": [
-                            "shell",
-                            "moving steps"
+                            "shell"
                         ],
                         "SVG::SVGAnimateMotionElement": [
-                            "shell",
-                            "moving steps"
+                            "shell"
                         ],
                         "SVG::SVGAnimateTransformElement": [
-                            "shell",
-                            "moving steps"
+                            "shell"
                         ],
                         "SVG::SVGSetElement": [
-                            "shell",
-                            "moving steps"
+                            "shell"
                         ]
                     },
                     "SVG::SVGComponentTransferFunctionElement": {
@@ -297,7 +283,6 @@
                         "SVG::SVGMaskElement": "shell",
                         "SVG::SVGSVGElement": [
                             "shell",
-                            "moving steps",
                             "adopting steps",
                             "children changed steps"
                         ],
@@ -312,20 +297,17 @@
                         },
                         "SVG::SVGUseElement": [
                             "shell",
-                            "moving steps",
                             "adopting steps"
                         ],
                         "SVG::SVGViewElement": "shell"
                     },
                     "SVG::SVGMPathElement": [
-                        "shell",
-                        "moving steps"
+                        "shell"
                     ],
                     "SVG::SVGMarkerElement": "shell",
                     "SVG::SVGMetadataElement": "shell",
                     "SVG::SVGPatternElement": [
-                        "shell",
-                        "moving steps"
+                        "shell"
                     ],
                     "SVG::SVGScriptElement": [
                         "shell",
@@ -336,7 +318,6 @@
                     "SVG::SVGStopElement": "shell",
                     "SVG::SVGStyleElement": [
                         "shell",
-                        "moving steps",
                         "children changed steps",
                         "adopting steps"
                     ],
