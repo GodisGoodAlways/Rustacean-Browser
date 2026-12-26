@@ -17,6 +17,7 @@ use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use crate::css::property_metadata::property_id;
+use crate::css::state_invalidation::invalidate_after_validity_change;
 use crate::css::style::element_facts::{ELEMENT_FACTS_BOX_KIND, record_element_facts};
 use crate::dom::element::{Element, as_element};
 use crate::dom::element_core::INPUT_TYPE_STATE_BUTTON;
@@ -420,7 +421,7 @@ pub(crate) fn show_value_set_by_script(main_thread: &mut MainThread<'_>, input: 
         return;
     }
     // AD-HOC: Changing the value may change which validity pseudo-classes match.
-    hooks::invalidate_style_after_validity_change(main_thread, input);
+    invalidate_after_validity_change(main_thread, input);
 
     let value = text_control_core(&input).value();
     set_value_text(main_thread, input, &value);

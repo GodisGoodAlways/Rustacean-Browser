@@ -129,7 +129,6 @@ set(SOURCES
     DOM/ShadowRoot.cpp
     DOM/Slottable.cpp
     DOM/StaticRange.cpp
-    DOM/SubtreeInsertionScope.cpp
     DOM/Text.cpp
     DOM/Utils.cpp
     DOM/XMLDocument.cpp

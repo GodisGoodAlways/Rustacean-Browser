@@ -17,6 +17,7 @@
 use core::cell::Cell;
 use core::ptr::NonNull;
 
+use crate::css::state_invalidation::invalidate_after_validity_change;
 use crate::css::style::language_inputs;
 use crate::dom::character_data;
 use crate::dom::dispatch::retarget_node;
@@ -263,7 +264,7 @@ pub(crate) fn set_value_was_last_changed_by_user_edit(
         return;
     }
     core.set(TEXT_CONTROL_VALUE_WAS_LAST_CHANGED_BY_USER_EDIT, value);
-    hooks::invalidate_style_after_validity_change(main_thread, text_control);
+    invalidate_after_validity_change(main_thread, text_control);
 }
 
 /// The relevant value of `text_control`.
@@ -337,7 +338,7 @@ pub(crate) fn set_user_validity(main_thread: &mut MainThread<'_>, text_control: 
         return;
     }
     core.set(TEXT_CONTROL_USER_VALIDITY, value);
-    hooks::invalidate_style_after_validity_change(main_thread, text_control);
+    invalidate_after_validity_change(main_thread, text_control);
 }
 
 /// What changing the relevant value of `text_control` does to its selection and its directionality.

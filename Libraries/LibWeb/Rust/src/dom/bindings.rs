@@ -205,6 +205,7 @@ use super::tree::for_each_shadow_including_inclusive_descendant;
 use super::tree::shadow_including_inclusive_descendants;
 pub use super::xml_serialization::XmlSerializationException;
 use super::xml_serialization::serialize_to_string as xml_serialization_serialize_to_string;
+use crate::css::state_invalidation::invalidate_after_validity_change;
 use crate::html::accessibility_testing;
 use crate::html::accessible_name::{self, ShouldComputeRole};
 use crate::html::all_collection;
@@ -1237,7 +1238,7 @@ pub fn set_custom_validity_error_message(cx: impl OnMainThread, this: &NodeCell,
 
 pub fn invalidate_style_after_validity_change(cx: impl OnMainThread, this: &NodeCell) {
     let (mut main_thread, element) = main_thread_and_node(cx, this);
-    hooks::invalidate_style_after_validity_change(&mut main_thread, element);
+    invalidate_after_validity_change(&mut main_thread, element);
 }
 
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-cva-setcustomvalidity

@@ -9,12 +9,12 @@
 #include <AK/Utf16StringBuilder.h>
 #include <LibWeb/Bindings/CSS.h>
 #include <LibWeb/CSS/Invalidation/FormControlInvalidator.h>
+#include <LibWeb/CSS/StyleEngineInput.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Event.h>
 #include <LibWeb/DOM/Position.h>
 #include <LibWeb/DOM/SelectionchangeEventDispatching.h>
 #include <LibWeb/DOM/StaticRange.h>
-#include <LibWeb/DOM/SubtreeInsertionScope.h>
 #include <LibWeb/Editing/EditingHistory.h>
 #include <LibWeb/HTML/EventNames.h>
 #include <LibWeb/HTML/FormAssociatedElement.h>
@@ -245,7 +245,7 @@ void FormAssociatedTextControlElement::will_fire_user_edit_input_event(DOM::Node
         html_element.document().did_make_user_edit();
 
     // AD-HOC: Editing the value may change which validity pseudo-classes match.
-    CSS::Invalidation::invalidate_style_after_validity_change(html_element);
+    CSS::StyleEngineFFI::style_engine_invalidate_after_validity_change(&html_element);
 }
 
 void FormAssociatedTextControlElement::did_fire_user_edit_input_event(DOM::Node* node)

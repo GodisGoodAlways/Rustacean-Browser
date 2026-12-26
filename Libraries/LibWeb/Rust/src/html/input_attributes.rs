@@ -12,6 +12,7 @@
 
 use ak::Utf16StringUnits;
 
+use crate::css::state_invalidation::invalidate_after_validity_change;
 use crate::dom::attributes::set_an_attribute_value;
 use crate::dom::element::as_element;
 use crate::dom::element_core::ElementCore;
@@ -338,7 +339,7 @@ pub(crate) fn attribute_change_steps(
     //         invalidation in that case.
     // OPTIMIZATION: The branches above already told these attributes apart, which spares comparing the name again.
     if may_change_validity && value_changed {
-        hooks::invalidate_style_after_validity_change(main_thread, input);
+        invalidate_after_validity_change(main_thread, input);
     }
 }
 

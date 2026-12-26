@@ -875,7 +875,7 @@ const _: () = assert!(
 );
 const _: () = assert!(size_of::<ShadowRootPrefix>() == 176 && offset_of!(ShadowRootPrefix, core) == 120);
 const _: () = assert!(offset_of!(DocumentPrefix, tree_versions) == 96 && offset_of!(DocumentPrefix, core) == 112);
-const _: [(); 512] = [(); size_of::<DocumentPrefix>()];
+const _: [(); 520] = [(); size_of::<DocumentPrefix>()];
 const _: () = assert!(
     size_of::<ElementPrefix>() == 184
         && offset_of!(ElementPrefix, animations) == 96

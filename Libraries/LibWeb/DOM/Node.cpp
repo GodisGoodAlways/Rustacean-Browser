@@ -15,7 +15,6 @@
 #include <AK/NeverDestroyed.h>
 #include <AK/Utf16StringBuilder.h>
 #include <AK/Vector.h>
-#include <LibFetch/Loader/ContentBlocker.h>
 #include <LibGC/DeferGC.h>
 #include <LibGC/Heap.h>
 #include <LibGC/HeapRegion.h>
@@ -29,7 +28,6 @@
 #include <LibWeb/CSS/CountersSet.h>
 #include <LibWeb/CSS/ElementBoxKind.h>
 #include <LibWeb/CSS/Invalidation/ElementStateInvalidator.h>
-#include <LibWeb/CSS/Invalidation/FormControlInvalidator.h>
 #include <LibWeb/CSS/Invalidation/LinkInvalidator.h>
 #include <LibWeb/CSS/Invalidation/PseudoClassInvalidator.h>
 #include <LibWeb/CSS/PresentationalHint.h>
@@ -59,7 +57,6 @@
 #include <LibWeb/DOM/RootedNodeList.h>
 #include <LibWeb/DOM/ShadowRoot.h>
 #include <LibWeb/DOM/Slottable.h>
-#include <LibWeb/DOM/SubtreeInsertionScope.h>
 #include <LibWeb/DOM/Text.h>
 #include <LibWeb/DOM/XMLDocument.h>
 #include <LibWeb/Editing/EditingHistory.h>
@@ -1662,88 +1659,6 @@ static TypeAheadSearch& type_ahead_search()
 
 class RustDOMHooks {
 public:
-    // https://dom.spec.whatwg.org/#concept-node-insert
-    // NB: The parser's insertions leave this out, see InsertionKind::Parser in Rust/src/dom/hooks.rs.
-    static void begin_insertion(Node* parent, Node* node)
-    {
-        auto& document = parent->document();
-
-        // OPTIMIZATION: Geometry reads defer replayable selector facts, but a tree mutation changes
-        //               authoritative relationships. Consume that style-change boundary while the old
-        //               tree is still intact.
-        document.flush_deferred_style_change_event();
-        if (node && &node->document() != &document)
-            node->document().flush_deferred_style_change_event();
-    }
-
-    // https://dom.spec.whatwg.org/#concept-node-insert
-    // NB: Only the DOM's insertions into a connected parent call this, once for all of the subtrees they insert, see
-    //     Rust/src/dom/insert.rs. The scope lives in this frame, and serves the insertion steps of each subtree as
-    //     inserted_into_connected_children() runs them.
-    static void with_subtree_insertion_scope(Node* parent, void* context, void (*steps)(void* context, void* scope, bool content_blocker_has_cosmetic_rules))
-    {
-        SubtreeInsertionScope subtree_insertion_scope { *parent };
-
-        // NB: libweb_rust leaves out the insertion steps of plain HTML elements in each subtree where they have
-        //     nothing to do, see connecting_element_insertion_steps_do_nothing() in Rust/src/dom/steps.rs. Whether
-        //     those of an element with classes do depends on the content blocker, which is read once for all of the
-        //     subtrees, as the walk over each subtree reads it once for all of its elements.
-        auto content_blocker_has_cosmetic_rules = ContentBlocker::the().has_cosmetic_rules();
-
-        steps(context, &subtree_insertion_scope, content_blocker_has_cosmetic_rules);
-    }
-
-    // https://dom.spec.whatwg.org/#concept-node-insert
-    // NB: Only the DOM's insertions into a connected parent call this, see Rust/src/dom/insert.rs.
-    static void inserted_into_connected_children(void* scope, bool content_blocker_has_cosmetic_rules, Node* parent, Node* node, bool* any_node_has_post_connection_steps)
-    {
-        // A single subtree can open its scope here. So can a subtree whose parent only became
-        // connected during the insertion, after the point where a shared scope would open.
-        Optional<SubtreeInsertionScope> local_scope;
-        if (!scope) {
-            local_scope.emplace(*parent);
-            scope = &*local_scope;
-            content_blocker_has_cosmetic_rules = ContentBlocker::the().has_cosmetic_rules();
-        }
-
-        // NB: libweb_rust can leave the nodes below node with the root they had until the walk of step 7 below gives
-        //     them theirs, see subtree_roots_for_insertion() in Rust/src/dom/insert.rs. The steps before the walk read
-        //     none of their roots, except where the walk up from a focused area that is not connected may pass through
-        //     them, and where recording the arrival flushes a style change event a geometry read deferred, which
-        //     updates the style of the document. The nodes take their root before either.
-        auto& document = parent->document();
-        if (auto focused_area = document.focused_area(); focused_area && !focused_area->is_connected())
-            RustFFI::rust_dom_settle_subtree_roots(node);
-
-        // And a subtree holding the focused or hovered node brings `:focus-within` and `:hover` to
-        // the chain it lands under.
-        CSS::Invalidation::invalidate_style_after_subtree_connecting(*node);
-
-        if (auto* style_computer = document.style_computer_if_created(); style_computer && style_computer->style_engine().may_have_deferred_geometry_transaction())
-            RustFFI::rust_dom_settle_subtree_roots(node);
-
-        CSS::StyleEngineFFI::style_engine_record_subtree_connecting(node);
-
-        // NB: The page hears of the change from the root of the subtree alone, here rather than from its insertion
-        //     steps, which libweb_rust can leave out, see node::insertion_steps() in Rust/src/dom/node.rs. Nothing the
-        //     page reads changes before they would run. A node that the document does not allow as its child joins no
-        //     tree.
-        if (node->parent() == parent)
-            document.page().keyboard_scroll_dom_tree_changed(*node);
-
-        auto& subtree_insertion_scope = *static_cast<SubtreeInsertionScope*>(scope);
-        VERIFY(&subtree_insertion_scope.parent() == parent);
-        subtree_insertion_scope.enter(*node);
-
-        // 7. For each shadow-including inclusive descendant inclusiveDescendant of node, in shadow-including tree order:
-        // NB: libweb_rust can leave out the insertion steps of a plain HTML element at the root where there is
-        //     no style engine or its arrival was recorded above. See node::insertion_steps() and
-        //     connecting_element_insertion_steps_do_nothing() in Rust/src/dom/steps.rs.
-        RustFFI::rust_dom_run_insertion_steps(node, content_blocker_has_cosmetic_rules, node->style_arrival_pending(), any_node_has_post_connection_steps);
-
-        subtree_insertion_scope.leave();
-    }
-
     static void schedule_list_item_renumbering_for_list_owner(Node* element)
     {
         as<Element>(*element).schedule_list_item_renumber_for_list_owner();
@@ -2255,11 +2170,6 @@ public:
         auto& area_element = as<HTML::HTMLElement>(*area);
         if (area_element.is_focused())
             HTML::repaint_images_associated_with_area(area_element);
-    }
-
-    static void invalidate_style_after_validity_change(Node* element)
-    {
-        CSS::Invalidation::invalidate_style_after_validity_change(as<Element>(*element));
     }
 
     static bool is_fully_active(Node* document)
@@ -2995,9 +2905,6 @@ void web_html_canvas_element_finalize(Node* canvas);
 }
 
 static constexpr RustFFI::DomHooks s_rust_dom_hooks {
-    .begin_insertion = RustDOMHooks::begin_insertion,
-    .with_subtree_insertion_scope = RustDOMHooks::with_subtree_insertion_scope,
-    .inserted_into_connected_children = RustDOMHooks::inserted_into_connected_children,
     .schedule_list_item_renumbering = RustDOMHooks::schedule_list_item_renumbering,
     .schedule_list_item_renumbering_for_list_owner = RustDOMHooks::schedule_list_item_renumbering_for_list_owner,
     .begin_removing_all_children = RustDOMHooks::begin_removing_all_children,
@@ -3067,8 +2974,6 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .follow_the_hyperlink = RustDOMHooks::follow_the_hyperlink,
         .download_the_hyperlink = RustDOMHooks::download_the_hyperlink,
         .area_shape_changed = RustDOMHooks::area_shape_changed,
-        .invalidate_style_after_validity_change = RustDOMHooks::invalidate_style_after_validity_change,
-        .invalidate_style_after_form_control_left = [](Node* old_parent) { CSS::Invalidation::invalidate_style_after_form_control_left(*old_parent); },
         .is_fully_active = RustDOMHooks::is_fully_active,
         .set_associated_shadow_host_pseudo_element = HTML::set_associated_shadow_host_pseudo_element,
         .input_step = RustDOMHooks::input_step,

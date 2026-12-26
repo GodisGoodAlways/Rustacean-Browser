@@ -457,7 +457,7 @@ bool HTMLInputElement::run_input_step(DOM::RustFFI::InputStep step, bool flag, D
 
         // Checkedness decides value-missing validity: for a checkbox its own, and for a radio button
         // that of every member of its radio button group.
-        CSS::Invalidation::invalidate_style_after_validity_change(*this);
+        CSS::StyleEngineFFI::style_engine_invalidate_after_validity_change(this);
 
         Painting::push_form_control_paint_facts(*this);
         set_needs_repaint(InvalidateDisplayList::PaintCommands);

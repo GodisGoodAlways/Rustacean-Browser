@@ -900,7 +900,7 @@ pub(crate) fn record_connected_node_waits_to_arrive(main_thread: &MainThread<'_>
     }
 }
 
-/// Notes that the subtree under `root`, which connects, waits to arrive.
+/// See [`record_subtree_connecting`], for C++.
 ///
 /// # Safety
 ///
@@ -909,6 +909,11 @@ pub(crate) fn record_connected_node_waits_to_arrive(main_thread: &MainThread<'_>
 pub unsafe extern "C" fn style_engine_record_subtree_connecting(root: &NodeCell) {
     // SAFETY: Guaranteed by the caller.
     let (_, root) = unsafe { main_thread_and_node(root) };
+    record_subtree_connecting(root);
+}
+
+/// Notes that the subtree under `root`, which connects, waits to arrive.
+pub(crate) fn record_subtree_connecting(root: NodeRef) {
     if let Some(parent) = root.parent()
         && let Some(host) = tracking_host(&parent)
     {

@@ -373,7 +373,6 @@ class Range;
 class ShadowRoot;
 class SlottableMixin;
 class StaticRange;
-class SubtreeInsertionScope;
 class SyntheticPseudoElement;
 class Text;
 class XMLDocument;

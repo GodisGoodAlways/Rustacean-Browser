@@ -39,12 +39,13 @@ use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::NodeMember;
 use crate::dom::node_ref::NodeRef;
-use crate::dom::node_ref::RawNullableNodeRef;
 use crate::dom::queries::is_before;
 use crate::dom::rare_extras::ensure_rare_extras;
 use crate::dom::rare_extras::rare_extras;
 use crate::dom::slots::NodeListField;
 use crate::dom::strings::units_hash;
+use crate::dom::subtree_insertion_scope::nearest_inclusive_form_ancestor_of_parent_of_inserted_subtree;
+use crate::dom::subtree_insertion_scope::parent_of_inserted_subtree;
 use crate::html::custom_element_reactions::enqueue_a_form_associated_callback_reaction;
 use crate::html::form_controls::is_submit_button;
 use crate::html::form_controls::update_face_disabled_state;
@@ -704,23 +705,20 @@ pub unsafe extern "C" fn rust_html_submit_button_state_changed(element: &NodeCel
 }
 
 /// Runs the insertion steps of `element`, a form-associated element, for C++, then has it follow its disabled state.
-/// `subtree_insertion_parent` is the parent of the subtree whose insertion steps are running, if C++ knows of one, and
-/// `nearest_inclusive_form_ancestor_of_parent` the nearest inclusive ancestor of that parent that is a form element.
 ///
 /// # Safety
 ///
-/// The nodes must be live, and the call must be made on the main thread.
+/// The element must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_form_associated_element_was_inserted(
-    element: &NodeCell,
-    subtree_insertion_parent: RawNullableNodeRef,
-    nearest_inclusive_form_ancestor_of_parent: RawNullableNodeRef,
-) {
+pub unsafe extern "C" fn rust_html_form_associated_element_was_inserted(element: &NodeCell) {
     // SAFETY: Guaranteed by the caller.
     let (mut main_thread, element) = unsafe { main_thread_and_node(element) };
-    let subtree_insertion = Option::<NodeRef>::from(subtree_insertion_parent).map(|parent| SubtreeInsertion {
+    let document = element.document();
+    let subtree_insertion = parent_of_inserted_subtree(document).map(|parent| SubtreeInsertion {
         parent,
-        nearest_inclusive_form_ancestor_of_parent: nearest_inclusive_form_ancestor_of_parent.into(),
+        nearest_inclusive_form_ancestor_of_parent: nearest_inclusive_form_ancestor_of_parent_of_inserted_subtree(
+            document,
+        ),
     });
     insertion_steps(&mut main_thread, element, subtree_insertion);
     update_face_disabled_state(&mut main_thread, element);

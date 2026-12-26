@@ -234,7 +234,6 @@ impl ForwardedStep {
     /// The override of the step's C++ virtual function in a shell, which forwards to the step in Rust.
     fn forwarder(self) -> &'static str {
         match self {
-
             Self::Adopting => {
                 "    virtual void adopted_from(DOM::Document& old_document) override\n    \
                  {\n        \
@@ -871,6 +870,8 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
         // NB: C++ only checks whether the field is null.
         ("EndStateField", "void const*"),
         ("HoverLinksField", "void const*"),
+        // NB: Only Rust reads the field.
+        ("SubtreeInsertionScopeField", "void const*"),
         ("StyleNodeField", "Web::CSS::StyleNodeID"),
         ("TreeScopeField", "Web::CSS::TreeScopeID"),
         ("StyleEngineHostField", "Web::Layout::RustFFI::DocumentHost*"),
@@ -975,6 +976,7 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
             manifest_dir.join("src/dom/hooks.rs"),
             manifest_dir.join("src/dom/insert.rs"),
             manifest_dir.join("src/dom/steps.rs"),
+            manifest_dir.join("src/dom/subtree_insertion_scope.rs"),
             manifest_dir.join("src/dom/links.rs"),
             manifest_dir.join("src/dom/mutation_observers.rs"),
             manifest_dir.join("src/dom/node_class.rs"),

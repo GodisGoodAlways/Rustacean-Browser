@@ -23,7 +23,6 @@
 #include <LibWeb/DOM/Position.h>
 #include <LibWeb/DOM/Range.h>
 #include <LibWeb/DOM/ShadowRoot.h>
-#include <LibWeb/DOM/SubtreeInsertionScope.h>
 #include <LibWeb/HTML/BrowsingContext.h>
 #include <LibWeb/HTML/CustomElements/CustomElementRegistry.h>
 #include <LibWeb/HTML/HTMLAnchorElement.h>
@@ -404,7 +403,7 @@ void HTMLElement::disabled_state_may_have_changed()
     set_needs_repaint();
     // NB: A disabled control is barred from constraint validation.
     if (is_form_associated_element())
-        CSS::Invalidation::invalidate_style_after_validity_change(*this);
+        CSS::StyleEngineFFI::style_engine_invalidate_after_validity_change(this);
 }
 
 // https://html.spec.whatwg.org/multipage/interactive-elements.html#blocked-by-a-modal-dialog
@@ -450,19 +449,11 @@ void HTMLElement::run_cxx_insertion_steps()
 
     if (is_form_associated_element()) {
         // NB: libweb_rust runs the insertion steps of a form-associated element, see Rust/src/html/form_owner.rs.
-        //     While the insertion steps of a subtree run, the nearest form element at or above its parent is worked
-        //     out once, for every control in the subtree.
-        DOM::Node* subtree_insertion_parent = nullptr;
-        DOM::Element* nearest_inclusive_form_ancestor_of_parent = nullptr;
-        if (auto* subtree_insertion_scope = document().subtree_insertion_scope()) {
-            subtree_insertion_parent = &subtree_insertion_scope->parent();
-            nearest_inclusive_form_ancestor_of_parent = subtree_insertion_scope->nearest_inclusive_form_ancestor_of_parent();
-        }
-        DOM::RustFFI::rust_html_form_associated_element_was_inserted(this, subtree_insertion_parent, nearest_inclusive_form_ancestor_of_parent);
+        DOM::RustFFI::rust_html_form_associated_element_was_inserted(this);
 
         // The control brought its constraints into a form and whatever fieldsets are above it, and
         // `:invalid` on either of those is a statement about the controls under it.
-        CSS::Invalidation::invalidate_style_after_validity_change(*this);
+        CSS::StyleEngineFFI::style_engine_invalidate_after_validity_change(this);
     }
 }
 
@@ -560,7 +551,7 @@ void HTMLElement::run_cxx_removing_steps(IsSubtreeRoot, Node* old_ancestor, Node
         // The control took its constraints out of the form and fieldsets it was under, and they
         // answer for `:valid`/`:invalid` on behalf of what is left.
         if (old_ancestor && document().has_form_or_fieldset_element())
-            CSS::Invalidation::invalidate_style_after_form_control_left(*old_ancestor);
+            CSS::StyleEngineFFI::style_engine_invalidate_after_form_control_left(old_ancestor);
     }
 
     // 5. If removedNode's popover attribute is not in the No Popover state, then run the hide popover algorithm given
@@ -593,8 +584,8 @@ void HTMLElement::run_cxx_moving_steps(IsSubtreeRoot, Node* old_ancestor)
         // NB: A move can take the control out of a datalist or into one, which bars it from constraint validation, and
         //     its constraints move between forms and fieldsets like on a removal and an insertion.
         if (old_ancestor && document().has_form_or_fieldset_element())
-            CSS::Invalidation::invalidate_style_after_form_control_left(*old_ancestor);
-        CSS::Invalidation::invalidate_style_after_validity_change(*this);
+            CSS::StyleEngineFFI::style_engine_invalidate_after_form_control_left(old_ancestor);
+        CSS::StyleEngineFFI::style_engine_invalidate_after_validity_change(this);
     }
 
     // AD-HOC: Update inertness

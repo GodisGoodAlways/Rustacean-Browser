@@ -14,6 +14,7 @@
 
 use core::ptr::NonNull;
 
+use crate::css::state_invalidation::invalidate_after_validity_change;
 use crate::dom::clone::CloneError;
 use crate::dom::clone::Cloning;
 use crate::dom::element::{Element, as_element};
@@ -428,7 +429,7 @@ pub(crate) fn set_relevant_value(main_thread: &mut MainThread<'_>, input: NodeRe
 
     // AD-HOC: Changing the value may change which validity pseudo-classes match.
     if core.value != old_value {
-        hooks::invalidate_style_after_validity_change(main_thread, input);
+        invalidate_after_validity_change(main_thread, input);
     }
 
     input_shadow_tree::update_text_input_decorations(main_thread, input);
@@ -489,7 +490,7 @@ fn set_value_impl(
             //     stays the same, as it does for fields that do not yet make a value.
             date_time_fields::forget_shown_value(input);
             input_shadow_tree::update_shadow_tree(main_thread, input);
-            hooks::invalidate_style_after_validity_change(main_thread, input);
+            invalidate_after_validity_change(main_thread, input);
             return Ok(());
         }
         input_shadow_tree::show_value_set_by_script(main_thread, input, changed);
@@ -654,7 +655,7 @@ fn reset_algorithm_of(main_thread: &mut MainThread<'_>, input: NodeRef, reset_in
     // OPTIMIZATION: Only a connected element records a state for the style engine, so the invalidation does nothing
     //               for an element that is not connected and has no form owner, such as one the parser just made.
     if input.is_connected() || form_owner(input).is_some() {
-        hooks::invalidate_style_after_validity_change(main_thread, input);
+        invalidate_after_validity_change(main_thread, input);
     }
 }
 

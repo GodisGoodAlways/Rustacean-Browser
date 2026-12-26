@@ -27,6 +27,7 @@ use super::slots::NodeListField;
 use super::strings::FlyStringField;
 use super::strings::OptionalStringField;
 use super::strings::StringField;
+use super::subtree_insertion_scope::SubtreeInsertionScopeField;
 use super::trace::WrappableMember;
 use super::visual_viewport::VisualViewportState;
 use super::weak_cells::WeakCoreListField;
@@ -784,6 +785,9 @@ pub struct DocumentCore {
     highlight_styles_dom_tree_version: Cell<u64>,
     /// The DOCUMENT_HIGHLIGHT_* flags.
     highlight_flags: Cell<u16>,
+    /// The scope that serves the insertion steps running in the document, see subtree_insertion_scope.rs.
+    #[gc(untraced = "the scope lives on the stack")]
+    subtree_insertion_scope: SubtreeInsertionScopeField,
     /// The visual viewport of the document, see visual_viewport.rs.
     visual_viewport: VisualViewportState,
 }
@@ -799,7 +803,7 @@ const _: () = assert!(
 );
 // NB: The unload counter, the depth of document.write() calls, the open flags, the visibility state, the lifecycle flags
 //     and the number of things delaying the load event take what was padding.
-const _: [(); 400] = [(); size_of::<DocumentCore>()];
+const _: [(); 408] = [(); size_of::<DocumentCore>()];
 
 impl DocumentCore {
     pub(super) const CURRENT_SCRIPT_OFFSET: usize = core::mem::offset_of!(DocumentCore, current_script);
@@ -872,6 +876,7 @@ impl DocumentCore {
             hover_links: HoverLinksField::null(),
             highlight_styles_dom_tree_version: Cell::new(0),
             highlight_flags: Cell::new(DOCUMENT_HIGHLIGHT_ALL_STYLES_NEED_UPDATE),
+            subtree_insertion_scope: SubtreeInsertionScopeField::null(),
             visual_viewport: VisualViewportState::new(),
         }
     }
@@ -988,6 +993,11 @@ impl DocumentCore {
     #[inline(always)]
     pub(crate) fn selection_cell(&self) -> Option<NonNull<core::ffi::c_void>> {
         self.selection.0.get()
+    }
+
+    #[inline(always)]
+    pub(super) fn subtree_insertion_scope(&self) -> &SubtreeInsertionScopeField {
+        &self.subtree_insertion_scope
     }
 
     /// The links of the document that a hover of the render clock reports.
@@ -1343,7 +1353,7 @@ impl DocumentCore {
             .set(self.extra_flags.get() | DOCUMENT_EXTRA_COUNTER_STYLE_SCOPES_NEED_UPDATE);
     }
 
-    pub(super) fn has_form_or_fieldset_element(&self) -> bool {
+    pub(crate) fn has_form_or_fieldset_element(&self) -> bool {
         self.extra_flags.get() & DOCUMENT_EXTRA_HAS_FORM_OR_FIELDSET_ELEMENT != 0
     }
 
