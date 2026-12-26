@@ -16,7 +16,11 @@ use ak::Utf16StringUnits;
 use core::ptr::NonNull;
 
 use super::attributes::HTML_NAMESPACE;
+use super::element_steps::run_removing_steps;
 use super::hooks;
+use super::hooks::IsSubtreeRoot;
+use super::layout_invalidation::LayoutTreeUpdateReason;
+use super::layout_invalidation::set_needs_layout_tree_update;
 use super::links::change_associated_animation_count;
 use super::node::NodeCell;
 use super::node_objects;
@@ -27,6 +31,7 @@ use super::prefix::CUSTOM_ELEMENT_STATE_CUSTOM;
 use super::prefix::CUSTOM_ELEMENT_STATE_PRECUSTOMIZED;
 use super::prefix::ElementPrefix;
 use super::qualified_name::is_valid_element_local_name;
+use super::remove::detach_remaining_layout_nodes;
 use super::remove::remove_all_children;
 use super::slots::SHADOW_ROOT_AVAILABLE_TO_ELEMENT_INTERNALS;
 use super::slots::SHADOW_ROOT_CLONABLE;
@@ -38,6 +43,9 @@ use super::strings::FlyStringField;
 use super::strings::units_contain_ascii;
 use super::strings::units_contain_ascii_uppercase;
 use super::strings::units_equal_ascii;
+use super::tree::for_each_shadow_including_descendant;
+use crate::css::style::arrival_walk::record_shadow_root_connected;
+use crate::css::style::departure_walk::record_shadow_tree_disconnecting;
 use crate::html::custom_element_registry::CustomElementDefinition;
 use crate::html::custom_element_registry::is_value;
 use crate::html::custom_element_registry::look_up_a_custom_element_definition;
@@ -314,10 +322,9 @@ pub unsafe extern "C" fn rust_dom_attach_a_shadow_root(
     }
 }
 
-/// Sets the shadow root of `element` to `shadow_root`, or to null: unlinks the old shadow root from `element`, which
-/// leaves it disconnected, and links the new one, which has no children, as connected as `element` is. The counts of
-/// associated animations follow.
-fn set_shadow_root(element: NodeRef, shadow_root: Option<NodeRef>) {
+/// Unlinks the old shadow root of `element`, which leaves it disconnected, and links `shadow_root`, which has no
+/// children, as connected as `element` is. The counts of associated animations follow.
+fn link_shadow_root(element: NodeRef, shadow_root: Option<NodeRef>) {
     let core = element.element_core().expect("only an element has a shadow root");
     if let Some(old_shadow_root) = element.shadow_root() {
         let count = old_shadow_root.associated_animation_count_in_subtree().get();
@@ -347,8 +354,43 @@ fn set_shadow_root(element: NodeRef, shadow_root: Option<NodeRef>) {
     }
 }
 
-/// Sets the shadow root of `element` to `shadow_root`, or to null, see [`set_shadow_root`], for DOM::Element, which
-/// does what that means for the style engine and layout.
+/// Sets the shadow root of `element` to `shadow_root`, a shadow root with no children, or to null.
+fn set_shadow_root(main_thread: &mut MainThread<'_>, element: NodeRef, shadow_root: Option<NodeRef>) {
+    let old_shadow_root = element.shadow_root();
+    if old_shadow_root == shadow_root {
+        return;
+    }
+    let old_connected_shadow_root = old_shadow_root.filter(|_| element.is_connected());
+    if let Some(old_shadow_root) = old_connected_shadow_root {
+        detach_remaining_layout_nodes(main_thread, old_shadow_root);
+        record_shadow_tree_disconnecting(main_thread, old_shadow_root);
+    }
+
+    link_shadow_root(element, shadow_root);
+
+    // NB: We don't need to run the removed steps if the children have already been disconnected (or were never
+    //     connected in the first place)
+    if let Some(old_shadow_root) = old_connected_shadow_root {
+        for_each_shadow_including_descendant(old_shadow_root, &mut |descendant| {
+            run_removing_steps(
+                main_thread,
+                descendant,
+                IsSubtreeRoot::No,
+                old_shadow_root,
+                old_shadow_root,
+            );
+        });
+    }
+    // A root attached to a connected host takes its StyleNodeID now rather than when a child first needs it, so that a
+    // root that stays empty is named too.
+    if let Some(shadow_root) = shadow_root {
+        record_shadow_root_connected(shadow_root);
+    }
+    set_needs_layout_tree_update(main_thread, element, LayoutTreeUpdateReason::StyleChange);
+}
+
+/// Sets the shadow root of `element` to `shadow_root`, or to null, for DOM::Element, which does what that means for
+/// the style engine and layout.
 ///
 /// # Safety
 ///
@@ -357,8 +399,8 @@ fn set_shadow_root(element: NodeRef, shadow_root: Option<NodeRef>) {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_dom_set_shadow_root(element: &NodeCell, shadow_root: RawNullableNodeRef) {
     // SAFETY: Guaranteed by the caller.
-    let (_, element) = unsafe { main_thread_and_node(element) };
-    set_shadow_root(element, shadow_root.into());
+    let (mut main_thread, element) = unsafe { main_thread_and_node(element) };
+    set_shadow_root(&mut main_thread, element, shadow_root.into());
 }
 
 unsafe extern "C" {

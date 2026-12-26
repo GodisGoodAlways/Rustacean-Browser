@@ -1653,29 +1653,8 @@ void Element::set_shadow_root(GC::Ptr<ShadowRoot> shadow_root)
 {
     if (m_element_core.shadow_root == shadow_root)
         return;
-    GC::Ptr<ShadowRoot> old_shadow_root = m_element_core.shadow_root;
-    bool const was_connected = is_connected();
-    if (old_shadow_root && was_connected) {
-        old_shadow_root->detach_remaining_layout_nodes_for_removal();
-        CSS::StyleEngineFFI::style_engine_record_subtree_disconnecting(old_shadow_root.ptr(), nullptr, 0);
-    }
-
-    // NB: libweb_rust links the shadow root, see Rust/src/dom/shadow_root.rs.
+    // NB: libweb_rust links the shadow root and runs the style engine and layout steps, see Rust/src/dom/shadow_root.rs.
     RustFFI::rust_dom_set_shadow_root(this, shadow_root.ptr());
-
-    // NB: We don't need to run the removed steps if the children have already been disconnected (or were never
-    //     connected in the first place)
-    if (old_shadow_root && was_connected) {
-        old_shadow_root->for_each_shadow_including_descendant([&](DOM::Node& descendant) {
-            RustFFI::rust_dom_run_removing_steps(&descendant, RustFFI::IsSubtreeRoot::No, old_shadow_root.ptr(), old_shadow_root.ptr());
-            return TraversalDecision::Continue;
-        });
-    }
-    // A root attached to a connected host takes its StyleNodeID now rather than when a child
-    // first needs it, so that a root that stays empty is named too.
-    if (shadow_root)
-        CSS::StyleEngineFFI::style_engine_record_shadow_root_connected(shadow_root.ptr());
-    set_needs_layout_tree_update(true, SetNeedsLayoutTreeUpdateReason::ElementSetShadowRoot);
 }
 
 GC::Ptr<CSS::CSSStyleProperties> Element::inline_style()
@@ -3103,17 +3082,6 @@ bool Element::custom_property_data_is_animation_overlay(Optional<CSS::PseudoElem
     return false;
 }
 
-void Element::schedule_list_item_renumber_for_list_owner()
-{
-    // NB: A list item's list is a flat tree ancestor, as layout builds the list from the flat tree.
-    for (auto* ancestor = flat_tree_parent_element(); ancestor; ancestor = ancestor->flat_tree_parent_element()) {
-        if (ancestor->is_html_ol_ul_menu_element()) {
-            document().schedule_list_item_renumber(*ancestor);
-            return;
-        }
-    }
-}
-
 bool Element::after_pseudo_element_style_depends_on_list_item_counter() const
 {
     auto const* groups = style_record_groups(CSS::PseudoElement::After);
@@ -3124,6 +3092,12 @@ bool Element::after_pseudo_element_style_depends_on_list_item_counter() const
         return true;
     auto facts = CSS::ComputedValuesFFI::rust_content_group_generated_content_facts(&CSS::style_record_group<CSS::ComputedValues::ContentValues>(groups));
     return (facts & (CSS::ComputedValuesFFI::GENERATED_CONTENT_SHOWS_LIST_ITEM_COUNTER | CSS::ComputedValuesFFI::GENERATED_CONTENT_DEFINES_LIST_ITEM_COUNTER)) != 0;
+}
+
+bool RustFFI::web_dom_element_numbers_list_items_forward_for_themselves(Node* list_owner)
+{
+    auto const& element = as<Element>(*list_owner);
+    return !element.after_pseudo_element_style_depends_on_list_item_counter() && CSS::innermost_list_item_counter_is_own_forward_counter(element);
 }
 
 static bool style_record_groups_content_uses_list_item_counter(CSS::ComputedValuesFFI::StyleRecordGroups const* groups)

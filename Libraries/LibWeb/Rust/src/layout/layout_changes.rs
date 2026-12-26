@@ -163,12 +163,6 @@ pub(crate) enum LayoutChange {
         record: u64,
         payloads: Option<super::node_data::LayoutStyleRef>,
     },
-    /// The style record of the box the node `style_node` is bound to, or of the box of its pseudo-element
-    /// `generated_for`, stays readable once the node has left the document.
-    PinBoundBoxStyleRecordForDetachment {
-        style_node: StyleNodeID,
-        generated_for: u8,
-    },
     /// The host's readers of the row hold the style record `record` until the host releases it or the row is freed.
     PinNodeStyleRecordForHost {
         node: NodeSlotId,
@@ -233,7 +227,6 @@ impl LayoutChange {
             | Self::RestampTableSpans { .. }
             | Self::RestampFrameSetLayout { .. }
             | Self::SetNodeNeedsCompositorAnimationFrame { .. }
-            | Self::PinBoundBoxStyleRecordForDetachment { .. }
             | Self::PinNodeStyleRecordForHost { .. }
             | Self::ReleaseNodeStyleRecordPinForHost { .. }
             | Self::SetBoxPresenceHost(_)
@@ -252,7 +245,6 @@ impl LayoutChange {
             Self::SetIdentityInFocusedTextControl { .. }
             | Self::InvalidateSearchableText
             | Self::RecordLastSuccessfulPositionOptions
-            | Self::PinBoundBoxStyleRecordForDetachment { .. }
             | Self::PinNodeStyleRecordForHost { .. }
             | Self::ReleaseNodeStyleRecordPinForHost { .. }
             | Self::BeginLayoutTrace { .. }
@@ -383,19 +375,6 @@ impl LayoutChange {
                         record,
                         payloads,
                     );
-                }
-            }
-            Self::PinBoundBoxStyleRecordForDetachment {
-                style_node,
-                generated_for,
-            } => {
-                let row = if generated_for == 0 {
-                    arena.bound_row(style_node)
-                } else {
-                    arena.bound_pseudo_element_row(style_node, generated_for)
-                };
-                if !row.is_invalid() {
-                    arena.pin_style_record_for_detachment(row);
                 }
             }
             Self::PinNodeStyleRecordForHost { node, record } => arena.pin_node_style_record_for_host(node, record),
@@ -545,16 +524,13 @@ pub extern "C" fn render_state_relayout_element_after_style_change(
     );
 }
 
-/// Detaches what is left of the boxes of the `count` nodes `style_nodes` names as they leave the document (see
-/// [`super::tree_builder::detach_remaining_rows_for_removal`]), as a write queued for the render state: the host pays what it owes
-/// once the job that applies it is done. An identity of 0 names no node.
-#[unsafe(no_mangle)]
-pub extern "C" fn render_state_detach_remaining_rows_for_removal(host: &DocumentHost, style_nodes: ak::Span<'_, u32>) {
-    let style_nodes = style_nodes.as_slice();
-    if style_nodes.is_empty() {
-        return;
+/// Detaches what is left of the boxes of the nodes `style_nodes` names as they leave the document (see
+/// [`super::tree_builder::detach_remaining_rows_for_removal`]), as a write queued for the render state: the host pays
+/// what it owes once the job that applies it is done.
+pub(crate) fn queue_detach_for_removal(host: &DocumentHost, style_nodes: Box<[u32]>) {
+    if !style_nodes.is_empty() {
+        host.queue_change(ArenaChange::DetachForRemoval(style_nodes));
     }
-    host.queue_change(ArenaChange::DetachForRemoval(style_nodes.into()));
 }
 
 /// Marks for layout every box whose text renders in one of the font cascades of `font_lists`, which loads filled faces
