@@ -662,6 +662,13 @@ pub unsafe extern "C" fn rust_accessibility_invalidate(node: &NodeCell) {
 }
 
 /// Drops the records of every node of `document`, for a change that could alter any of them.
+pub(crate) fn forget_records(document: NodeRef) {
+    if let Some(state) = document.document_core().accessibility().get() {
+        state.kept.borrow_mut().forget_records();
+    }
+}
+
+/// As for [`forget_records`], for C++.
 ///
 /// # Safety
 ///
@@ -670,9 +677,7 @@ pub unsafe extern "C" fn rust_accessibility_invalidate(node: &NodeCell) {
 pub unsafe extern "C" fn rust_accessibility_forget_records(document: &NodeCell) {
     // SAFETY: Guaranteed by the caller.
     let (_, document) = unsafe { main_thread_and_node(document) };
-    if let Some(state) = document.document_core().accessibility().get() {
-        state.kept.borrow_mut().forget_records();
-    }
+    forget_records(document);
 }
 
 /// Drops the records that a new style of `element` could alter, for a document whose tree an assistive technology

@@ -184,7 +184,7 @@ bool HTMLElement::is_focusable() const
     auto is_summary_for_its_parent_details = [this] {
         return is<HTMLSummaryElement>(*this) && DOM::RustFFI::rust_html_summary_is_summary_for_its_parent_details(this);
     };
-    return (Base::is_focusable() || is_editing_host() || is_anchor_with_href() || is_summary_for_its_parent_details())
+    return (Base::is_focusable() || DOM::RustFFI::rust_dom_is_editing_host(this) || is_anchor_with_href() || is_summary_for_its_parent_details())
         && meets_focusable_area_rendering_requirements();
 }
 
@@ -409,7 +409,7 @@ void HTMLElement::attribute_changed(Utf16FlyString const& name, Optional<Utf16St
         auto state = DOM::RustFFI::rust_html_content_editable_state(value.has_value() ? value->raw_identity() : 0);
         m_html_element_state = (m_html_element_state & ~DOM::RustFFI::HTML_ELEMENT_STATE_CONTENT_EDITABLE_MASK) | state;
         set_element_core_flag(DOM::RustFFI::ELEMENT_HAS_CONTENT_EDITABLE_STATE, content_editable_state() != ContentEditableState::Inherit);
-        recompute_editable_subtree_flags_and_repaint();
+        DOM::RustFFI::rust_dom_recompute_editable_subtree_flags_and_repaint(this);
         if (previous_read_write_states.has_value()) {
             for (auto const& state : *previous_read_write_states)
                 CSS::StyleEngineFFI::style_engine_record_element_state_moved(state.element.ptr(), CSS::StyleEngineFFI::FfiStateFact::ReadWrite, state.value);

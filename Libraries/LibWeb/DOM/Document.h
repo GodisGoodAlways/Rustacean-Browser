@@ -1273,8 +1273,7 @@ public:
     // https://drafts.csswg.org/css-anchor-position-1/#determining
     AnchorNameMap& anchor_name_map() { return m_anchor_name_map; }
 
-    bool design_mode_enabled_state() const { return m_design_mode_enabled; }
-    void set_design_mode_enabled_state(bool);
+    bool design_mode_enabled_state() const { return in_editable_subtree(); }
     Utf16FlyString design_mode() const;
     WebIDL::ExceptionOr<void> set_design_mode(Utf16View);
 
@@ -2043,8 +2042,6 @@ private:
     GC::Ptr<Platform::Timer> m_parser_start_hold_cap;
 
     AnchorNameMap m_anchor_name_map;
-
-    bool m_design_mode_enabled { false };
 
     bool m_needs_scroll_container_resnap { false };
     // Whether an image box handed the provider it owns after a layout update found its image already there, so it lays

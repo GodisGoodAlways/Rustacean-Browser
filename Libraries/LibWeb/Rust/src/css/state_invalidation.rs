@@ -328,7 +328,7 @@ pub unsafe extern "C" fn style_engine_record_element_state(element: &NodeCell, f
 
 /// Has the style engine hear whether the focused element of `document` indicates focus, which whether it takes keyboard
 /// input decides, and which then changes without focus moving.
-pub(crate) fn invalidate_after_focused_element_keyboard_input_change(document: NodeRef) {
+pub(crate) fn invalidate_after_focused_element_keyboard_input_change(_main_thread: &MainThread<'_>, document: NodeRef) {
     if let Some(element) = focused_area(document).filter(|area| area.is_element()) {
         record_element_state_changed(element, FfiStateFact::FocusVisible, indicates_focus(element));
     }
@@ -342,8 +342,8 @@ pub(crate) fn invalidate_after_focused_element_keyboard_input_change(document: N
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn style_engine_invalidate_after_focused_element_keyboard_input_change(document: &NodeCell) {
     // SAFETY: Guaranteed by the caller.
-    let (_, document) = unsafe { main_thread_and_node(document) };
-    invalidate_after_focused_element_keyboard_input_change(document);
+    let (main_thread, document) = unsafe { main_thread_and_node(document) };
+    invalidate_after_focused_element_keyboard_input_change(&main_thread, document);
 }
 
 /// Has the style engine hear whether `element` is in the state `fact` now, `:default` or `:read-write`, where it moved

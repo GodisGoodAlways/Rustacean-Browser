@@ -374,6 +374,17 @@ pub fn units_equal_ascii(string: Utf16StringUnits<'_>, ascii: &str) -> bool {
     units_equal(string, Utf16StringUnits::Ascii(ascii.as_bytes()))
 }
 
+/// Whether every code unit of `string` is ASCII whitespace as AK has it, which includes U+000B.
+pub(crate) fn units_are_ascii_whitespace(string: Utf16StringUnits<'_>) -> bool {
+    let is_ascii_space = |unit: u16| matches!(unit, 0x09..=0x0D | 0x20);
+    match string {
+        Utf16StringUnits::Ascii(units) | Utf16StringUnits::Latin1(units) => {
+            units.iter().all(|&unit| is_ascii_space(u16::from(unit)))
+        }
+        Utf16StringUnits::Utf16(units) => units.iter().all(|&unit| is_ascii_space(unit)),
+    }
+}
+
 /// Whether `string` contains the code units of `ascii`.
 #[inline]
 pub fn units_contain_ascii_string(string: Utf16StringUnits<'_>, ascii: &str) -> bool {
