@@ -101,6 +101,8 @@ pub use super::hooks::TokenListAttribute;
 use super::id_map::get_an_element_by_id;
 use super::insert::parser_insert;
 use super::insert::with_nodes_to_insert;
+pub use super::move_node::MoveValidity;
+use super::move_node::move_node;
 use super::node::NodeCell;
 use super::node::decompress;
 use super::node_class::NodeClassId;
@@ -194,6 +196,7 @@ use super::slots::SHADOW_ROOT_CLONABLE;
 use super::slots::SHADOW_ROOT_DELEGATES_FOCUS;
 use super::slots::SHADOW_ROOT_SERIALIZABLE;
 use super::slots::ShadowRootCore;
+use super::slots::find_a_slot;
 use super::strings::BorrowedString;
 use super::strings::StringField;
 use super::strings::units_contain_ascii_string;
@@ -963,6 +966,31 @@ pub fn contains(cx: impl OnMainThread, this: &NodeCell, other: Option<&NodeCell>
     };
     let [this, other] = [this, other].map(|cell| node(cx, cell));
     core::iter::successors(Some(other), |node| node.parent()).any(|ancestor| ancestor == this)
+}
+
+/// https://dom.spec.whatwg.org/#dom-slotable-assignedslot
+pub fn assigned_slot(cx: impl OnMainThread, this: &NodeCell) -> Option<NodeRef> {
+    // The assignedSlot getter steps are to return the result of find a slot given this and true.
+    find_a_slot(node(cx, this), true)
+}
+
+/// https://dom.spec.whatwg.org/#dom-parentnode-movebefore
+pub fn move_before(cx: impl OnMainThread, this: &NodeCell, node: &NodeCell, child: Option<&NodeCell>) -> MoveValidity {
+    let reference = |cell| self::node(cx, cell);
+    let (this, node) = (reference(this), reference(node));
+
+    // 1. Let referenceChild be child.
+    let mut reference_child = child.map(reference);
+
+    // 2. If referenceChild is node, then set referenceChild to node’s next sibling.
+    if reference_child == Some(node) {
+        reference_child = node.next_sibling();
+    }
+
+    // 3. Move node into this before referenceChild.
+    with_rooted_nodes(&mut main_thread(cx), |main_thread, elements| {
+        move_node(main_thread, node, this, reference_child, elements)
+    })
 }
 
 /// https://dom.spec.whatwg.org/#dom-parentnode-firstelementchild

@@ -8,7 +8,6 @@
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Element.h>
 #include <LibWeb/DOM/NodeList.h>
-#include <LibWeb/DOM/ParentNode.h>
 #include <LibWeb/DOM/ShadowRoot.h>
 #include <LibWeb/DOM/Text.h>
 #include <LibWeb/HTML/CustomElements/CustomElementRegistry.h>
@@ -16,8 +15,8 @@
 #include <LibWeb/HTML/HTMLSlotElement.h>
 
 // NB: The engine functions that the Rust bindings of the members that several node interfaces share, those of the
-//     ParentNode and DocumentOrShadowRoot mixins among them, call. The Rust bindings check the this value and pass the
-//     start of its cell, the DOM::Node.
+//     DocumentOrShadowRoot mixin among them, call. The Rust bindings check the this value and pass the start of its
+//     cell, the DOM::Node.
 
 namespace Web::DOM {
 
@@ -38,7 +37,6 @@ extern "C" {
 // Called by the Rust bindings of the node interfaces.
 Element* web_dom_node_element(Node*, NodeElement);
 void* web_dom_node_object(Node*, NodeObject);
-bool web_dom_parent_node_move_before(RustFFI::HookException*, Node*, Node* node, Node* child);
 
 Element* web_dom_node_element(Node* node, NodeElement which)
 {
@@ -72,12 +70,6 @@ void* web_dom_node_object(Node* node, NodeObject which)
         return as<HTML::HTMLElement>(*node).labels().ptr();
     }
     VERIFY_NOT_REACHED();
-}
-
-bool web_dom_parent_node_move_before(RustFFI::HookException* exception, Node* parent, Node* node, Node* child)
-{
-    auto result = as<ParentNode>(*parent).move_before(*node, child);
-    return completed_normally(*exception, result);
 }
 }
 

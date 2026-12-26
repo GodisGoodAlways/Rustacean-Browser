@@ -24,6 +24,7 @@ use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::rooted_nodes::{RootedNodes, with_rooted_nodes};
 use crate::dom::slots::is_slot;
+use crate::html::focus::focused_area;
 use crate::html::form_owner::is_form_associated_custom_element;
 use crate::html::input::InputRangeState;
 use crate::html::input_state::{INPUT_FACT_CHECKED_APPLIES, INPUT_FACT_READONLY_APPLIES, facts, type_state};
@@ -323,6 +324,26 @@ pub unsafe extern "C" fn style_engine_record_element_state(element: &NodeCell, f
     // SAFETY: Guaranteed by the caller.
     let (main_thread, element) = unsafe { main_thread_and_node(element) };
     record_current_state(&main_thread, element, fact);
+}
+
+/// Has the style engine hear whether the focused element of `document` indicates focus, which whether it takes keyboard
+/// input decides, and which then changes without focus moving.
+pub(crate) fn invalidate_after_focused_element_keyboard_input_change(document: NodeRef) {
+    if let Some(element) = focused_area(document).filter(|area| area.is_element()) {
+        record_element_state_changed(element, FfiStateFact::FocusVisible, indicates_focus(element));
+    }
+}
+
+/// As for [`invalidate_after_focused_element_keyboard_input_change`], for C++.
+///
+/// # Safety
+///
+/// The document must be live, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn style_engine_invalidate_after_focused_element_keyboard_input_change(document: &NodeCell) {
+    // SAFETY: Guaranteed by the caller.
+    let (_, document) = unsafe { main_thread_and_node(document) };
+    invalidate_after_focused_element_keyboard_input_change(document);
 }
 
 /// Has the style engine hear whether `element` is in the state `fact` now, `:default` or `:read-write`, where it moved

@@ -837,7 +837,7 @@ bool HTMLInputElement::input_type_changed(TypeAttributeState new_state)
     // NB: Only the element and the elements in its shadow tree can stop or start supporting keyboard input here, and
     //     none of them can record a state change while the element is not connected.
     if (is_connected())
-        CSS::Invalidation::invalidate_style_after_focused_element_keyboard_input_change(document());
+        CSS::StyleEngineFFI::style_engine_invalidate_after_focused_element_keyboard_input_change(&document());
     clear_element_reference_pseudo_elements();
     auto should_materialize_shadow_tree = shadow_root() || installed_style_needs_shadow_tree();
     set_shadow_root(nullptr);
