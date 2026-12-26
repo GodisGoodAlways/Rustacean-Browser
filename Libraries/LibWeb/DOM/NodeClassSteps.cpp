@@ -71,8 +71,7 @@ static constexpr u16 tree_steps = RustFFI::NODE_CLASS_HAS_INSERTION_STEPS | Rust
     static_assert(is_listed_under_its_base<T>(), "DOM/NodeClasses.json must list each class of nodes under the class it derives from");           \
     static_assert(!(IsBaseOf<CharacterData, T> || IsBaseOf<DocumentType, T>) || !(GC::CellConstructionHook<T>::node_class_steps() & tree_steps)); \
     static_assert(lists_only_html_attribute_names<T>(), "A class can only list HTML attribute names as those its attribute change steps act on"); \
-    static_assert(lists_neither_id_nor_class<T>(), "A class cannot list the id or class attribute as one its attribute change steps act on");     \
-    static_assert(IsSame<decltype(&T::rust_interface_owner), decltype(&Bindings::Wrappable::rust_interface_owner)>, "A class of nodes cannot have a Rust interface owner");
+    static_assert(lists_neither_id_nor_class<T>(), "A class cannot list the id or class attribute as one its attribute change steps act on");
 ENUMERATE_NODE_CLASSES(__ENUMERATE_NODE_CLASS)
 #undef __ENUMERATE_NODE_CLASS
 

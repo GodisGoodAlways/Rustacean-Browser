@@ -37,6 +37,7 @@ use crate::bindings::pending_exception::completed_normally;
 use crate::bindings::structured_data::{TransferDataReader, TransferDataWriter, Transferable};
 use crate::bindings::world::with_call_context;
 use crate::dom::event::EventInit;
+use crate::dom::event_hooks;
 use crate::fetch::infrastructure::http::response_view::CppResponseView;
 use crate::html::port_channel::give_up_on_parked_end;
 use crate::html::structured_serialize::cpp::SerializedTransferRecord;
@@ -251,6 +252,7 @@ unsafe extern "C" {
 /// web_rust_release_agent_vm().
 #[unsafe(no_mangle)]
 pub extern "C" fn web_rust_create_agent_vm() {
+    event_hooks::register();
     // SAFETY: The caller's thread has no VM.
     unsafe { js_embedder_create_vm() };
 }
@@ -350,13 +352,6 @@ pub extern "C" fn web_rust_html_create_storage(
     map.map_or(core::ptr::null_mut(), |map| {
         cell_into_abi(Storage::create(vm, realm, storage_type, map))
     })
-}
-
-/// Loads the map of the Storage object now rather than on first access, so changes other processes make start
-/// arriving.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_html_storage_connect(storage: &InterfaceCell) {
-    storage.implementation::<Storage>().map().connect();
 }
 
 /// Calls `on_item` with each key of the map of the Storage object and its value, raw AK::Utf16Strings that Rust lends

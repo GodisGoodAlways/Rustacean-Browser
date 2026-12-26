@@ -5,7 +5,6 @@
  */
 
 #include <AK/Utf16String.h>
-#include <LibWeb/DOM/BindingsGlue.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Element.h>
 #include <LibWeb/DOM/NodeList.h>

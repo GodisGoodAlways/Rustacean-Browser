@@ -412,25 +412,15 @@ impl PointerEvent {
     }
 }
 
-/// Returns false if the event is not a PointerEvent. The caller adopts `pointer_type`.
-#[unsafe(no_mangle)]
-pub(crate) extern "C" fn web_ui_events_pointer_event_pointer_type(event: &EventCell, pointer_type: &mut usize) -> bool {
-    let Some(event) = AnyEvent::of_cell(event).downcast::<PointerEvent>() else {
-        return false;
-    };
-    *pointer_type = event.pointer_type.clone().into_raw();
-    true
-}
-
-#[unsafe(no_mangle)]
-pub(crate) extern "C" fn web_dom_is_mouse_pointer_event(event: &EventCell) -> bool {
+/// Whether the event is a PointerEvent whose pointerType is "mouse".
+pub(crate) fn is_mouse_pointer_event(event: &EventCell) -> bool {
     AnyEvent::of_cell(event)
         .downcast::<PointerEvent>()
         .is_some_and(|event| Utf16String::from(&event.pointer_type) == "mouse")
 }
 
-#[unsafe(no_mangle)]
-pub(crate) extern "C" fn web_dom_set_target_of_coalesced_events(event: &EventCell) {
+/// Gives the coalesced events of the event, a PointerEvent, its target.
+pub(crate) fn set_target_of_coalesced_events(event: &EventCell) {
     let event = AnyEvent::of_cell(event)
         .downcast::<PointerEvent>()
         .expect("the event is a pointer event");

@@ -19,15 +19,11 @@ def bindings_glue_header_for_interface(interface: Interface, wrapper_interface_n
     if module in module_headers:
         return module_headers[module]
 
-    if name in (
-        "Document",
-        "EventTarget",
-        "ShadowRoot",
-    ):
-        return "LibWeb/DOM/BindingsGlue.h"
-
     direct_headers = {
+        "Document": "LibWeb/DOM/Document.h",
         "Element": "LibWeb/DOM/Element.h",
+        "EventTarget": "LibWeb/DOM/EventTarget.h",
+        "ShadowRoot": "LibWeb/DOM/ShadowRoot.h",
         "Window": "LibWeb/HTML/Window.h",
     }
     if name in direct_headers:

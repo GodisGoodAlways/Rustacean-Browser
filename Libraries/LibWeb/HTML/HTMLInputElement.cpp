@@ -1137,12 +1137,6 @@ bool HTMLInputElement::before_stepping_by_user_interaction(Utf16String const& va
     return type_state() == type_state_before_event && is_mutable();
 }
 
-// NB: libweb_rust runs the activation behavior, see Rust/src/html/input_activation.rs.
-bool HTMLInputElement::has_activation_behavior() const
-{
-    return DOM::RustFFI::rust_dom_has_activation_behavior(this);
-}
-
 bool HTMLInputElement::is_focusable() const
 {
     return type_state() != TypeAttributeState::Hidden

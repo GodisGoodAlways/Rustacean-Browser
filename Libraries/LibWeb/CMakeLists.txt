@@ -83,7 +83,6 @@ set(SOURCES
     CSS/URL.cpp
     CSS/UpdateStyle.cpp
     DOM/AbortController.cpp
-    DOM/AbortSignal.cpp
     DOM/AbstractElement.cpp
     DOM/AbstractRange.cpp
     DOM/AccessibilityTree.cpp
@@ -104,7 +103,6 @@ set(SOURCES
     DOM/DocumentLoading.cpp
     DOM/DocumentObserver.cpp
     DOM/DocumentType.cpp
-    DOM/DOMEventListener.cpp
     DOM/DOMImplementation.cpp
     DOM/DOMTokenList.cpp
     DOM/Element.cpp
@@ -112,7 +110,6 @@ set(SOURCES
     DOM/ElementFactory.cpp
     DOM/ElementObjects.cpp
     DOM/Event.cpp
-    DOM/EventDispatcher.cpp
     DOM/EventTarget.cpp
     DOM/MutationType.cpp
     DOM/NamedNodeMap.cpp

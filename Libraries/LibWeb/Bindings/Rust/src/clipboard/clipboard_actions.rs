@@ -13,6 +13,7 @@ use std::rc::Rc;
 
 use ak::{Base64Alphabet, Utf16FlyString, Utf16String, encode_base64};
 use libjs_rust::api::{Utf16View, Vm};
+use libweb_rust::dom::bindings as dom_bindings;
 use libweb_rust::dom::bindings::OnMainThreadByContract;
 use libweb_rust::dom::node::NodeCell;
 use libweb_rust::html::key_input::{self, ClipboardAction, EventHandlerRef, EventResult};
@@ -20,14 +21,14 @@ use libwebcommon_rust::infra::strings::normalize_newlines;
 use libwebcommon_rust::mime_sniff::mime_type::MimeType;
 
 use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
-use crate::bindings::event_target::{current_high_resolution_time_of_node_document, web_bindings_dispatch_event};
+use crate::bindings::event_target::current_high_resolution_time_of_node_document;
 use crate::bindings::global_object::CppWindow;
-use crate::bindings::interface::cell_into_abi;
 use crate::bindings::lent_string::LentUtf16String;
 use crate::clipboard::clipboard::{SystemClipboardRepresentation, insert_system_clipboard_item};
 use crate::clipboard::clipboard_event::ClipboardEvent;
 use crate::dom::document::CppDocument;
 use crate::dom::event::EventInit;
+use crate::dom::event_target;
 use crate::html::data_transfer::DataTransfer;
 use crate::html::drag_data_store::{DragDataStore, FileBytes, Mode, NativeFileBytes};
 
@@ -50,7 +51,7 @@ unsafe extern "C" {
 /// https://w3c.github.io/clipboard-apis/#fire-a-clipboard-event
 fn fire_a_clipboard_event(target: &NodeCell, event_name: &str, store: &Rc<DragDataStore>) -> bool {
     let vm = Vm::of_this_thread();
-    let target = core::ptr::from_ref(target).cast_mut().cast();
+    let time_stamp = current_high_resolution_time_of_node_document(target);
     let event_init = EventInit {
         bubbles: true,
         cancelable: true,
@@ -58,14 +59,12 @@ fn fire_a_clipboard_event(target: &NodeCell, event_name: &str, store: &Rc<DragDa
     };
     let event = ClipboardEvent::create(
         vm,
-        // SAFETY: The target is live.
-        unsafe { current_high_resolution_time_of_node_document(target) },
+        time_stamp,
         &Utf16String::from_utf8(event_name),
         &event_init,
         Some(DataTransfer::create(vm, store.clone())),
     );
-    // SAFETY: The target and the event are live.
-    unsafe { web_bindings_dispatch_event(target, cell_into_abi(event)) }
+    event_target::dispatch(vm, dom_bindings::event_target_of_node(target), event.into())
 }
 
 /// Whether script may write to the clipboard, which it may do while its window has transient activation.

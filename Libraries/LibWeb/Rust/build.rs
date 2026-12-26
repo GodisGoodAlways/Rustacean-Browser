@@ -202,9 +202,8 @@ struct NodeClass {
 }
 
 /// A step of a class of elements that Rust has, which its shell forwards to from its override of the C++ virtual
-/// function that runs the step, after that of its base class, or for activation behavior, which the dispatch in
-/// libweb_rust runs itself, which the shell says it has. DOM/NodeClasses.json names those of a shell after its kind, as
-/// in ["shell", "insertion steps"].
+/// function that runs the step, after that of its base class. DOM/NodeClasses.json names those of a shell after its
+/// kind, as in ["shell", "insertion steps"].
 #[derive(Clone, Copy, PartialEq)]
 enum ForwardedStep {
     Insertion,
@@ -213,7 +212,6 @@ enum ForwardedStep {
     PostConnection,
     ChildrenChanged,
     Adopting,
-    ActivationBehavior,
     Focusability,
     FocusChange,
     Mutability,
@@ -228,7 +226,6 @@ impl ForwardedStep {
             "post-connection steps" => Some(Self::PostConnection),
             "children changed steps" => Some(Self::ChildrenChanged),
             "adopting steps" => Some(Self::Adopting),
-            "activation behavior" => Some(Self::ActivationBehavior),
             "focusability" => Some(Self::Focusability),
             "focus change steps" => Some(Self::FocusChange),
             "mutability" => Some(Self::Mutability),
@@ -245,7 +242,6 @@ impl ForwardedStep {
             Self::PostConnection => "NODE_CLASS_HAS_POST_CONNECTION_STEPS",
             Self::ChildrenChanged => "NODE_CLASS_HAS_CHILDREN_CHANGED_STEPS",
             Self::Adopting => "NODE_CLASS_HAS_ADOPTING_STEPS",
-            Self::ActivationBehavior => "NODE_CLASS_HAS_ACTIVATION_BEHAVIOR",
             Self::Focusability => "NODE_CLASS_HAS_FOCUSABILITY",
             Self::FocusChange => "NODE_CLASS_HAS_FOCUS_CHANGE_STEPS",
             Self::Mutability => "NODE_CLASS_HAS_MUTABILITY",
@@ -295,14 +291,6 @@ impl ForwardedStep {
                  {\n        \
                  Base::adopted_from(old_document);\n        \
                  DOM::RustFFI::rust_dom_run_class_adopting_steps(this, &old_document);\n    \
-                 }\n"
-            }
-            // NB: Only the C++ callers of has_activation_behavior() reach this, as the dispatch in libweb_rust runs the
-            //     activation behavior that Rust has without asking C++.
-            Self::ActivationBehavior => {
-                "    virtual bool has_activation_behavior() const override\n    \
-                 {\n        \
-                 return DOM::RustFFI::rust_dom_has_activation_behavior(this);\n    \
                  }\n"
             }
             Self::Focusability => {
@@ -854,6 +842,7 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
         "ElementPrefix".to_string(),
         "HTMLElementPrefix".to_string(),
         "MathMLElementPrefix".to_string(),
+        "RustEventTargetPrefix".to_string(),
         "TextObject".to_string(),
         "CDATASectionObject".to_string(),
         "CommentObject".to_string(),
@@ -871,7 +860,7 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
         "NodeClassFacts".to_string(),
         "ElementObjectHooks".to_string(),
         "EventCore".to_string(),
-        "EventHooks".to_string(),
+        "UserInputEventType".to_string(),
         "InsertionKind".to_string(),
         "RangeCore".to_string(),
         "RootedNodeListCore".to_string(),
@@ -908,12 +897,13 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
         ("RawEventRef", "Web::DOM::Event*"),
         ("RawEventTargetRef", "Web::DOM::EventTarget*"),
         ("RawNullableEventTargetRef", "Web::DOM::EventTarget*"),
-        ("RawEventListenerRef", "Web::DOM::DOMEventListener*"),
         ("NodeMember", "GC::Member<Web::DOM::Node>"),
         ("DocumentMember", "GC::Member<Web::DOM::Document>"),
         ("ElementMember", "GC::Member<Web::DOM::Element>"),
         ("ShadowRootMember", "GC::Member<Web::DOM::ShadowRoot>"),
         ("EventTargetMember", "GC::Member<Web::DOM::EventTarget>"),
+        ("ForeignCellMember", "GC::Member<GC::ForeignCell>"),
+        ("EventTargetOwnerStepsField", "void const*"),
         ("WindowMember", "GC::Member<Web::HTML::Window>"),
         ("SelectionMember", "GC::Member<Web::Selection::Selection>"),
         (
@@ -926,9 +916,6 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
         ("EventRef", "GC::Ref<Web::DOM::Event>"),
         ("EventTargetCell", "Web::DOM::EventTarget"),
         ("EventTargetRef", "GC::Ref<Web::DOM::EventTarget>"),
-        ("EventListenerCell", "Web::DOM::DOMEventListener"),
-        ("EventListenerRef", "GC::Ref<Web::DOM::DOMEventListener>"),
-        ("EventListenerMember", "GC::Member<Web::DOM::DOMEventListener>"),
         ("MutationObserverCell", "Web::DOM::MutationObserver"),
         ("MutationObserverMember", "GC::Member<Web::DOM::MutationObserver>"),
         ("NullableEventTargetRef", "GC::Ptr<Web::DOM::EventTarget>"),
@@ -1013,7 +1000,7 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
     }
     expose_css_pixel_types_as_web_types(&mut dom_config);
     dom_config.after_includes.get_or_insert_with(String::new).push_str(
-        "\nnamespace Web { class EventHandler; }\nnamespace Web::DOM { class AbstractRange; class DOMEventListener; class Document; class Element; class Event; class EventTarget; class MutationObserver; class Node; class ShadowRoot; struct MoveScope; enum class ScrollIntoViewMode : uint8_t; }\nnamespace Web::Bindings { class RustInterfaceCell; enum class ScrollBehavior : uint8_t; enum class ScrollLogicalPosition : uint8_t; }\nnamespace Web::HTML { class CustomElementDefinition; class CustomElementRegistry; class Window; }\nnamespace Web::Layout::RustFFI { struct DocumentHost; struct BegunRead; struct FfiNaturalSize; struct FfiSnapAreaIdentity; }\nnamespace Web::CSS::Parser::ValueParserFFI { struct DeclarationBlock; }\nnamespace Web::CSS::StyleEngineFFI { struct StyleRuleCache; }",
+        "\nnamespace Web { class EventHandler; }\nnamespace Web::DOM { class AbstractRange; class Document; class Element; class Event; class EventTarget; class MutationObserver; class Node; class ShadowRoot; struct MoveScope; enum class ScrollIntoViewMode : uint8_t; }\nnamespace Web::Bindings { class RustInterfaceCell; enum class ScrollBehavior : uint8_t; enum class ScrollLogicalPosition : uint8_t; }\nnamespace Web::HTML { class CustomElementDefinition; class CustomElementRegistry; class Window; }\nnamespace Web::Layout::RustFFI { struct DocumentHost; struct BegunRead; struct FfiNaturalSize; struct FfiSnapAreaIdentity; }\nnamespace Web::CSS::Parser::ValueParserFFI { struct DeclarationBlock; }\nnamespace Web::CSS::StyleEngineFFI { struct StyleRuleCache; }",
     );
     generate_ffi_header_strict(
         dom_config,

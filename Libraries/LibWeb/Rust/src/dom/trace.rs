@@ -109,6 +109,29 @@ impl WrappableMember {
     }
 }
 
+/// A field that holds a cell that C++ owns, or null, laid out as C++'s GC::Member<GC::ForeignCell>: a compressed cell
+/// pointer in 32 bits, with 0 for null.
+#[derive(Default)]
+#[repr(transparent)]
+pub(crate) struct ForeignCellMember(core::cell::Cell<u32>);
+
+member_fields!(ForeignCellMember);
+
+impl ForeignCellMember {
+    /// The cell the field holds, if any.
+    #[inline(always)]
+    pub(crate) fn get(&self) -> Option<NonNull<c_void>> {
+        member_cell_address(self.0.get())
+    }
+
+    /// Stores the cell that starts at `cell`, as GC::Member's assignment does, through the write barrier hook.
+    #[inline(always)]
+    pub(super) fn set(&self, cell: NonNull<c_void>) {
+        let compressed = libgc_api::member::compress(heap_region_base(), cell.as_ptr().expose_provenance());
+        libgc_api::member::store_member(&self.0, compressed);
+    }
+}
+
 /// Traces the fields Rust defines of the event target `cell` that is no node: those of its EventTargetPrefix. Every
 /// node is an object Rust defines, whose trace traces its prefixes before it calls into the C++ visit_edges() that calls
 /// this, see element_objects.rs and node_objects.rs.

@@ -71,7 +71,6 @@
 #include <LibWeb/DOM/AbstractElement.h>
 #include <LibWeb/DOM/AdoptedStyleSheets.h>
 #include <LibWeb/DOM/Attr.h>
-#include <LibWeb/DOM/BindingsGlue.h>
 #include <LibWeb/DOM/CDATASection.h>
 #include <LibWeb/DOM/Comment.h>
 #include <LibWeb/DOM/CommitMessages.h>
@@ -84,7 +83,6 @@
 #include <LibWeb/DOM/Element.h>
 #include <LibWeb/DOM/ElementFactory.h>
 #include <LibWeb/DOM/Event.h>
-#include <LibWeb/DOM/EventDispatcher.h>
 #include <LibWeb/DOM/MutationType.h>
 #include <LibWeb/DOM/NodeList.h>
 #include <LibWeb/DOM/Position.h>
@@ -206,6 +204,7 @@
 #include <LibWeb/WebExtensions/ContentScripts.h>
 #include <LibWeb/WebExtensions/ExtensionAPI.h>
 #include <LibWeb/WebIDL/AbstractOperations.h>
+#include <LibWeb/WebIDL/CallbackType.h>
 #include <LibWeb/WebIDL/DOMException.h>
 #include <LibWeb/WebIDL/ExceptionOr.h>
 #include <LibWeb/WebIDL/Promise.h>
@@ -3163,6 +3162,16 @@ void RustFFI::web_dom_document_did_change_focused_area(Node* document, Node* foc
     as<Document>(*document).did_change_focused_area(focused_area);
 }
 
+void RustFFI::web_dom_document_set_needs_to_record_display_list_and_hit_test(Node* document)
+{
+    as<Document>(*document).set_needs_to_record_display_list();
+}
+
+void RustFFI::web_dom_document_prepare_to_observe_css_animation_events(Node* document)
+{
+    as<Document>(*document).prepare_to_observe_css_animation_events();
+}
+
 void Document::did_change_focused_area(GC::Ptr<Node> node)
 {
     auto* new_focused_element = as_if<Element>(node.ptr());
@@ -5446,7 +5455,7 @@ void Document::unload(GC::Ptr<Document> new_document, Optional<UnloadOfReplacedD
         auto event = DOM::Event::create(
             HTML::EventNames::unload,
             HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(*this)));
-        EventDispatcher::dispatch(HTML::relevant_window(*this), event, true);
+        HTML::relevant_window(*this).dispatch_event_with_legacy_target_override(event);
     }
 
     // 13. If unloadTimingInfo is not null, then set unloadTimingInfo's unload event end time to the current high

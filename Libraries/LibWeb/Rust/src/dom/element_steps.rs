@@ -157,13 +157,13 @@ pub enum ChildrenChangeKind {
 
 /// The activation behavior of a class, with the element, the event, and whether the target of the event was an
 /// interactive content descendant of the element as a label element, before listeners ran. Every element of a class
-/// that has activation behavior in Rust has it, unless the class says which have it, see HasActivationBehaviorStep.
+/// that has activation behavior has it, unless the class says which have it, see HasActivationBehaviorStep.
 /// https://dom.spec.whatwg.org/#eventtarget-activation-behavior
 pub(crate) type ActivationBehaviorStep = fn(&mut MainThread<'_>, NodeRef, EventRef, bool);
-/// Whether an element of a class with activation behavior in Rust has it.
+/// Whether an element of a class with activation behavior has it.
 pub(crate) type HasActivationBehaviorStep = fn(&MainThread<'_>, NodeRef) -> bool;
-/// The legacy-pre-activation behavior or the legacy-canceled-activation behavior of a class with activation behavior in
-/// Rust, with the element.
+/// The legacy-pre-activation behavior or the legacy-canceled-activation behavior of a class with activation behavior,
+/// with the element.
 /// https://dom.spec.whatwg.org/#eventtarget-legacy-pre-activation-behavior
 pub(crate) type LegacyActivationStep = fn(&mut MainThread<'_>, NodeRef);
 
@@ -241,13 +241,12 @@ pub(crate) struct ElementSteps {
     /// The children changed steps of a class, which its C++ class forwards to, see RUST_FORWARDED_STEPS. Those of a class
     /// that Rust has none for are those of its C++ class.
     pub(crate) children_changed_steps: Option<ChildrenChangedStep>,
-    /// The activation behavior of a class, which the dispatch runs itself, and whose C++ class says it has some, see
-    /// RUST_FORWARDED_STEPS. That of a class that Rust has none for is that of its C++ class.
+    /// The activation behavior of a class.
     pub(crate) activation_behavior: Option<ActivationBehaviorStep>,
-    /// Which elements of a class with activation behavior in Rust have it, or none where all of them do.
+    /// Which elements of a class with activation behavior have it, or none where all of them do.
     pub(crate) has_activation_behavior: Option<HasActivationBehaviorStep>,
     /// The legacy-pre-activation behavior and the legacy-canceled-activation behavior of a class with activation
-    /// behavior in Rust, if it has them.
+    /// behavior, if it has them.
     pub(crate) legacy_activation_behaviors: Option<(LegacyActivationStep, LegacyActivationStep)>,
     /// The adopting steps of a class, which its C++ class forwards to, see RUST_FORWARDED_STEPS. Those of a class that
     /// Rust has none for are those of its C++ class.
@@ -1116,6 +1115,9 @@ pub(super) const RUST_CLASS_STEPS: [u16; NODE_CLASS_ID_COUNT] = {
         if steps.box_kind.is_some() {
             bits[index] |= NODE_CLASS_HAS_BOX_KIND;
         }
+        if steps.activation_behavior.is_some() {
+            bits[index] |= NODE_CLASS_HAS_ACTIVATION_BEHAVIOR;
+        }
         if steps.attribute_change_steps.is_some() {
             bits[index] |= NODE_CLASS_HAS_ATTRIBUTE_CHANGE_STEPS;
             if !steps.attribute_change_steps_need_parent {
@@ -1133,9 +1135,7 @@ pub(super) const RUST_CLASS_STEPS: [u16; NODE_CLASS_ID_COUNT] = {
 /// The NODE_CLASS_HAS_* bits of the steps that Rust has for each class whose C++ class forwards to them, by class id.
 /// The C++ class of each class with such steps forwards to them from its overrides of inserted(), removed_from(),
 /// moved_from(), post_connection(), children_changed() and adopted_from(), after those of its base class, so they run
-/// where the steps of a C++ class run. That of each
-/// class with activation behavior in Rust says it has some from its override of has_activation_behavior(), which the
-/// dispatch then runs itself. The classes whose steps C++ has bits for are thus those that have them in either
+/// where the steps of a C++ class run. The classes whose steps C++ has bits for are thus those that have them in either
 /// language.
 // OPTIMIZATION: The callbacks that run the tree steps of every node reach the steps of a class through its vtable,
 //               which they load anyway, so the nodes of the classes without tree steps in Rust run no code for them.
@@ -1158,9 +1158,6 @@ const RUST_FORWARDED_STEPS: [u16; NODE_CLASS_ID_COUNT] = {
         }
         if steps.children_changed_steps.is_some() {
             bits[index] |= NODE_CLASS_HAS_CHILDREN_CHANGED_STEPS;
-        }
-        if steps.activation_behavior.is_some() {
-            bits[index] |= NODE_CLASS_HAS_ACTIVATION_BEHAVIOR;
         }
         if steps.adopting_steps.is_some() {
             bits[index] |= NODE_CLASS_HAS_ADOPTING_STEPS;
@@ -1250,12 +1247,6 @@ pub(crate) fn form_value(class: NodeClassId) -> Option<FormValueStep> {
     element_steps(class).form_value
 }
 
-/// The activation behavior that Rust has for the class `class`, if any.
-#[inline(always)]
-pub(super) fn activation_behavior(class: NodeClassId) -> Option<ActivationBehaviorStep> {
-    element_steps(class).activation_behavior
-}
-
 /// The legacy-pre-activation behavior and the legacy-canceled-activation behavior that Rust has for the class `class`,
 /// if any.
 #[inline(always)]
@@ -1263,8 +1254,7 @@ pub(super) fn legacy_activation_behaviors(class: NodeClassId) -> Option<(LegacyA
     element_steps(class).legacy_activation_behaviors
 }
 
-/// The activation behavior that Rust has for `element`, if it has any: that of its class, where the class says the
-/// element has it.
+/// The activation behavior of `element`, if it has any: that of its class, where the class says the element has it.
 #[inline(always)]
 pub(crate) fn activation_behavior_of(main_thread: &MainThread<'_>, element: NodeRef) -> Option<ActivationBehaviorStep> {
     let steps = element_steps(element.class_id());
@@ -1273,19 +1263,6 @@ pub(crate) fn activation_behavior_of(main_thread: &MainThread<'_>, element: Node
         .has_activation_behavior
         .is_none_or(|has_activation_behavior| has_activation_behavior(main_thread, element))
         .then_some(activation_behavior)
-}
-
-/// Whether `element`, of a class with activation behavior in Rust, has it, for the override of
-/// DOM::EventTarget::has_activation_behavior() in its C++ class.
-///
-/// # Safety
-///
-/// The element must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_has_activation_behavior(element: &NodeCell) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let (main_thread, element) = unsafe { main_thread_and_node(element) };
-    activation_behavior_of(&main_thread, element).is_some()
 }
 
 /// Runs the attribute change steps of the class of `element` that Rust has, then those of a form-associated element

@@ -166,8 +166,6 @@ public:
     //     whether the element needs its shadow tree made again, which libweb_rust does.
     bool input_type_changed(TypeAttributeState new_state);
 
-    virtual bool has_activation_behavior() const override;
-
     // NB: libweb_rust keeps what applies to an input element in each of its type attribute states, see
     //     Rust/src/html/input_state.rs.
     // https://html.spec.whatwg.org/multipage/input.html#do-not-apply

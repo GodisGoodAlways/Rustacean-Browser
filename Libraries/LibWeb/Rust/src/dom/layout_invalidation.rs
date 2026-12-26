@@ -24,6 +24,7 @@ unsafe extern "C" {
     fn web_dom_set_needs_layout_update(node: RawNodeRef, reason: LayoutUpdateReason);
     fn web_dom_set_needs_layout_tree_update(node: RawNodeRef);
     fn web_dom_set_needs_repaint(node: RawNodeRef);
+    fn web_dom_document_set_needs_to_record_display_list_and_hit_test(document: RawNodeRef);
 }
 
 pub(crate) fn set_needs_layout_update(_: &mut MainThread<'_>, node: NodeRef, reason: LayoutUpdateReason) {
@@ -39,4 +40,9 @@ pub(crate) fn set_needs_layout_tree_update(_: &mut MainThread<'_>, node: NodeRef
 pub(crate) fn set_needs_repaint(_: &mut MainThread<'_>, node: NodeRef) {
     // SAFETY: The node is live.
     unsafe { web_dom_set_needs_repaint(node) };
+}
+
+pub(super) fn set_needs_to_record_display_list_and_hit_test(_: &mut MainThread<'_>, document: NodeRef) {
+    // SAFETY: The document is live.
+    unsafe { web_dom_document_set_needs_to_record_display_list_and_hit_test(document) };
 }

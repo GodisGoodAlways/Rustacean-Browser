@@ -28,10 +28,11 @@ use libweb_rust::html::drag_and_drop as dom_steps;
 use super::drag_data_store::{DragDataStore, DragImage, FileBytes, NativeFileBytes};
 use super::drag_event::DragEvent;
 use crate::bindings::dom_node::DomNode;
-use crate::bindings::event_target::{current_high_resolution_time_of_node_document, web_bindings_dispatch_event};
-use crate::bindings::interface::{Ref, cell_into_abi};
+use crate::bindings::event_target::current_high_resolution_time_of_node_document;
+use crate::bindings::interface::Ref;
 use crate::bindings::lent_string::LentUtf16String;
 use crate::dom::event::EventInterface;
+use crate::dom::event_target;
 use crate::ui_events::mouse_event::MouseEvent;
 use crate::ui_events::platform_event::PlatformPointerInput;
 use crate::ui_events::ui_event::{UIEvent, UIEventData};
@@ -197,8 +198,7 @@ impl DragAndDropOperation {
         //     relatedTarget attribute to related target, and its dataTransfer attribute to dataTransfer.
         //     If e is not dragleave or dragend, then initialize event's cancelable attribute to true.
         // NB: The event is composed, as the "create an event" AO in step 9 should make it.
-        // SAFETY: The document is live.
-        let time_stamp = unsafe { current_high_resolution_time_of_node_document(document.as_ptr()) };
+        let time_stamp = current_high_resolution_time_of_node_document(document.cell());
         let r#type = Utf16FlyString::from_utf8(name);
         let cancelable = name != "dragleave" && name != "dragend";
         let event = UIEventData {
@@ -227,8 +227,7 @@ impl DragAndDropOperation {
 
         // 12. Dispatch event at the specified target element.
         if let Some(target) = target {
-            // SAFETY: The target and the event are live.
-            unsafe { web_bindings_dispatch_event(target.as_ptr(), cell_into_abi(drag_event)) };
+            event_target::dispatch(vm, event_target_of_node(target.cell()), drag_event.into());
         }
 
         drag_event.finish(vm);

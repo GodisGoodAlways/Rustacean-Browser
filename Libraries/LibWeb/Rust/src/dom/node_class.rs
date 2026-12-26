@@ -134,9 +134,9 @@ pub const NODE_CLASS_HAS_POST_CONNECTION_STEPS: u16 = 1 << 3;
 /// attributes.rs knows, or is form-associated.
 /// https://dom.spec.whatwg.org/#concept-element-attributes-change-ext
 pub const NODE_CLASS_HAS_ATTRIBUTE_CHANGE_STEPS: u16 = 1 << 4;
-/// Whether the class overrides has_activation_behavior(), which only then can answer true.
+/// Whether the elements of the class can have activation behavior.
 /// https://dom.spec.whatwg.org/#eventtarget-activation-behavior
-pub const NODE_CLASS_HAS_ACTIVATION_BEHAVIOR: u16 = 1 << 5;
+pub(super) const NODE_CLASS_HAS_ACTIVATION_BEHAVIOR: u16 = 1 << 5;
 /// Whether the class has children changed steps beyond those of every element, which steps.rs knows.
 /// https://dom.spec.whatwg.org/#concept-node-children-changed-ext
 pub const NODE_CLASS_HAS_CHILDREN_CHANGED_STEPS: u16 = 1 << 6;
@@ -181,8 +181,7 @@ static ladybird_dom_node_class_steps: [u16; NODE_CLASS_ID_COUNT] = {
     steps[NodeClassId::HTMLInputElement.index()] = NODE_CLASS_HAS_INSERTION_STEPS
         | NODE_CLASS_HAS_REMOVING_STEPS
         | NODE_CLASS_HAS_MOVING_STEPS
-        | NODE_CLASS_HAS_ATTRIBUTE_CHANGE_STEPS
-        | NODE_CLASS_HAS_ACTIVATION_BEHAVIOR;
+        | NODE_CLASS_HAS_ATTRIBUTE_CHANGE_STEPS;
     steps
 };
 
@@ -265,7 +264,6 @@ pub(super) unsafe fn add_cxx_class_steps() {
     }
 }
 
-/// The unit tests' table holds the bits of their C++ classes from the start.
 #[cfg(test)]
 pub(super) unsafe fn add_cxx_class_steps() {}
 

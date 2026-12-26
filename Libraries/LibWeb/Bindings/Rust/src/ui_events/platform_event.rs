@@ -25,14 +25,13 @@ use super::touch_event::{TouchEvent, TouchEventModifiers};
 use super::ui_event::{UIEvent, UIEventData};
 use super::wheel_event::WheelEvent;
 use crate::bindings::dom_node::DomNode;
-use crate::bindings::event_target::{
-    CppEventTarget, current_high_resolution_time_of_node_document, web_bindings_dispatch_event,
-};
+use crate::bindings::event_target::{CppEventTarget, current_high_resolution_time_of_node_document};
 use crate::bindings::interface::{Ref, allocate, cell_into_abi};
 use crate::bindings::lent_string::LentUtf16FlyString;
 use crate::bindings::world::on_main_thread;
 use crate::dom::document::window_proxy_of_document;
 use crate::dom::event::{AnyEvent, EventInterface, dispatch_an_event_of_the_user_agent};
+use crate::dom::event_target;
 
 /// The UIEvents::KeyModifier flags of PlatformPointerInput::modifiers.
 pub(crate) const KEY_MODIFIER_ALT: u32 = 1 << 0;
@@ -148,12 +147,6 @@ fn mouse_event_modifiers(key_modifiers: u32) -> u16 {
     .iter()
     .filter(|(key_modifier, _)| key_modifiers & key_modifier != 0)
     .fold(0, |modifiers, (_, modifier)| modifiers | modifier)
-}
-
-/// The time stamp of an event created for `node` now.
-fn time_stamp_for(node: &NodeCell) -> f64 {
-    // SAFETY: The node is live.
-    unsafe { current_high_resolution_time_of_node_document(core::ptr::from_ref(node).cast_mut().cast()) }
 }
 
 /// The value of the button attribute that stands for a UIEvents::MouseButton.
@@ -288,7 +281,7 @@ pub(crate) unsafe extern "C" fn web_ui_events_fire_a_synthetic_pointer_event(
     // 7. Initialize event's view attribute to target's node document's Window object, if any, and null otherwise.
     let event = UIEventData {
         r#type: r#type.raw_identity(),
-        time_stamp: time_stamp_for(target.cell()),
+        time_stamp: current_high_resolution_time_of_node_document(target.cell()),
         view: window_proxy_of_document(&document),
         detail: 0,
         bubbles: true,
@@ -347,7 +340,7 @@ pub(super) unsafe fn create_mouse_boundary_event(
     let has_view = event.is_over_or_out || is_pointer_event || input.is_some();
     let ui_event = UIEventData {
         r#type: event.event_type,
-        time_stamp: time_stamp_for(document.cell()),
+        time_stamp: current_high_resolution_time_of_node_document(document.cell()),
         view: if has_view { view } else { core::ptr::null_mut() },
         detail: 0,
         bubbles: event.is_over_or_out,
@@ -394,7 +387,10 @@ pub(crate) fn create_platform_mouse_event(
     r#type: usize,
     input: &PlatformPointerInput,
 ) -> AnyEvent {
-    let (view, time_stamp) = (window_proxy_of_document(&document), time_stamp_for(document.cell()));
+    let (view, time_stamp) = (
+        window_proxy_of_document(&document),
+        current_high_resolution_time_of_node_document(document.cell()),
+    );
     // SAFETY: A constant interns the type, and the view is null or the live WindowProxy of the document.
     let ui_event = unsafe { input.ui_event::<MouseEvent>(EventKind::MouseEvent, view, r#type, true, time_stamp) };
     allocate(vm, |_| MouseEvent::new(ui_event, input.mouse_event_data())).into()
@@ -456,7 +452,12 @@ pub(crate) fn create_platform_pointer_event(
         ),
     };
     let view = window_proxy_of_document(&document);
-    let event = input.ui_event_data(view, r#type, true, time_stamp_for(document.cell()));
+    let event = input.ui_event_data(
+        view,
+        r#type,
+        true,
+        current_high_resolution_time_of_node_document(document.cell()),
+    );
     let create = |event: &UIEventData, coalesced_events: &[Ref<PointerEvent>]| {
         // SAFETY: A constant interns the type, and the view is null or the live WindowProxy of the document.
         let ui_event = unsafe { UIEvent::from_data::<PointerEvent>(EventKind::PointerEvent, event) };
@@ -492,7 +493,7 @@ pub(crate) fn create_platform_wheel_event(
             window_proxy_of_document(&document),
             fly_string_raw!("wheel"),
             cancelable,
-            time_stamp_for(document.cell()),
+            current_high_resolution_time_of_node_document(document.cell()),
         )
     };
     let mouse_event = MouseEvent::new(ui_event, input.mouse_event_data_with_platform_button());
@@ -503,10 +504,7 @@ pub(crate) fn create_platform_wheel_event(
 pub(crate) fn fire_click_events(vm: &Vm, node: DomNode, input: &PlatformPointerInput) -> bool {
     // SAFETY: The document of a live node is live.
     let document = unsafe { DomNode::from_cell(dom_bindings::node_document(on_main_thread(vm), node.cell())) };
-    let fire = |event: AnyEvent| {
-        // SAFETY: The node is a live EventTarget, and the event is live.
-        unsafe { web_bindings_dispatch_event(node.as_ptr(), core::ptr::from_ref(event.cell()).cast_mut().cast()) }
-    };
+    let fire = |event: AnyEvent| event_target::dispatch(vm, dom_bindings::event_target_of_node(node.cell()), event);
     let fire_pointer_event = |r#type| fire(create_platform_pointer_event(vm, document, r#type, input, None));
     if input.button != PRIMARY_BUTTON {
         // https://w3c.github.io/pointerevents/#auxclick
@@ -593,7 +591,10 @@ pub(crate) fn fire_touch_event(
     }
 
     let cancelable = event_type != fly_string_raw!("touchcancel");
-    let (view, time_stamp) = (window_proxy_of_document(&document), time_stamp_for(target.cell()));
+    let (view, time_stamp) = (
+        window_proxy_of_document(&document),
+        current_high_resolution_time_of_node_document(target.cell()),
+    );
     // SAFETY: A constant interns the type, and the view is null or the live WindowProxy of the document.
     let ui_event = unsafe { input.ui_event::<TouchEvent>(EventKind::Other, view, event_type, cancelable, time_stamp) };
     let has_modifier = |modifier| input.modifiers & modifier != 0;
@@ -619,6 +620,5 @@ pub(crate) fn fire_touch_event(
             dom_bindings::event_path_has_non_passive_listener(on_main_thread(vm), event.cell(), target.cell());
         event.core().set_cancelable(has_non_passive_listener);
     }
-    // SAFETY: The target and the event are live.
-    unsafe { web_bindings_dispatch_event(target.as_ptr(), core::ptr::from_ref(event.cell()).cast_mut().cast()) }
+    event_target::dispatch(vm, dom_bindings::event_target_of_node(target.cell()), event)
 }

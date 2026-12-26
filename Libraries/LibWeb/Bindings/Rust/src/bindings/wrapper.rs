@@ -45,6 +45,7 @@ use libjs_rust::api::{
 };
 use libweb_rust::dom::bindings as dom_bindings;
 use libweb_rust::dom::bindings::OnMainThreadByContract;
+use libweb_rust::dom::event_target::{EVENT_TARGET_IS_RUST_EVENT_TARGET, RustEventTargetCore};
 use libweb_rust::dom::node_class::{NODE_CLASS_ID_COUNT, NodeClassId};
 
 use crate::bindings::cpp_cell::vm_of_cell;
@@ -83,11 +84,7 @@ unsafe extern "C" {
     fn web_bindings_wrappable_relevant_global_impl(wrappable: *mut c_void) -> *mut c_void;
 
     /// The Web::Bindings::InterfaceName of the interface of the Bindings::Wrappable.
-    fn web_bindings_wrappable_interface_name(wrappable: *mut c_void) -> u16;
-
-    /// The cell of the object of an interface implemented in Rust that owns the wrappable, with the
-    /// Web::Bindings::InterfaceName of the interface, or null if none owns it.
-    fn web_bindings_wrappable_rust_interface_owner(wrappable: *mut c_void, interface_name: *mut u16) -> *mut c_void;
+    pub(crate) fn web_bindings_wrappable_interface_name(wrappable: *mut c_void) -> u16;
 }
 
 #[allow(non_upper_case_globals, reason = "the tables are named as in C++")]
@@ -301,7 +298,7 @@ pub(crate) fn preserve_wrapper(vm: &Vm, wrapper: Gc<Object>) {
         // NB: No other world keeps a wrapper of an object of an interface implemented in Rust alive, so only the main
         //     world leaves such a wrapper to its object.
         // SAFETY: The wrapper keeps its wrappable alive.
-        if unsafe { is_owned_by_rust_interface_object(wrappable) } {
+        if unsafe { rust_event_target_core_of_wrappable(wrappable) }.is_some() {
             return;
         }
         // SAFETY: As above.
@@ -346,7 +343,7 @@ pub(crate) fn wrapper_is_preserved(vm: &Vm, wrapper: Gc<Object>) -> bool {
         // NB: The wrappers of a Rust object that inherits from a C++ interface hold the C++ object it owns as their
         //     wrappable.
         // SAFETY: The wrapper keeps its wrappable alive.
-        if unsafe { is_owned_by_rust_interface_object(wrappable) } {
+        if unsafe { rust_event_target_core_of_wrappable(wrappable) }.is_some() {
             return true;
         }
         // SAFETY: As above.
@@ -358,20 +355,19 @@ pub(crate) fn wrapper_is_preserved(vm: &Vm, wrapper: Gc<Object>) -> bool {
     wrapped_cell(wrapper).is_some_and(|cell| world_data(vm, realm).wrappers.wrapper_is_preserved(cell, wrapper))
 }
 
-/// Whether an object of an interface implemented in Rust owns the wrappable, whose wrappers are then the owner's.
-///
 /// # Safety
 ///
-/// `wrappable` must be the start of the cell of a live Bindings::Wrappable.
-unsafe fn is_owned_by_rust_interface_object(wrappable: NonNull<c_void>) -> bool {
-    // No node is owned by an object of a Rust interface, see create_wrapper().
-    // SAFETY: Guaranteed by the caller.
-    if unsafe { dom_bindings::node_class_id_of_wrappable(wrappable) }.is_a(NodeClassId::Node) {
-        return false;
+/// `wrappable` must be the start of the cell of a live Bindings::Wrappable, which the caller keeps alive for `'a`.
+unsafe fn rust_event_target_core_of_wrappable<'a>(wrappable: NonNull<c_void>) -> Option<&'a RustEventTargetCore> {
+    // SAFETY: Guaranteed by the caller, and the bindings run on the main thread of the wrappable's agent.
+    unsafe {
+        dom_bindings::wrappable_as_event_target_with_flag(
+            OnMainThreadByContract::new(),
+            wrappable,
+            EVENT_TARGET_IS_RUST_EVENT_TARGET,
+        )
+        .map(|event_target| RustEventTargetCore::of(event_target.cast()))
     }
-    let mut interface_name = 0;
-    // SAFETY: Guaranteed by the caller.
-    !unsafe { web_bindings_wrappable_rust_interface_owner(wrappable.as_ptr(), &raw mut interface_name) }.is_null()
 }
 
 /// The wrapper of the wrappable in the main world, if it has one.
@@ -721,13 +717,9 @@ unsafe fn relevant_window(wrappable: NonNull<c_void>) -> Option<NonNull<c_void>>
 ///
 /// `realm` must be a live realm of LibWeb in `vm`, and `wrappable` the start of the cell of a live Bindings::Wrappable.
 pub(crate) unsafe fn create_wrapper(vm: &Vm, realm: Gc<Realm>, wrappable: NonNull<c_void>) -> Gc<Object> {
-    let mut interface_name = 0;
     // SAFETY: Guaranteed by the caller.
     let class_id = unsafe { dom_bindings::node_class_id_of_wrappable(wrappable) };
-    // OPTIMIZATION: No node is owned by an object of an interface implemented in Rust: only RustEventTarget
-    //               overrides Wrappable::rust_interface_owner(), and it is no node. A new wrapper of a node needs no
-    //               call into C++ to ask.
-    let owner = if class_id.is_a(NodeClassId::Node) {
+    if class_id.is_a(NodeClassId::Node) {
         // OPTIMIZATION: Once the realm keeps the shape of the wrappers of the interface of a node whose wrappers are
         //               created with nothing more, the wrapper is created with it right away.
         let interface_name = web_bindings_node_wrapper_interface_names[class_id.index()];
@@ -740,14 +732,12 @@ pub(crate) unsafe fn create_wrapper(vm: &Vm, realm: Gc<Realm>, wrappable: NonNul
         {
             return wrapper.upcast();
         }
-        core::ptr::null_mut()
-    } else {
-        // SAFETY: Guaranteed by the caller.
-        unsafe { web_bindings_wrappable_rust_interface_owner(wrappable.as_ptr(), &raw mut interface_name) }
-    };
-    if !owner.is_null() {
-        // SAFETY: The realm is live, and LibWeb returns the live cell of an object of the interface.
-        let wrapper = unsafe { wrap_rust_interface_object(realm.as_ptr().cast(), interface_name, owner) };
+    // SAFETY: Guaranteed by the caller.
+    } else if let Some(core) = unsafe { rust_event_target_core_of_wrappable(wrappable) } {
+        let interface_name = core.owner_steps().interface_name;
+        // SAFETY: The realm is live, and the owner is the live cell of an object of the interface.
+        let wrapper =
+            unsafe { wrap_rust_interface_object(realm.as_ptr().cast(), interface_name, core.owner().as_ptr()) };
         let wrapper = NonNull::new(wrapper.cast::<Object>()).expect("a wrapper of the owner is created");
         // SAFETY: The wrapper is live, and the caller's local keeps it alive until its world remembers it.
         return unsafe { Gc::from_non_null(wrapper) };

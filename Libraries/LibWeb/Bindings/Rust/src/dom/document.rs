@@ -52,8 +52,8 @@ use crate::bindings::event_target::current_high_resolution_time_of_node_document
 use crate::bindings::global_object::{CppWindow, window_from_global_object};
 use crate::bindings::interface::{Ref, cell_from_abi, cell_into_abi};
 use crate::bindings::services::web_bindings_relevant_settings_object_of_node_document;
-use crate::bindings::world::BrandedCallContext;
 use crate::bindings::world::StoredPromise;
+use crate::bindings::world::{BrandedCallContext, on_main_thread};
 use crate::bindings::{Exception, WebIdlResult};
 use crate::css::font_computer::FontComputerRef;
 use crate::css::font_face_set::FontFaceSet;
@@ -192,6 +192,14 @@ pub(crate) struct DocumentLoadTimingInfo {
 pub(crate) struct DocumentUnloadTimingInfo {
     pub(crate) unload_event_start_time: f64,
     pub(crate) unload_event_end_time: f64,
+}
+
+/// The node document of the node.
+pub(crate) fn document_of(vm: &Vm, node: &NodeCell) -> CppDocument {
+    // SAFETY: The node is live.
+    let document = unsafe { dom_bindings::node_document(on_main_thread(vm), node) };
+    // SAFETY: The node document of a live node is live.
+    unsafe { CppDocument::from_raw(core::ptr::from_ref(document).cast_mut().cast()) }
 }
 
 impl CppDocument {
@@ -1433,8 +1441,7 @@ pub(crate) fn create_event(
     interface: Utf16String,
 ) -> WebIdlResult<AnyEvent> {
     let vm = cx.vm();
-    // SAFETY: The node is a live document.
-    let time_stamp = unsafe { current_high_resolution_time_of_node_document(document_ptr(this)) };
+    let time_stamp = current_high_resolution_time_of_node_document(this.cell());
 
     // NB: This is named event here, since we do step 5 and 6 as soon as possible for each case.
     // 1. Let constructor be null.

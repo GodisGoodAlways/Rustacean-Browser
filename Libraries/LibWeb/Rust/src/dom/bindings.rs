@@ -59,10 +59,13 @@ pub use super::collection::{ChildCollection, CollectionRecipe};
 pub use super::collection::{elements_by_name_recipe, elements_by_tag_name_ns_recipe};
 pub use super::dispatch::EVENT_INIT_BUBBLES;
 pub use super::dispatch::EVENT_TYPES_CONSIDERED_FOR_EVENT_TIMING;
+pub use super::dispatch::EventHooks;
+pub use super::dispatch::EventTimingEntry;
 pub use super::dispatch::PlatformInputEvent;
 pub use super::dispatch::PlatformKeyboardEvent;
 pub use super::dispatch::UserInputEventType;
 use super::dispatch::event_composed_path as dispatch_event_composed_path;
+pub use super::dispatch::register_event_hooks;
 use super::dispatch::retarget;
 use super::dispatch::retarget_node;
 use super::document as document_steps;
@@ -76,11 +79,17 @@ pub use super::element_interface::valid_local_names_for_given_html_element_inter
 use super::element_objects::create_element_of_class;
 pub use super::event::EventCell;
 use super::event::EventCore;
-use super::event::EventRef;
+pub use super::event::EventRef;
 use super::event_handlers::erase_all_event_listeners_and_handlers;
+pub use super::event_listeners::EventListenerRef;
+pub use super::event_listeners::ListenerCallback;
+use super::event_listeners::append_event_listener as append_event_listener_to_list;
 use super::event_listeners::callback_object_identity;
 use super::event_listeners::contains_matching_event_listener;
 use super::event_listeners::default_passive_value_of_type;
+use super::event_listeners::event_listener_at as event_listener_in_list;
+use super::event_listeners::has_event_listener_of_type_in;
+use super::event_listeners::remove_an_event_listener as remove_an_event_listener_from_list;
 use super::event_listeners::remove_matching_event_listener;
 use super::event_target::EVENT_TARGET_IS_WINDOW;
 pub use super::event_target::EventTargetCell;
@@ -341,7 +350,7 @@ pub fn event_target_of_node(node: &NodeCell) -> &EventTargetCell {
     unsafe { &*core::ptr::from_ref(node).cast() }
 }
 
-/// Dispatches `event`, which triggers no activation, to `target`, and answers false if its canceled flag is set.
+/// Dispatches `event` to `target`, and answers false if its canceled flag is set.
 /// https://dom.spec.whatwg.org/#concept-event-dispatch
 ///
 /// Runs script.
@@ -350,6 +359,30 @@ pub fn dispatch_event(cx: impl OnMainThread, event: &EventCell, target: &EventTa
     // SAFETY: The reference to the cell is valid for the call, so the event is live.
     let event = unsafe { EventRef::from_cell(event, &main_thread) };
     super::dispatch::dispatch_event_at(&mut main_thread, event, event_target(cx, target)).not_canceled
+}
+
+/// Dispatches `event` to `target`, and returns the legacyOutputDidListenersThrowFlag.
+/// https://dom.spec.whatwg.org/#concept-event-dispatch
+///
+/// Runs script.
+pub fn dispatch_event_with_legacy_output_did_listeners_throw_flag(
+    cx: impl OnMainThread,
+    event: &EventCell,
+    target: &EventTargetCell,
+) -> bool {
+    let mut main_thread = main_thread(cx);
+    // SAFETY: The reference to the cell is valid for the call, so the event is live.
+    let event = unsafe { EventRef::from_cell(event, &main_thread) };
+    let target = event_target(cx, target);
+    let mut legacy_output_did_listeners_throw = false;
+    super::dispatch::dispatch_event(
+        &mut main_thread,
+        event,
+        target,
+        target,
+        &mut legacy_output_did_listeners_throw,
+    );
+    legacy_output_did_listeners_throw
 }
 
 /// Whether a target on the path `event`, which is not being dispatched, would take from the node `target` has a listener
@@ -456,6 +489,31 @@ pub unsafe fn wrappable_is_event_target(wrappable: NonNull<c_void>) -> bool {
     prefix.class_id().is_a(NodeClassId::Node) || unsafe { prefix.is_event_target_that_is_no_node() }
 }
 
+/// The event target a live Bindings::Wrappable is, if it is one whose core has any of `flags`.
+///
+/// # Safety
+///
+/// `wrappable` must be the start of a live Bindings::Wrappable, such as the cell in the wrappable slot of a platform
+/// object.
+#[inline(always)]
+pub unsafe fn wrappable_as_event_target_with_flag(
+    cx: impl OnMainThread,
+    wrappable: NonNull<c_void>,
+    flags: u8,
+) -> Option<NonNull<EventTargetCell>> {
+    // SAFETY: Guaranteed by the caller.
+    let has_flag = unsafe {
+        wrappable_is_event_target(wrappable)
+            && event_target_has_flag(cx, wrappable.cast::<EventTargetCell>().as_ref(), flags)
+    };
+    has_flag.then_some(wrappable.cast())
+}
+
+#[inline(always)]
+pub fn event_target_as_node(cx: impl OnMainThread, this: &EventTargetCell) -> Option<NodeRef> {
+    event_target(cx, this).as_node()
+}
+
 /// Whether the event target is a node.
 #[inline(always)]
 pub fn event_target_is_node(cx: impl OnMainThread, this: &EventTargetCell) -> bool {
@@ -490,11 +548,17 @@ pub fn event_target_is_window(cx: impl OnMainThread, this: &EventTargetCell) -> 
     target.core().flags() & EVENT_TARGET_IS_WINDOW != 0
 }
 
-/// Whether the event target's core has the flag, one of the EVENT_TARGET_* flags.
+/// The relevant global object of the event target, a node or a Window, if that is a Window.
+pub fn relevant_window(cx: impl OnMainThread, this: &EventTargetCell) -> Option<NonNull<EventTargetCell>> {
+    let window = super::dispatch::relevant_window(&mut main_thread(cx), event_target(cx, this))?;
+    Some(NonNull::from(window.cell()))
+}
+
+/// Whether the event target's core has any of the flags, which are EVENT_TARGET_* flags.
 #[inline(always)]
-pub fn event_target_has_flag(cx: impl OnMainThread, this: &EventTargetCell, flag: u8) -> bool {
+pub fn event_target_has_flag(cx: impl OnMainThread, this: &EventTargetCell, flags: u8) -> bool {
     let target = event_target(cx, this);
-    target.core().flags() & flag != 0
+    target.core().flags() & flags != 0
 }
 
 /// Steps 4 and 5 of adding an event listener whose type is `event_type`, whose callback is the JS object `callback`,
@@ -526,20 +590,48 @@ pub unsafe fn event_listener_to_append(
     Some(passive.unwrap_or_else(|| default_passive_value_of_type(type_raw, target)))
 }
 
+/// Appends the listener, which the event target's event listener list has no match for.
+/// https://dom.spec.whatwg.org/#add-an-event-listener
+#[inline(always)]
+pub fn append_event_listener(cx: impl OnMainThread, this: &EventTargetCell, listener: EventListenerRef) {
+    append_event_listener_to_list(&mut main_thread(cx), event_target(cx, this), listener);
+}
+
+/// Whether the event target's event listener list has a listener of the type.
+pub fn has_event_listener(cx: impl OnMainThread, this: &EventTargetCell, event_type: &ak::Utf16FlyString) -> bool {
+    has_event_listener_of_type_in(event_target(cx, this), &[event_type.raw_identity()])
+}
+
+/// Whether the event target's event listener list is not empty.
+pub fn has_event_listeners(cx: impl OnMainThread, this: &EventTargetCell) -> bool {
+    let target = event_target(cx, this);
+    target.core().capture_listener_types() | target.core().bubble_listener_types() != 0
+}
+
+/// https://dom.spec.whatwg.org/#remove-an-event-listener
+pub fn remove_an_event_listener(cx: impl OnMainThread, this: &EventTargetCell, listener: EventListenerRef) {
+    remove_an_event_listener_from_list(&mut main_thread(cx), event_target(cx, this), listener);
+}
+
+/// The listener at `index` in the event listener list of the event target, which has more than `index` listeners.
+pub fn event_listener_at(cx: impl OnMainThread, this: &EventTargetCell, index: usize) -> EventListenerRef {
+    event_listener_in_list(event_target(cx, this), index)
+}
+
 /// Step 2 of the removeEventListener() steps: if the event target's event listener list contains an event listener
-/// whose type is `event_type`, whose callback is the JS object `callback`, or null, and whose capture is `capture`,
-/// then removes an event listener with the target and that event listener.
+/// whose type is `event_type`, whose callback is the JS object `callback`, and whose capture is `capture`, then removes
+/// an event listener with the target and that event listener.
 /// https://dom.spec.whatwg.org/#dom-eventtarget-removeeventlistener
 ///
 /// # Safety
 ///
-/// `callback`, where it is not none, must be a live callback object.
+/// `callback` must be a live callback object.
 #[inline(always)]
 pub unsafe fn remove_event_listener(
     cx: impl OnMainThread,
     this: &EventTargetCell,
     event_type: &ak::Utf16FlyString,
-    callback: Option<NonNull<c_void>>,
+    callback: NonNull<c_void>,
     capture: bool,
 ) {
     let mut main_thread = main_thread(cx);
@@ -548,7 +640,7 @@ pub unsafe fn remove_event_listener(
         &mut main_thread,
         target,
         event_type.raw_identity(),
-        callback.map(callback_object_identity),
+        callback_object_identity(callback),
         capture,
     );
 }
@@ -1363,6 +1455,12 @@ pub fn text_area_text_length(cx: impl OnMainThread, this: &NodeCell) -> u32 {
     html_text_area_element::text_length(text_area)
 }
 
+/// https://html.spec.whatwg.org/multipage/webappapis.html#concept-n-noscript
+pub fn is_scripting_disabled(cx: impl OnMainThread, this: &NodeCell) -> bool {
+    let (mut main_thread, node) = main_thread_and_node(cx, this);
+    hooks::scripting_is_disabled(&mut main_thread, node)
+}
+
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-fae-form
 ///
 /// # Safety
@@ -1376,6 +1474,16 @@ pub unsafe fn form_associated_element_form(cx: impl OnMainThread, this: &NodeCel
     // getting, must return the element's form owner, or null if there isn't one.
     let form = form_owner::form_owner(element)?;
     Some(cell_of(this, form))
+}
+
+/// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-fae-form, as a ref that outlives the call.
+///
+/// # Safety
+///
+/// The form owner is only guaranteed to stay alive while the caller holds a reference to the element's document.
+pub unsafe fn form_associated_element_form_ref(cx: impl OnMainThread, this: &NodeCell) -> Option<NodeRef> {
+    let element = node(cx, this);
+    form_owner::form_owner(element)
 }
 
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-fs-formaction
