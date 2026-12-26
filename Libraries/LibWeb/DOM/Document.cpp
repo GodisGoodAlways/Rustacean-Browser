@@ -1749,7 +1749,7 @@ void Document::after_layout_commit(Layout::BegunRead const& read, LayoutTreeChan
     // Broadcast the current viewport rect to any new committed boxes, so they know whether
     // they're visible or not.
     if (layout_tree_changed == LayoutTreeChanged::Yes)
-        inform_all_viewport_clients_about_the_current_viewport_rect();
+        RustFFI::rust_html_images_did_set_viewport_rect(this);
 
     schedule_scroll_container_resnap();
 
@@ -4354,9 +4354,7 @@ void Document::evaluate_media_queries_and_report_changes()
 
         web_media_query_lists_evaluate_and_report_changes(this);
 
-        for_each_viewport_client([](ViewportClient& client) {
-            client.did_evaluate_media_queries();
-        });
+        RustFFI::rust_html_images_did_evaluate_media_queries(this);
     }
 
     // Also not in the spec, but this is as good a place as any to evaluate @media rules!
@@ -5679,39 +5677,6 @@ CSSPixelRect Document::viewport_rect() const
     if (auto const navigable = this->navigable())
         return navigable->viewport_rect();
     return CSSPixelRect {};
-}
-
-void Document::register_viewport_client(ViewportClient& client)
-{
-    auto result = m_viewport_clients.set(&client);
-    VERIFY(result == AK::HashSetResult::InsertedNewEntry);
-}
-
-void Document::unregister_viewport_client(ViewportClient& client)
-{
-    bool was_removed = m_viewport_clients.remove(&client);
-    VERIFY(was_removed);
-}
-
-// A client can register or unregister clients while it is called, and only the clients registered before and still
-// registered are called.
-void Document::for_each_viewport_client(Function<void(ViewportClient&)> const& callback)
-{
-    Vector<ViewportClient*, 8> clients;
-    clients.ensure_capacity(m_viewport_clients.size());
-    for (auto* client : m_viewport_clients)
-        clients.unchecked_append(client);
-    for (auto* client : clients) {
-        if (m_viewport_clients.contains(client))
-            callback(*client);
-    }
-}
-
-void Document::inform_all_viewport_clients_about_the_current_viewport_rect()
-{
-    for_each_viewport_client([&](ViewportClient& client) {
-        client.did_set_viewport_rect(viewport_rect());
-    });
 }
 
 bool Document::has_intersection_observation_targets() const
@@ -7671,37 +7636,6 @@ void Document::finish_display_list_recording(Layout::BegunRead const& read, Pain
 {
     Painting::publish_rust_display_list_recording(read, *this);
     adopt_published_recording(hit_test_items_stand, recording);
-    decode_images_at_sizes_drawn();
-}
-
-// FIXME: The pinch zoom of a top-level document in another process is not known here.
-static double pinch_zoom_scale_of_top_level_document_of(Document const& document)
-{
-    auto const* top_level_navigable = as_if<HTML::LocalNavigable>(*document.page().top_level_traversable());
-    if (!top_level_navigable)
-        return 1;
-    auto top_level_document = top_level_navigable->active_document();
-    if (!top_level_document)
-        return 1;
-    return top_level_document->visual_viewport_scale();
-}
-
-// NB: The compositor rasters a navigable that another one draws at the scale that one draws it at, which takes in every
-//     scale above it, the pinch zoom of the top-level document included.
-static double scale_the_device_pixels_of_document_are_shown_at(Document const& document)
-{
-    if (auto const* navigable = as_if<HTML::LocalNavigable>(document.navigable().ptr())) {
-        if (auto raster_scale = navigable->raster_scale_of_embedding(); raster_scale.has_value())
-            return *raster_scale;
-    }
-    return pinch_zoom_scale_of_top_level_document_of(document);
-}
-
-void Document::decode_images_at_sizes_drawn()
-{
-    if (!m_layout_node_arena)
-        return;
-    Layout::RustFFI::render_state_decode_images_at_sizes_drawn(m_layout_node_arena->host(), scale_the_device_pixels_of_document_are_shown_at(*this));
 }
 
 bool Document::hit_test_items_on_screen_are_as_adopted() const

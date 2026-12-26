@@ -432,8 +432,7 @@ impl Client {
         if !self.is_open() {
             return None;
         }
-        let shared_media = AnonymousBuffer::create(media.len()).ok()?;
-        shared_media.map_read_write().ok()?.copy_from(0, media).ok()?;
+        let shared_media = AnonymousBuffer::create_with_bytes(media).ok()?;
 
         let request_id = self.allocate_id();
         self.post(media_server::messages::DemuxVideoFrames {

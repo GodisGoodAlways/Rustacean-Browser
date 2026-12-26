@@ -21,7 +21,9 @@
 #include <LibGfx/Rect.h>
 #include <LibGfx/ShareableBitmap.h>
 #include <LibGfx/Size.h>
+#include <LibIPC/ChannelEnd.h>
 #include <LibIPC/ConnectionToServer.h>
+#include <LibIPC/ReplyScope.h>
 #include <LibIPC/ThreadSafeMessagePoster.h>
 #include <LibWeb/Compositor/CompositorHost.h>
 #include <LibWeb/Export.h>
@@ -46,6 +48,12 @@ enum class RasterizationOutcome : u8;
 
 namespace Web::Compositor {
 
+// An image a display list draws, which Rust holds while C++ reads this. One of the pointers is null.
+struct FfiDrawnImage {
+    Gfx::DecodedImageFrame const* frame;
+    EncodedImage const* encoded_image;
+};
+
 // Shared memory made for a message that Rust writes and posts.
 struct FfiSharedBuffer {
     u8* data;
@@ -53,6 +61,15 @@ struct FfiSharedBuffer {
     // A descriptor of the memory of its own, which the caller takes over.
     Core::Handle::NativeType descriptor;
     void* owner;
+};
+
+struct AnimatedImageState {
+    bool is_animating { false };
+    u32 frame_index { 0 };
+    u32 shown_frame_index { 0 };
+    u32 loops_completed { 0 };
+    bool is_open_in_decoder { false };
+    Gfx::IntSize shown_frame_size;
 };
 
 class WEB_API CompositorConnection final
@@ -69,11 +86,7 @@ public:
     void destroy_context(Web::CompositorContextId);
     // Has the Paint thread present frames through this connection from now on.
     void hand_poster_to_paint_thread();
-    void add_animated_image(u64 frame_id, AnimatedImageRegistration const&);
-    void remove_animated_image(u64 frame_id);
-    void start_animated_image(u64 frame_id);
-    void stop_animated_image(u64 frame_id);
-    AnimatedImageState animated_image_state_for_testing(u64 frame_id);
+    AnimatedImageState animated_image_state_for_testing(EncodedImage const&);
     void add_video_sink(Compositing::VideoSinkHandle, NonnullRefPtr<Compositing::VideoFramePresentationPage>);
     void remove_video_sink(Compositing::VideoSinkHandle);
     void release_video_frame_hold(Compositing::VideoSinkHandle, u64 generation);
@@ -120,6 +133,14 @@ public:
 
     void ensure_video_presentation_channel();
     void ensure_image_decoder_channel();
+    // Whether the compositor decodes anything over that channel. A compositor that is lost does not.
+    void ask_whether_image_decoder_is_in_use(Function<void(bool is_in_use)> on_answer);
+    // Has the compositor decode the image, at the reduction unless a display list draws it, and tells whether it could.
+    void decode_still_image(EncodedImage const&, u8 reduction_denominator, Function<void(bool is_decoded)> on_done);
+    Gfx::IntSize still_image_pixels_for_testing(u64 image_id);
+    bool still_images_await_pixels_for_testing();
+    u64 discard_pixels_of_still_images_for_testing(bool includes_needed_pixels);
+    void set_delay_before_decoding_still_images_smaller_for_testing(Optional<u32> delay_in_milliseconds);
     // Takes up the render clock channel the Browser made between this process and the Compositor, which delivers
     // display ticks over it from then on.
     void attach_render_clock(IPC::TransportHandle);
@@ -140,7 +161,7 @@ private:
     virtual void rendering_opportunity(Web::CompositorContextId, i64 frame_time_nanoseconds, double frame_interval_milliseconds, double display_interval_milliseconds, Compositing::RenderingOpportunityFrameTime frame_time_kind) override;
     virtual void async_scroll_updates(Web::CompositorContextId, Compositing::PendingAsyncScrollUpdates) override;
     virtual void animated_content_moved_under_pointer(Web::CompositorContextId, i64 frame_time_nanoseconds) override;
-    virtual void raster_scale_of_embedding_changed(Web::CompositorContextId, double raster_scale) override;
+    virtual void request_image_decoder_channel() override;
     bool did_rasterize(Layout::RustFFI::RasterizationOutcome);
     virtual void video_sink_is_up_to_date(u64 token) override;
     virtual void paint_contexts_for_screenshot(u64 preparation_id, Vector<Web::CompositorContextId>) override;
@@ -155,6 +176,7 @@ private:
     NonnullRefPtr<IPC::ThreadSafeMessagePoster> m_poster;
 
     HashMap<Compositing::ScreenshotRequestId, Function<void()>> m_remote_descendant_preparations;
+    IPC::ReplyScope m_still_image_decodes;
     // What the compositor process scrolled since the last rendering update adopted it, per context.
     HashMap<Web::CompositorContextId, Compositing::PendingAsyncScrollUpdates> m_pending_async_scroll_updates;
     Atomic<u64> m_next_rasterization_token { 1 };
@@ -163,7 +185,7 @@ private:
     bool m_has_lost_compositor { false };
     // The media server whose presentation channel the Compositor holds; a replacement server needs a new channel.
     Optional<u64> m_video_presentation_channel_media_client_generation;
-    Optional<u64> m_image_decoder_channel_client_generation;
+    Optional<u64> m_image_decoder_channel_generation;
 };
 
 }

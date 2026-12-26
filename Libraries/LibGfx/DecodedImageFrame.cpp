@@ -138,6 +138,7 @@ DecodedImageFrame DecodedImageFrame::without_gain_map() const
 {
     auto frame = *this;
     frame.m_identity = adopt_ref(*new SharedIdentity(allocate_id()));
+    frame.m_identity->m_gain_map = m_identity->m_gain_map;
     return frame;
 }
 

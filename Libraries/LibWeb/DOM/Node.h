@@ -93,7 +93,6 @@ enum class SetNeedsLayoutReason {
     X(CharacterDataReplaceData)                           \
     X(ElementSetShadowRoot)                               \
     X(DetailsElementOpenedOrClosed)                       \
-    X(HTMLImageElementUpdateTheImageData)                 \
     X(HTMLInputElementSrcAttribute)                       \
     X(HTMLInputElementTypeAttribute)                      \
     X(HTMLEmbedElementRepresentationChanged)              \
@@ -302,8 +301,6 @@ public:
     //     Node with a call to its destructor (see DOM/NodeObjects.cpp), and a compiler may leave out the destructor
     //     that destroys a complete object of an abstract class.
     virtual Utf16FlyString node_name() const { VERIFY_NOT_REACHED(); }
-
-    virtual Optional<Utf16String> alternative_text() const;
 
     Utf16String descendant_text_content() const;
     Optional<Utf16String> text_content() const;

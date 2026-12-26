@@ -49,7 +49,9 @@
 #include <LibWeb/CSS/PseudoElement.h>
 #include <LibWeb/CSS/StyleComputer.h>
 #include <LibWeb/CSS/StyleSheetState.h>
+#include <LibWeb/Compositor/CompositorConnection.h>
 #include <LibWeb/Compositor/CompositorHost.h>
+#include <LibWeb/Compositor/EncodedImage.h>
 #include <LibWeb/Compositor/RenderClock.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Event.h>
@@ -114,6 +116,7 @@
 #include <LibWeb/PermissionsAPI/PermissionStore.h>
 #include <LibWeb/PermissionsAPI/Permissions.h>
 #include <LibWeb/PictureInPicture/PictureInPictureController.h>
+#include <LibWeb/Platform/ImageDecoder.h>
 #include <LibWeb/ServiceWorker/ServiceWorker.h>
 #include <LibWeb/ServiceWorker/ServiceWorkerContainer.h>
 #include <LibWeb/Streams/ReadableStream.h>
@@ -456,9 +459,16 @@ static void collect_garbage_from_the_outermost_event_loop_turn(MoveCells move_ce
     });
 }
 
+static Compositor::CompositorConnection* compositor_connection_of(Page& page)
+{
+    return page.has_compositor_host() ? page.compositor_host().compositor_connection() : nullptr;
+}
+
 void Internals::set_delay_before_decoding_images_smaller(WebIDL::UnsignedLong milliseconds)
 {
-    DOM::RustFFI::rust_bitmap_images_set_delay_before_decoding_smaller_for_testing(true, milliseconds);
+    window().page().ensure_compositor_host();
+    if (auto* compositor = compositor_connection_of(window().page()))
+        compositor->set_delay_before_decoding_still_images_smaller_for_testing(milliseconds);
 }
 
 String Internals::decoded_image_frame_size(DOM::Element& element)
@@ -466,10 +476,18 @@ String Internals::decoded_image_frame_size(DOM::Element& element)
     auto* image = as_if<HTML::HTMLImageElement>(element);
     if (!image)
         return {};
-    auto frame = HTML::shown_image_of(*image)->current_frame();
-    if (!frame.has_value())
+    auto shown_image = HTML::shown_image_of(*image);
+    if (!shown_image.has_value())
         return {};
-    return MUST(String::formatted("{}x{}", frame->width(), frame->height()));
+    auto frame = shown_image->current_frame();
+    auto size = frame.has_value() ? frame->size() : Gfx::IntSize {};
+    if (auto* compositor = compositor_connection_of(image->document().page()); compositor && shown_image->data) {
+        if (auto size_in_compositor = compositor->still_image_pixels_for_testing(shown_image->data->still_image_id()); size_in_compositor.width() > size.width())
+            size = size_in_compositor;
+    }
+    if (size.is_empty())
+        return {};
+    return MUST(String::formatted("{}x{}", size.width(), size.height()));
 }
 
 bool Internals::has_completed_initial_paint() const
@@ -497,8 +515,9 @@ bool Internals::has_pending_image_loads() const
         if (it.value && it.value->is_fetching())
             return true;
     }
-    // An image that its draws have decoded again at another size is shown at that size once the decode lands.
-    return DOM::RustFFI::rust_bitmap_images_have_decodes_at_other_sizes_in_flight();
+    // An image that is decoded once it is drawn is shown once it is decoded.
+    auto* compositor = compositor_connection_of(window().associated_document().page());
+    return compositor && compositor->still_images_await_pixels_for_testing();
 }
 
 // Defined in Bindings/Rust/src/css/font_face.rs.
@@ -3059,6 +3078,24 @@ void Internals::update_style()
 }
 
 // NB: Called by the Rust implementation of styleEngineMatchedRules.
+extern "C" u64 web_internals_discard_pixels_of_still_images(HTML::Window& window, bool includes_needed_pixels)
+{
+    auto* compositor = compositor_connection_of(window.page());
+    return compositor ? compositor->discard_pixels_of_still_images_for_testing(includes_needed_pixels) : 0;
+}
+
+extern "C" void web_internals_disconnect_image_decoder()
+{
+    Platform::disconnect_image_decoder();
+}
+
+extern "C" void web_internals_set_delay_before_decoding_still_images_smaller(HTML::Window& window, u32 milliseconds)
+{
+    window.page().ensure_compositor_host();
+    if (auto* compositor = compositor_connection_of(window.page()))
+        compositor->set_delay_before_decoding_still_images_smaller_for_testing(milliseconds);
+}
+
 extern "C" void web_internals_update_style(Internals& internals)
 {
     internals.update_style();
@@ -3155,16 +3192,19 @@ WebIDL::ExceptionOr<JsonObject> Internals::image_animation_state_for_url(Utf16St
 
     JsonObject object;
 
+    auto const& image = *static_cast<Compositor::EncodedImage const*>(facts.image);
     Compositor::AnimatedImageState state;
-    if (auto const* compositor_host = static_cast<WeakPtr<Compositor::CompositorHost> const*>(facts.compositor_host); compositor_host && *compositor_host)
-        state = (*compositor_host)->animated_image_state_for_testing(facts.frame_id);
+    if (auto* compositor = compositor_connection_of(document.page()))
+        state = compositor->animated_image_state_for_testing(image);
     object.set("isAnimating"sv, state.is_animating);
-    object.set("sessionID"sv, static_cast<double>(facts.session_id));
+    object.set("imageID"sv, static_cast<double>(image.id()));
     object.set("frameIndex"sv, state.frame_index);
     object.set("shownFrameIndex"sv, state.shown_frame_index);
-    object.set("frameCount"sv, facts.frame_count);
+    object.set("frameCount"sv, image.animation().frame_durations_in_milliseconds.size());
     object.set("loopsCompleted"sv, state.loops_completed);
-    object.set("loopCount"sv, facts.loop_count);
+    object.set("isOpenInDecoder"sv, state.is_open_in_decoder);
+    object.set("shownFrameSize"sv, MUST(String::formatted("{}x{}", state.shown_frame_size.width(), state.shown_frame_size.height())));
+    object.set("loopCount"sv, image.animation().loop_count);
     object.set("clientCount"sv, facts.client_count);
 
     return object;

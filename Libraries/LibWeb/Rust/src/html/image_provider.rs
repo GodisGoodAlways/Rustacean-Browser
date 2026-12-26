@@ -20,14 +20,17 @@ use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::{NodeRef, RawNodeRef};
 use crate::dom::trace::WrappableMember;
-use crate::html::bitmap_image::{BitmapImage, rust_bitmap_image_current_frame};
+use crate::html::animated_image::AnimatedImage;
+use crate::html::bitmap_image::{BitmapImage, bitmap_image_of};
 use crate::html::decoded_image::{
     DecodedImageKind, SHARED_RESOURCE_REQUEST_FACTS_OFFSET, SHARED_RESOURCE_REQUEST_FACTS_STATE_OFFSET,
     SHARED_RESOURCE_REQUEST_STATE_FETCHING, SHARED_RESOURCE_REQUEST_STATE_NEW, facts_of,
 };
 use crate::html::{embed, object};
 use crate::layout::used_values::OptionalCssPixels;
-use crate::painting::host::{FfiImageContent, FfiImageContentKind, FfiNaturalSize};
+use crate::painting::drawn_image::DrawnImage;
+use crate::painting::host::FfiNaturalSize;
+use crate::painting::image_content::ImageContent;
 use crate::svg::svg_image_element;
 use crate::svg::svg_svg_element::active_view_box;
 
@@ -82,14 +85,12 @@ impl ElementImage {
     /// Registers `element`, whose image this is, as a client of the image data, until it has another resource request or
     /// its finalizer calls unregister_client().
     pub(crate) fn register_client(&self, element: NodeRef) {
-        let image_data = self.image_data().map_or(core::ptr::null_mut(), NonNull::as_ptr);
         // SAFETY: The element is live, and unregisters before it dies.
-        unsafe { web_html_register_image_client(element, self.registered_image_data.as_ptr(), image_data) };
+        unsafe { register_image_client(element, &self.registered_image_data, self.image_data()) };
     }
 
     pub(crate) fn unregister_client(&self, element: NodeRef) {
-        // SAFETY: The element is the one that registered.
-        unsafe { web_html_unregister_image_client(element, self.registered_image_data.as_ptr()) };
+        unregister_image_client(element, &self.registered_image_data);
     }
 }
 
@@ -105,6 +106,28 @@ pub struct ImageProviderCore {
 /// Where HTMLInputElement holds the pointer to its type specific state, which starts with an ImageProviderCore, as
 /// HTML/HTMLInputElement.cpp asserts.
 pub const HTML_INPUT_ELEMENT_TYPE_SPECIFIC_STATE_OFFSET: usize = 248;
+
+/// Registers `element` as a client of `image_data`, if there is any, and remembers that in `registered`, which the
+/// element keeps.
+///
+/// # Safety
+///
+/// The element must call unregister_image_client() with `registered` before it dies.
+pub(super) unsafe fn register_image_client(
+    element: NodeRef,
+    registered: &Cell<usize>,
+    image_data: Option<NonNull<c_void>>,
+) {
+    let image_data = image_data.map_or(core::ptr::null_mut(), NonNull::as_ptr);
+    // SAFETY: Guaranteed by the caller.
+    unsafe { web_html_register_image_client(element, registered.as_ptr(), image_data) };
+}
+
+/// Unregisters `element` from what `registered`, which it keeps, remembers.
+pub(super) fn unregister_image_client(element: NodeRef, registered: &Cell<usize>) {
+    // SAFETY: The element is the one that registered.
+    unsafe { web_html_unregister_image_client(element, registered.as_ptr()) };
+}
 
 /// Whether `element` shows the image of a shared resource request in its image box, and the C++
 /// HTML::SharedResourceRequest if it has one.
@@ -280,59 +303,52 @@ pub(crate) unsafe fn natural_size_of_image_data_at(image_data: NonNull<c_void>, 
 ///
 /// `image_data` must be live decoded image data, and the call must be made on the main thread.
 pub(crate) unsafe fn single_pixel_color_of_image_data(image_data: NonNull<c_void>) -> Option<libgfx_rust::Color> {
-    // SAFETY: Guaranteed by the caller.
-    let facts = unsafe { facts_of(image_data) };
     // NB: The compositor moves through the frames of an animated image, so its first frame's color says nothing about
     //     the others.
-    if facts.kind != DecodedImageKind::Bitmap {
-        return None;
-    }
-    // SAFETY: The content of a raster image is its BitmapImage, which the image data keeps alive.
-    unsafe { &*facts.content.cast::<BitmapImage>() }
+    // SAFETY: Guaranteed by the caller.
+    unsafe { bitmap_image_of(image_data) }?
         .color_if_single_pixel_bitmap()
         .map(libgfx_rust::Color)
 }
 
-/// What a box paints of the C++ HTML::DecodedImageData `image_data`, or nothing where there is none: the frame a raster
-/// image shows, which the image keeps alive, or what tells the renderings of an SVG image apart.
+/// What a box paints of the C++ HTML::DecodedImageData `image_data`, or nothing where there is none.
 ///
 /// # Safety
 ///
 /// `image_data` must be null or live decoded image data, and the call must be made on the main thread.
-pub(crate) unsafe fn content_of_image_data(image_data: Option<NonNull<c_void>>) -> FfiImageContent {
-    let mut content = FfiImageContent {
-        kind: FfiImageContentKind::None,
-        vector_content_identity: 0,
-        vector_has_active_view_box: false,
-        frame: core::ptr::null(),
-    };
+pub(crate) unsafe fn content_of_image_data(image_data: Option<NonNull<c_void>>) -> ImageContent {
     let Some(image_data) = image_data else {
-        return content;
+        return ImageContent::None;
     };
     // SAFETY: Guaranteed by the caller.
     let facts = unsafe { facts_of(image_data) };
-    match facts.kind {
+    let frame = match facts.kind {
         DecodedImageKind::Vector => {
-            content.kind = FfiImageContentKind::Vector;
-            content.vector_content_identity = facts.vector_content_identity.get();
             // SAFETY: Guaranteed by the caller.
             let main_thread = unsafe { main_thread() };
             // SAFETY: The content of an SVG image is its root element, which the image data keeps alive.
             let root = unsafe { NodeRef::from_cell(&*facts.content.cast::<NodeCell>(), &main_thread) };
-            content.vector_has_active_view_box = active_view_box(&main_thread, root).is_some();
+            return ImageContent::Vector {
+                content_identity: facts.vector_content_identity.get(),
+                has_active_view_box: active_view_box(&main_thread, root).is_some(),
+            };
         }
         DecodedImageKind::Bitmap => {
-            content.kind = FfiImageContentKind::Raster;
             // SAFETY: The content of a raster image is its BitmapImage, which the image data keeps alive.
-            content.frame = unsafe { rust_bitmap_image_current_frame(&*facts.content.cast::<BitmapImage>()) };
+            let image = unsafe { &*facts.content.cast::<BitmapImage>() };
+            if let Some(still_image) = image.still_image() {
+                return ImageContent::Raster(DrawnImage::Encoded(still_image.clone()));
+            }
+            image.ensure_frame()
         }
         DecodedImageKind::AnimatedBitmap => {
-            content.kind = FfiImageContentKind::Raster;
-            // NB: The content of an animated image is the frame the compositor animates.
-            content.frame = facts.content;
+            // SAFETY: The content of an animated image is its AnimatedImage, which the image data keeps alive.
+            let image = unsafe { &*facts.content.cast::<AnimatedImage>() };
+            return ImageContent::Raster(DrawnImage::Encoded(image.image().clone()));
         }
-    }
-    content
+    };
+    // SAFETY: The image data keeps the frame alive for the call.
+    unsafe { ImageContent::of_frame(frame) }
 }
 
 /// The C++ HTML::DecodedImageData that the element `element` shows in its image box, or none, and the natural size it
@@ -395,4 +411,63 @@ pub(crate) unsafe fn shown_image_preserve_aspect_ratio(element: &NodeCell) -> (u
     }
     // SAFETY: Guaranteed by the caller.
     unsafe { crate::svg::view_box::preserve_aspect_ratio_of(element) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::html::decoded_image::{DECODED_IMAGE_DATA_FACTS_OFFSET, DecodedImageDataFacts};
+
+    #[repr(C)]
+    struct TestDecodedImageData {
+        _padding: [u8; DECODED_IMAGE_DATA_FACTS_OFFSET],
+        facts: DecodedImageDataFacts,
+    }
+
+    #[test]
+    fn absent_natural_size_has_no_parts() {
+        let size = absent_natural_size();
+        assert!(!size.width.has_value);
+        assert!(!size.height.has_value);
+        assert!(!size.has_aspect_ratio);
+        assert_eq!(size.width.value.to_double(), 0.0);
+        assert_eq!(size.height.value.to_double(), 0.0);
+    }
+
+    #[test]
+    fn a_bitmap_has_its_pixel_size_and_scales_with_density() {
+        let mut cell = TestDecodedImageData {
+            _padding: [0; DECODED_IMAGE_DATA_FACTS_OFFSET],
+            facts: DecodedImageDataFacts {
+                kind: DecodedImageKind::Bitmap,
+                is_cors_cross_origin: Cell::new(false),
+                has_clients: Cell::new(false),
+                natural_width: 100,
+                natural_height: 50,
+                content: core::ptr::null(),
+                vector_content_identity: Cell::new(0),
+            },
+        };
+        // SAFETY: The pointer is to the local cell, which lives through the calls.
+        let image_data = NonNull::new((&raw mut cell).cast::<c_void>()).expect("the cell address is not null");
+        // SAFETY: The cell is live decoded image data of a bitmap image.
+        let size = unsafe { natural_size_of_image_data(image_data) };
+        assert!(size.width.has_value);
+        assert!(size.height.has_value);
+        assert_eq!(size.width.value.to_double(), 100.0);
+        assert_eq!(size.height.value.to_double(), 50.0);
+        assert!(size.has_aspect_ratio);
+        assert_eq!(size.aspect_ratio_numerator.to_double(), 100.0);
+        assert_eq!(size.aspect_ratio_denominator.to_double(), 50.0);
+
+        // SAFETY: The cell stays live, and a resolution of 2 divides each dimension by 2.
+        let half = unsafe { natural_size_of_image_data_at(image_data, 2.0) };
+        assert_eq!(half.width.value.to_double(), 50.0);
+        assert_eq!(half.height.value.to_double(), 25.0);
+
+        // SAFETY: A resolution of 0 is not an option of an image-set(), so the size is not divided.
+        let same = unsafe { natural_size_of_image_data_at(image_data, 0.0) };
+        assert_eq!(same.width.value.to_double(), 100.0);
+        assert_eq!(same.height.value.to_double(), 50.0);
+    }
 }

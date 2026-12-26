@@ -35,7 +35,7 @@ unsafe extern "C" {
 pub enum DecodedImageKind {
     /// A raster image whose frame the main thread keeps, see html::bitmap_image.
     Bitmap = 0,
-    /// A multi-frame raster image, which the compositor moves through by itself under the id of its first frame.
+    /// A multi-frame raster image, which the compositor moves through by itself, see html::animated_image.
     AnimatedBitmap = 1,
     /// An SVG image, whose document renders it at the sizes it is drawn at.
     Vector = 2,
@@ -51,8 +51,7 @@ pub struct DecodedImageDataFacts {
     /// The natural size of a raster image.
     pub natural_width: i32,
     pub natural_height: i32,
-    /// For a Bitmap, its BitmapImage; for an AnimatedBitmap, the Gfx::DecodedImageFrame that the compositor animates;
-    /// for a Vector, the SVG::SVGSVGElement at the root of its document, which the cell keeps alive.
+    /// For a Bitmap, its BitmapImage; for an AnimatedBitmap, its AnimatedImage; for a Vector, the SVG::SVGSVGElement at the root of its document, which the cell keeps alive.
     pub content: *const c_void,
     /// For a Vector, what tells its renderings apart: it changes whenever the image draws itself differently.
     pub vector_content_identity: Cell<u64>,
@@ -109,12 +108,8 @@ pub enum DocumentStateChange {
 /// What tests read of an animated image.
 #[repr(C)]
 pub struct AnimatedImageFactsForTesting {
-    /// The WeakPtr<CompositorHost> that animates the image, or null.
-    pub compositor_host: *mut c_void,
-    pub frame_id: u64,
-    pub session_id: i64,
-    pub frame_count: u32,
-    pub loop_count: u32,
+    /// The Web::Compositor::EncodedImage.
+    pub image: *const c_void,
     pub client_count: usize,
 }
 
@@ -277,5 +272,47 @@ impl ImageClients {
                 indices.insert(client, index);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn client(address: usize) -> NonNull<c_void> {
+        NonNull::new(address as *mut c_void).expect("a client address is not null")
+    }
+
+    #[test]
+    fn decoded_image_kinds_match_cpp() {
+        assert_eq!(DecodedImageKind::Bitmap as u8, 0);
+        assert_eq!(DecodedImageKind::AnimatedBitmap as u8, 1);
+        assert_eq!(DecodedImageKind::Vector as u8, 2);
+    }
+
+    #[test]
+    fn clients_register_once_and_unregister() {
+        let clients = ImageClients::default();
+        let first = client(1);
+        let second = client(2);
+
+        assert!(clients.is_empty());
+        assert!(clients.register(first));
+        assert!(!clients.register(first));
+        assert!(clients.register(second));
+        assert_eq!(clients.len(), 2);
+        assert!(clients.has_clients());
+
+        clients.unregister(first);
+        assert_eq!(clients.len(), 1);
+        // Unregistering a client that is gone changes nothing.
+        clients.unregister(first);
+        clients.unregister(second);
+        assert!(clients.is_empty());
+
+        assert!(clients.register(first));
+        clients.clear();
+        assert!(clients.is_empty());
+        assert!(clients.register(first));
     }
 }

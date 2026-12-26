@@ -31,6 +31,12 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
+/// How long a screenshot waits for the video sinks it draws to catch up to their clocks, after which it shows the frames they
+/// have.
+const SCREENSHOT_VIDEO_SINK_LIMIT: Duration = Duration::from_seconds(2);
+/// How long it waits for the still images it draws to be decoded, after which it goes without those that are not.
+const SCREENSHOT_STILL_IMAGE_LIMIT: Duration = Duration::from_seconds(10);
+
 #[derive(Default)]
 struct VideoSinkState {
     /// Unset until the edge of the sink is ready.
@@ -149,7 +155,7 @@ impl CompositorCore {
         };
         // The client gave up on the sink, so it isn't waiting for it either.
         self.answer_up_to_date_request(client, removed_state.and_then(|state| state.up_to_date_request_token));
-        self.host.video_sinks_may_have_caught_up();
+        self.host.screenshots_may_be_ready();
     }
 
     pub fn forget_video_sinks_of_client(&self, client: WebContentClientId) {
@@ -277,7 +283,7 @@ impl CompositorCore {
 
     fn publish_video_sink_freshness(&self, client: WebContentClientId, handle: VideoSinkHandle) {
         // Whatever changed the sink's frame may also have finished a screenshot's wait for it.
-        self.host.video_sinks_may_have_caught_up();
+        self.host.screenshots_may_be_ready();
 
         let token_to_answer = {
             let mut clients = self.video_sinks.clients.borrow_mut();
@@ -417,11 +423,32 @@ impl CompositorCore {
         }
     }
 
+    /// How much longer a screenshot of the context that has waited for `waited` waits for what it draws to be ready, which it
+    /// does not where the answer is zero.
+    pub fn time_left_to_wait_for_screenshot(
+        &self,
+        screenshot_id: u64,
+        context_id: CompositorContextId,
+        waited: Duration,
+        now: MonotonicTime,
+    ) -> Duration {
+        self.keep_still_images_for_screenshot(screenshot_id, context_id);
+        if waited < SCREENSHOT_VIDEO_SINK_LIMIT
+            && !self.catch_up_video_sinks_for_screenshot(screenshot_id, context_id, now)
+        {
+            return SCREENSHOT_VIDEO_SINK_LIMIT - waited;
+        }
+        if waited < SCREENSHOT_STILL_IMAGE_LIMIT && self.still_images_of_screenshot_await_pixels(context_id) {
+            return SCREENSHOT_STILL_IMAGE_LIMIT - waited;
+        }
+        Duration::zero()
+    }
+
     /// Has the video sinks that a screenshot of the context draws catch up to their clocks, ticking or not, and answers
     /// whether all of them have. The sinks are those that the context and the contexts nested in it draw now, which can
     /// change while the screenshot waits. Each is caught up once, as a sink that isn't ticking falls behind its clock
     /// again as soon as it plays on.
-    pub fn catch_up_video_sinks_for_screenshot(
+    fn catch_up_video_sinks_for_screenshot(
         &self,
         screenshot_id: u64,
         context_id: CompositorContextId,
@@ -468,10 +495,12 @@ impl CompositorCore {
         drawn_sinks.values().all(|sink| !sink.is_catching_up())
     }
 
-    pub fn forget_video_sinks_caught_up_for_screenshot(&self, screenshot_id: u64) {
+    /// The screenshot is about to be painted, or was cancelled.
+    pub fn screenshot_no_longer_waits(&self, screenshot_id: u64) {
         self.video_sinks
             .sinks_caught_up_for_screenshots
             .borrow_mut()
             .remove(&screenshot_id);
+        self.no_longer_keep_still_images_for_screenshot(screenshot_id);
     }
 }

@@ -159,7 +159,7 @@ impl CompositorCore {
         context_ids
     }
 
-    fn root_context_id_of(&self, context_id: CompositorContextId) -> CompositorContextId {
+    pub(super) fn root_context_id_of(&self, context_id: CompositorContextId) -> CompositorContextId {
         let mut current = context_id;
         for _ in 0..=self.contexts.len() {
             let Some(parent) = self
@@ -210,6 +210,7 @@ impl CompositorCore {
 
     /// Schedules the frames and display ticks that the call that is ending asked for.
     pub(super) fn finish_entry(&self, now: MonotonicTime) {
+        self.update_images_of_painted_contexts();
         loop {
             let requests = std::mem::take(&mut *self.present_requests.borrow_mut());
             let display_tick_requests = self.host.take_display_tick_requests();
@@ -441,10 +442,7 @@ impl CompositorCore {
         // A context nested in itself, through others, is already being painted.
         let mut child_presenting = self.presenting_of(child_context_id)?.try_borrow_mut().ok()?;
         child_presenting.update_composited_raster_transform(destination_rect, canvas_matrix, visible_device_rect);
-        child_state
-            .try_borrow_mut()
-            .ok()?
-            .report_raster_scale_of_embedding(child_presenting.raster_scale());
+        self.still_images.context_was_painted(child_context_id);
         if child_presenting.needs_rasterization() {
             let (display_list, frame_inputs) = {
                 let mut child_state = child_state.try_borrow_mut().ok()?;
@@ -547,6 +545,7 @@ impl CompositorCore {
             frame_inputs,
             &|task| self.submit_stack_work(client, context_id, task),
         );
+        self.still_images.context_was_painted(context_id);
         if let Some(presentation_id) = bound_presentation
             && let Some(layers) = presenting.take_description_of_layers_to_publish(now)
         {
@@ -1044,6 +1043,10 @@ impl CompositorCore {
                 presenting.borrow_mut().drop_tiles_while_hidden();
             }
         }
+        if let Some(context) = self.context_if_present(context_id) {
+            context.borrow_mut().did_release_surfaces_while_hidden();
+        }
+        self.update_still_images_drawn_in_tree_of(context_id);
         // Skia keeps the surfaces of the tiles for the surfaces made next, and only lets go of them after a flush.
         self.raster.purge_unused_gpu_resources_once_idle();
     }
@@ -1183,6 +1186,7 @@ impl CompositorCore {
         root_context_id: CompositorContextId,
         now: MonotonicTime,
     ) {
+        self.update_still_images_drawn_in_tree_of(root_context_id);
         self.resume_display_ticks_of_contexts_nested_in(root_context_id, now);
         let frame_rect = self
             .presenting_of(root_context_id)
@@ -1232,6 +1236,7 @@ impl CompositorCore {
         context.borrow_mut().set_parent_context(parent_context_id);
         self.update_scroll_capabilities(now);
         // The context can be shown now, or on another display.
+        self.update_still_images_drawn_in_tree_of(context_id);
         self.resume_display_ticks_of_contexts_nested_in(context_id, now);
         let Some(parent_context_id) = parent_context_id else {
             return;

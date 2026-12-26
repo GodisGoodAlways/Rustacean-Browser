@@ -107,6 +107,9 @@ unsafe extern "C" {
     /// The InternalGamepad that the Internals object connects for the test, or null if the page client has none.
     fn web_internals_connect_virtual_gamepad(internals: *mut c_void) -> *mut c_void;
 
+    safe fn web_internals_disconnect_image_decoder();
+    fn web_internals_discard_pixels_of_still_images(window: *mut c_void, includes_needed_pixels: bool) -> u64;
+
     fn web_internals_compare_layout_tree_with_full_rebuild(
         internals: *mut c_void,
         context: *mut c_void,
@@ -1072,8 +1075,21 @@ pub(crate) fn panic_render_state_for_testing(_this: &CppInterface, cx: &BrandedC
     Ok(())
 }
 
+pub(crate) fn disconnect_image_decoder(_this: &CppInterface, _: &BrandedCallContext<'_>) -> WebIdlResult<()> {
+    web_internals_disconnect_image_decoder();
+    Ok(())
+}
+
 pub(crate) fn discard_decoded_image_frames(_this: &CppInterface, cx: &BrandedCallContext<'_>) -> WebIdlResult<u64> {
-    Ok(libweb_rust::html::bitmap_image::discard_all_discardable_frames(cx) as u64)
+    // SAFETY: The window is live.
+    let discarded_by_compositor = unsafe { web_internals_discard_pixels_of_still_images(window(cx).as_ptr(), true) };
+    Ok(libweb_rust::html::bitmap_image::discard_all_discardable_frames(cx) as u64 + discarded_by_compositor)
+}
+
+pub(crate) fn discard_unneeded_image_frames(_this: &CppInterface, cx: &BrandedCallContext<'_>) -> WebIdlResult<u64> {
+    // SAFETY: The window is live.
+    let discarded_by_compositor = unsafe { web_internals_discard_pixels_of_still_images(window(cx).as_ptr(), false) };
+    Ok(libweb_rust::html::bitmap_image::discard_unneeded_frames(cx) as u64 + discarded_by_compositor)
 }
 
 /// The time `frame_time_ms` milliseconds after the time origin of the window of the Internals object, in nanoseconds.

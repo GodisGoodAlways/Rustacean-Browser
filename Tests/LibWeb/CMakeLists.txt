@@ -59,7 +59,7 @@ if (NOT WIN32)
 endif()
 
 target_sources(TestLibWeb PRIVATE ${TEST_SOURCES})
-target_link_libraries(TestLibWeb PRIVATE LibCompositing LibCrypto LibFileSystem LibGC LibGfx LibHTTP LibIPC LibJS LibRequests LibThreading LibURL LibWeb LibWebCommon LibWebView)
+target_link_libraries(TestLibWeb PRIVATE LibCompositing LibCrypto LibFileSystem LibGC LibGfx LibHTTP LibImageDecoderClient LibIPC LibJS LibRequests LibThreading LibURL LibWeb LibWebCommon LibWebView)
 
 # NB: This one needs a process of its own: its agents must not share one with the persistent main-thread VM of the suite.
 ladybird_test(TestAgentThreads.cpp LibWeb LIBS LibCore LibGC LibGfx LibIPC LibJS LibThreading LibURL LibWeb LibWebCommon)

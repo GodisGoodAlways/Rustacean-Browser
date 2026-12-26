@@ -319,11 +319,6 @@ Element const* Node::enclosing_link_element() const
     return static_cast<Element const*>(RustFFI::rust_html_enclosing_link_element(this));
 }
 
-Optional<Utf16String> Node::alternative_text() const
-{
-    return {};
-}
-
 // https://dom.spec.whatwg.org/#concept-descendant-text-content
 Utf16String Node::descendant_text_content() const
 {
@@ -2863,7 +2858,7 @@ public:
     {
         auto& area_element = as<HTML::HTMLElement>(*area);
         if (area_element.is_focused())
-            HTML::HTMLImageElement::repaint_images_associated_with_area(area_element);
+            HTML::repaint_images_associated_with_area(area_element);
     }
 
     static void invalidate_style_after_validity_change(Node* element)
@@ -3313,22 +3308,6 @@ public:
                 self.dispatch_event(close_event);
             }));
             return;
-        }
-        VERIFY_NOT_REACHED();
-    }
-
-    static bool source_step(Node* element, RustFFI::SourceStep step, Node* source)
-    {
-        switch (step) {
-        case RustFFI::SourceStep::CountRelevantMutationForImage:
-            as<HTML::HTMLImageElement>(*element).update_the_image_data(true);
-            return false;
-        case RustFFI::SourceStep::RepublishImageDimensionsFromSource: {
-            auto& image = as<HTML::HTMLImageElement>(*element);
-            if (&image.dimension_attribute_source() == source)
-                CSS::republish_presentational_hints(image);
-            return false;
-        }
         }
         VERIFY_NOT_REACHED();
     }
@@ -3802,15 +3781,15 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .request_select_dropdown = RustDOMHooks::request_select_dropdown,
         .select_type_ahead = RustDOMHooks::select_type_ahead,
         .data_list_step = RustDOMHooks::data_list_step,
-        .source_step = RustDOMHooks::source_step,
         .media_step = HTML::HTMLMediaElement::rust_media_step,
         .queue_media_element_task = HTML::HTMLMediaElement::rust_queue_media_element_task,
         .media_playback_manager_error = HTML::HTMLMediaElement::rust_media_playback_manager_error,
         .set_media_error = HTML::HTMLMediaElement::rust_set_media_error,
-        .image_step = HTML::HTMLImageElement::rust_image_step,
-        .image_request_step = HTML::HTMLImageElement::rust_image_request_step,
+        .image_step = HTML::run_image_step,
+        .image_request_step = HTML::run_image_request_step,
         .queue_image_continuation = HTML::web_rust_html_image_queue_continuation,
         .invoke_image_lazy_load_resumption_steps = HTML::web_rust_html_image_invoke_lazy_load_resumption_steps,
+        .settle_image_decode = HTML::web_rust_html_image_element_settle_decode,
         .decoded_image_vector_natural_size = HTML::web_rust_decoded_image_data_vector_natural_size,
         .create_image_client_set = web_rust_css_image_resources_create_client_set,
         .drop_image_client_set = web_rust_css_image_resources_drop_client_set,

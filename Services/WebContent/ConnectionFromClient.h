@@ -87,7 +87,6 @@ public:
     // A server hands it out once, so the client keeps it for as long as the server lives.
     ErrorOr<IPC::TransportHandle> request_screen_capture_server_transport_handle();
     ErrorOr<NonnullOwnPtr<IPC::Transport>> request_webrtc_client_transport();
-    ErrorOr<NonnullOwnPtr<IPC::Transport>> request_image_decoder_transport();
 
     // Null outside test mode: the UI process connects the test endpoint only when it runs tests.
     TestConnection* test_connection();

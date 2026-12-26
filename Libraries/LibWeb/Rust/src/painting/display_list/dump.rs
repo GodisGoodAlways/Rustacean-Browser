@@ -23,6 +23,7 @@ use super::recorder::{RecordNotes, RecordOrigin};
 use super::storage::{ChunkIndexInList, DisplayListStorage};
 use crate::layout::LayoutNodeArena;
 use crate::layout::node_data::NodeSlotId;
+use crate::painting::drawn_image::DrawnImage;
 use crate::painting::dump::{push_affine_transform, push_float_rect};
 use crate::painting::paint_read::PaintRead;
 use crate::painting::vector_image_records::display_list_holding_vector_image_records;
@@ -72,7 +73,10 @@ pub struct FfiPaintingDumpCallbacks {
 }
 
 impl FfiPaintingDumpCallbacks {
-    fn gain_map_size(&self, _: &MainThread, frame: &libgfx_rust::image_frame::ImageFrameHandle) -> Option<IntSize> {
+    fn gain_map_size(&self, _: &MainThread, image: &DrawnImage) -> Option<IntSize> {
+        let DrawnImage::Frame(frame) = image else {
+            return None;
+        };
         let mut size = IntSize::default();
         (self.gain_map_size)(self.context, frame.as_raw(), &mut size);
         (!size.is_empty()).then_some(size)
@@ -349,9 +353,9 @@ pub unsafe extern "C" fn painting_dump(
         .unwrap_or_default();
     let resources = recording.resources.with_vector_image_resources();
     let gain_map_sizes: HashMap<u64, IntSize> = resources
-        .image_frames
+        .images
         .iter()
-        .filter_map(|(id, frame)| Some((*id, callbacks.gain_map_size(&main_thread, frame)?)))
+        .filter_map(|(id, image)| Some((*id, callbacks.gain_map_size(&main_thread, image)?)))
         .collect();
     let font_descriptions = options.fonts.then(|| {
         resources

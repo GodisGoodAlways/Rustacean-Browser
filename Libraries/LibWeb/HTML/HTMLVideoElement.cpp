@@ -9,7 +9,6 @@
 #include <AK/ScopeGuard.h>
 #include <LibFetch/Fetch/Infrastructure/HTTP/Requests.h>
 #include <LibGC/Heap.h>
-#include <LibGfx/Bitmap.h>
 #include <LibGfx/DecodedImageFrame.h>
 #include <LibWeb/Bindings/Wrappable.h>
 #include <LibWeb/Bindings/WrapperWorld.h>
@@ -22,6 +21,7 @@
 #include <LibWeb/Fetch/Infrastructure/HTTP/Bodies.h>
 #include <LibWeb/Fetch/Infrastructure/HTTP/ResponseView.h>
 #include <LibWeb/HTML/AudioTrackList.h>
+#include <LibWeb/HTML/DecodedImageData.h>
 #include <LibWeb/HTML/EventNames.h>
 #include <LibWeb/HTML/HTMLVideoElement.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
@@ -35,7 +35,7 @@
 #include <LibWeb/Painting/PaintFacts.h>
 #include <LibWeb/PictureInPicture/PictureInPictureController.h>
 #include <LibWeb/PictureInPicture/PictureInPictureWindow.h>
-#include <LibWeb/Platform/ImageCodecPlugin.h>
+#include <LibWeb/Platform/ImageDecoder.h>
 #include <LibWeb/WebIDL/AbstractOperations.h>
 #include <LibWeb/WebIDL/CallbackType.h>
 #include <LibWeb/WebIDL/DOMException.h>
@@ -291,7 +291,7 @@ WebIDL::ExceptionOr<void> HTMLVideoElement::determine_element_poster_frame(Optio
     if (m_fetch_controller)
         m_fetch_controller->stop_fetch();
 
-    static constexpr auto finalize = [](HTMLVideoElement& self, RefPtr<Gfx::Bitmap> poster_frame) {
+    static constexpr auto finalize = [](HTMLVideoElement& self, RefPtr<Gfx::Bitmap const> poster_frame) {
         self.m_poster_frame.clear();
         if (poster_frame) {
             if (auto frame = Gfx::DecodedImageFrame::create(*poster_frame); !frame.is_error())
@@ -356,36 +356,24 @@ WebIDL::ExceptionOr<void> HTMLVideoElement::determine_element_poster_frame(Optio
             if (!weak_self)
                 return;
             // 6. If an image is thus obtained, the poster frame is that image. Otherwise, there is no poster frame.
-            (void)Platform::ImageCodecPlugin::the().decode_image(
-                image_data,
-                {},
-                [weak_self, poster_url](Web::Platform::DecodedImage& image) -> ErrorOr<void> {
-                    // NB: Only the first frame is used, so an animation the decoder opened is stopped right away.
-                    if (image.session_id != 0)
-                        Platform::ImageCodecPlugin::the().stop_animation_decode(image.session_id);
-                    if (!weak_self)
-                        return {};
-                    RefPtr<Gfx::Bitmap> poster_frame;
-                    if (!image.frames.is_empty())
-                        poster_frame = move(image.frames[0].bitmap);
-                    Optional<CSSPixelSize> natural_size;
-                    if (poster_frame)
-                        natural_size = CSSPixelSize { poster_frame->width(), poster_frame->height() };
-                    finalize(*weak_self, move(poster_frame));
+            Platform::decode_first_frame(image_data.bytes(), [weak_self, poster_url](Gfx::DecodedImageFrame const* frame) {
+                if (!weak_self)
+                    return;
+                RefPtr<Gfx::Bitmap const> poster_frame;
+                if (frame)
+                    poster_frame = frame->bitmap_sharing_pixels();
+                Optional<CSSPixelSize> natural_size;
+                if (poster_frame)
+                    natural_size = CSSPixelSize { poster_frame->width(), poster_frame->height() };
+                finalize(*weak_self, move(poster_frame));
 
-                    // https://w3c.github.io/paint-timing/#sec-modifications-dom
-                    // When an Element element's associated image request has become completely available, run the
-                    // algorithm to process an image that finished loading passing in element and its associated image
-                    // request as inputs.
-                    if (natural_size.has_value())
-                        web_rust_paint_timing_process_an_image_that_finished_loading(*weak_self, Utf16String::from_utf8(poster_url.serialize()).into_raw(), nullptr, true, natural_size->width().to_double(), natural_size->height().to_double());
-                    return {};
-                },
-                [weak_self](auto&) {
-                    if (!weak_self)
-                        return;
-                    finalize(*weak_self, nullptr);
-                });
+                // https://w3c.github.io/paint-timing/#sec-modifications-dom
+                // When an Element element's associated image request has become completely available, run the
+                // algorithm to process an image that finished loading passing in element and its associated image
+                // request as inputs.
+                if (natural_size.has_value())
+                    web_rust_paint_timing_process_an_image_that_finished_loading(*weak_self, Utf16String::from_utf8(poster_url.serialize()).into_raw(), nullptr, true, natural_size->width().to_double(), natural_size->height().to_double());
+            });
         });
 
         auto on_body_read_error = GC::create_function(GC::Heap::the(), GC::captures(weak_self), [](auto& weak_self, Streams::StreamError) {

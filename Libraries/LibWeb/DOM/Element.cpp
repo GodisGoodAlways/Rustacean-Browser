@@ -3075,6 +3075,15 @@ void Element::register_element_reference_pseudo_element(CSS::PseudoElement type,
     pseudo_element_data->set(type, GC::Heap::the().allocate<ElementReferencePseudoElement>(element));
 }
 
+bool Element::supports_dimension_attributes() const
+{
+    // https://html.spec.whatwg.org/multipage/input.html#image-button-state-(type=image):dimension-attributes
+    if (auto const* input = as_if<HTML::HTMLInputElement>(*this))
+        return input->type_state() == HTML::HTMLInputElement::TypeAttributeState::ImageButton;
+    // https://html.spec.whatwg.org/multipage/embedded-content.html#the-img-element:dimension-attributes
+    return is<HTML::HTMLImageElement>(*this) || is_html_iframe_element();
+}
+
 void Element::clear_element_reference_pseudo_elements()
 {
     auto* pseudo_element_data = this->pseudo_element_data();
@@ -4087,6 +4096,12 @@ void web_dom_element_queue_a_microtask_to_process_the_backup_element_queue(DOM::
     HTML::queue_a_microtask(&element.document(), GC::create_function(GC::Heap::the(), GC::captures(element), [](DOM::Element&) {
         rust_html_process_the_backup_element_queue();
     }));
+}
+
+// NB: What removes the alt text shadow tree of an img element, see Rust/src/html/html_image_element.rs.
+void web_dom_remove_shadow_root(DOM::Node* node)
+{
+    as<DOM::Element>(*node).set_shadow_root(nullptr);
 }
 
 }

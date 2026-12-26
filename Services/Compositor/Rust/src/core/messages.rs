@@ -42,24 +42,29 @@ use libcompositing_rust::ipc_types::compositor_presentation_server::messages::{
     SetReducesMotion, SetScrollbarTrackPressJumps, SetScrollbarsAlwaysShown,
 };
 use libcompositing_rust::ipc_types::compositor_web_content_server::messages::{
-    AddVideoSink, AllocatePlaceholderCanvas, AllocatePlaceholderCanvasResponse, ApplyScrollRequests,
-    AttachCanvasCaptureReader, BeginInputTraceForTesting, BeginInputTraceForTestingResponse, BringVideoSinkUpToDate,
-    CaptureCanvas, CaptureImageFrame, ClearPerTestInputStateForTesting, ClearPerTestInputStateForTestingResponse,
-    CommitPlaceholderCanvas, CreateCanvas2dContext, CreateSnapshot, CreateWebglContext, CreateWebglContextResponse,
-    DestroyCanvas2dContext, DestroyWebglContext, GetPlaceholderCanvasPixels, GetPlaceholderCanvasPixelsResponse,
-    HurryRenderingOpportunity, InvalidateKeyboardScrollState, InvalidateKeyboardScrollStateResponse,
-    InvalidateWheelEventListenerState, PresentFrame, RasterizeDisplayList, RasterizeDisplayListResponse,
-    RasterizeDisplayListWithoutReply, ReadBackCanvas2dPixels, ReadBackCanvas2dPixelsResponse, ReleasePlaceholderCanvas,
-    ReleaseSnapshot, ReleaseVideoFrameHold, RemoveVideoSink, RequestRenderingOpportunity, ReserveCanvasIds,
-    ReserveCanvasIdsResponse, RouteFirstWheelStepForTesting, RouteFirstWheelStepForTestingResponse,
-    ScrollStateForTesting, ScrollStateForTestingResponse, SetParentContext, ShowDragImage, StopCanvasCapture,
-    StopPresentingToClient, TakeInputTraceForTesting, TakeInputTraceForTestingResponse, TakePendingAsyncScrollUpdates,
-    TakePendingAsyncScrollUpdatesResponse, TakeWheelEventFromMainThread, TakeWheelEventFromMainThreadResponse,
-    UpdateCanvas2dStream, UpdateDisplayList, UpdateScrollState, UpdateVisualContextTree, WebglClearDrawingBuffer,
-    WebglCommands, WebglCommandsFromSharedBuffer, WebglDrainCommandBuffer, WebglDrainCommandBufferResponse,
-    WebglPresentCanvas, WebglReadBackDrawingBuffer, WebglReadBackDrawingBufferResponse, WebglReadBufferSubData,
-    WebglReadBufferSubDataResponse, WebglReadPixels, WebglReadPixelsResponse, WebglSetCommandBuffer, WebglSyncCall,
-    WebglSyncCallResponse, WheelEventCanceled, WheelEventLetThrough, WheelEventLetThroughResponse,
+    AddVideoSink, AllocatePlaceholderCanvas, AllocatePlaceholderCanvasResponse, AnimatedImageStateForTesting,
+    AnimatedImageStateForTestingResponse, ApplyScrollRequests, AttachCanvasCaptureReader, BeginInputTraceForTesting,
+    BeginInputTraceForTestingResponse, BringVideoSinkUpToDate, CaptureCanvas, CaptureImageFrame,
+    ClearPerTestInputStateForTesting, ClearPerTestInputStateForTestingResponse, CommitPlaceholderCanvas,
+    CreateCanvas2dContext, CreateSnapshot, CreateWebglContext, CreateWebglContextResponse, DecodeStillImage,
+    DecodeStillImageResponse, DestroyCanvas2dContext, DestroyWebglContext, DiscardPixelsOfStillImagesForTesting,
+    DiscardPixelsOfStillImagesForTestingResponse, GetPlaceholderCanvasPixels, GetPlaceholderCanvasPixelsResponse,
+    HurryRenderingOpportunity, ImageDecoderIsInUse, ImageDecoderIsInUseResponse, InvalidateKeyboardScrollState,
+    InvalidateKeyboardScrollStateResponse, InvalidateWheelEventListenerState, PresentFrame, RasterizeDisplayList,
+    RasterizeDisplayListResponse, RasterizeDisplayListWithoutReply, ReadBackCanvas2dPixels,
+    ReadBackCanvas2dPixelsResponse, ReleasePlaceholderCanvas, ReleaseSnapshot, ReleaseVideoFrameHold, RemoveVideoSink,
+    RequestRenderingOpportunity, ReserveCanvasIds, ReserveCanvasIdsResponse, RouteFirstWheelStepForTesting,
+    RouteFirstWheelStepForTestingResponse, ScrollStateForTesting, ScrollStateForTestingResponse,
+    SetDelayBeforeDecodingStillImagesSmallerForTesting, SetImageAnimationStartTime, SetParentContext, ShowDragImage,
+    StillImagePixelsForTesting, StillImagePixelsForTestingResponse, StillImagesAwaitPixelsForTesting,
+    StillImagesAwaitPixelsForTestingResponse, StopCanvasCapture, StopPresentingToClient, TakeInputTraceForTesting,
+    TakeInputTraceForTestingResponse, TakePendingAsyncScrollUpdates, TakePendingAsyncScrollUpdatesResponse,
+    TakeWheelEventFromMainThread, TakeWheelEventFromMainThreadResponse, UpdateCanvas2dStream, UpdateDisplayList,
+    UpdateScrollState, UpdateVisualContextTree, WebglClearDrawingBuffer, WebglCommands, WebglCommandsFromSharedBuffer,
+    WebglDrainCommandBuffer, WebglDrainCommandBufferResponse, WebglPresentCanvas, WebglReadBackDrawingBuffer,
+    WebglReadBackDrawingBufferResponse, WebglReadBufferSubData, WebglReadBufferSubDataResponse, WebglReadPixels,
+    WebglReadPixelsResponse, WebglSetCommandBuffer, WebglSyncCall, WebglSyncCallResponse, WheelEventCanceled,
+    WheelEventLetThrough, WheelEventLetThroughResponse,
 };
 use libcompositing_rust::ipc_types::render_clock_client::messages::WorkerDisplayTickRefused;
 use libcompositing_rust::ipc_types::render_clock_server::messages::{RequestClockTick, RequestWorkerDisplayTick};
@@ -591,6 +596,81 @@ impl compositor_web_content_server::Stub for MessagesFromWebContent<'_> {
     fn bring_video_sink_up_to_date(&mut self, message: BringVideoSinkUpToDate) -> Result<(), Misbehavior> {
         self.core
             .bring_video_sink_up_to_date(self.client_id, message.video_sink_handle, message.token);
+        Ok(())
+    }
+
+    fn decode_still_image(
+        &mut self,
+        message: DecodeStillImage,
+        reply: libipc_rust::Reply<DecodeStillImageResponse>,
+    ) -> Result<(), Misbehavior> {
+        self.core
+            .decode_still_image_for_page(self.client_id, message.image_id.0, message.reduction_denominator, reply)
+    }
+
+    fn image_decoder_is_in_use(
+        &mut self,
+        _: ImageDecoderIsInUse,
+        reply: libipc_rust::Reply<ImageDecoderIsInUseResponse>,
+    ) -> Result<(), Misbehavior> {
+        reply.send(ImageDecoderIsInUseResponse {
+            is_in_use: self.core.image_decoders.is_in_use(self.client_id),
+        });
+        Ok(())
+    }
+
+    fn set_image_animation_start_time(&mut self, message: SetImageAnimationStartTime) -> Result<(), Misbehavior> {
+        self.core
+            .set_image_animation_start_time(self.client_id, message.image_id.0, message.start_time);
+        Ok(())
+    }
+
+    fn animated_image_state_for_testing(
+        &mut self,
+        message: AnimatedImageStateForTesting,
+    ) -> Result<AnimatedImageStateForTestingResponse, Misbehavior> {
+        Ok(self
+            .core
+            .animated_image_state_for_testing(self.client_id, message.image_id.0))
+    }
+
+    fn still_image_pixels_for_testing(
+        &mut self,
+        message: StillImagePixelsForTesting,
+    ) -> Result<StillImagePixelsForTestingResponse, Misbehavior> {
+        Ok(StillImagePixelsForTestingResponse {
+            size: self
+                .core
+                .still_image_pixels_for_testing(self.client_id, message.image_id.0),
+        })
+    }
+
+    fn still_images_await_pixels_for_testing(
+        &mut self,
+        _: StillImagesAwaitPixelsForTesting,
+    ) -> Result<StillImagesAwaitPixelsForTestingResponse, Misbehavior> {
+        Ok(StillImagesAwaitPixelsForTestingResponse {
+            await_pixels: self.core.still_images_await_pixels_for_testing(self.client_id),
+        })
+    }
+
+    fn discard_pixels_of_still_images_for_testing(
+        &mut self,
+        message: DiscardPixelsOfStillImagesForTesting,
+    ) -> Result<DiscardPixelsOfStillImagesForTestingResponse, Misbehavior> {
+        Ok(DiscardPixelsOfStillImagesForTestingResponse {
+            image_count: self
+                .core
+                .discard_pixels_of_still_images_for_testing(self.client_id, message.includes_needed_pixels),
+        })
+    }
+
+    fn set_delay_before_decoding_still_images_smaller_for_testing(
+        &mut self,
+        message: SetDelayBeforeDecodingStillImagesSmallerForTesting,
+    ) -> Result<(), Misbehavior> {
+        self.core
+            .set_delay_before_decoding_still_images_smaller_for_testing(self.client_id, message.delay_in_milliseconds);
         Ok(())
     }
 

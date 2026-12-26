@@ -5,11 +5,13 @@
  */
 
 #include "TestPageClient.h"
+#include <ImageDecoder/ImageDecoderClientEndpoint.h>
+#include <ImageDecoder/ImageDecoderServerEndpoint.h>
 #include <LibCore/Timer.h>
 #include <LibGfx/Bitmap.h>
+#include <LibIPC/ConnectionFromClient.h>
 #include <LibTest/TestCase.h>
 #include <LibURL/Parser.h>
-#include <LibWeb/Bindings/Document.h>
 #include <LibWeb/Bindings/MainThreadVM.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/ElementFactory.h>
@@ -23,44 +25,56 @@
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/Namespace.h>
-#include <LibWeb/Platform/ImageCodecPlugin.h>
+#include <LibWeb/Platform/ImageDecoder.h>
 #include <LibWeb/SVG/SVGDecodedImageData.h>
+#include <LibWebCommon/Bindings/Document.h>
 
 namespace {
 
-class CountingImageCodecPlugin final : public Web::Platform::ImageCodecPlugin {
+// Decodes every image to the same frame.
+class CountingImageDecoder final : public IPC::ConnectionFromClient<ImageDecoderClientEndpoint, ImageDecoderServerEndpoint> {
+    C_OBJECT(CountingImageDecoder);
+
 public:
-    virtual NonnullRefPtr<Core::Promise<Web::Platform::DecodedImage>> decode_image(ReadonlyBytes, Optional<Gfx::IntSize>, Function<ErrorOr<void>(Web::Platform::DecodedImage&)> on_resolved, Function<void(Error&)> on_rejected) override
+    static inline RefPtr<CountingImageDecoder> s_the;
+    static inline size_t s_decode_count { 0 };
+
+private:
+    explicit CountingImageDecoder(NonnullOwnPtr<IPC::Transport> transport)
+        : IPC::ConnectionFromClient<ImageDecoderClientEndpoint, ImageDecoderServerEndpoint>(*this, move(transport), 1)
     {
-        ++decode_count;
-        auto promise = Core::Promise<Web::Platform::DecodedImage>::construct();
-        promise->on_resolution = move(on_resolved);
-        promise->on_rejection = move(on_rejected);
-        Web::Platform::DecodedImage image;
-        image.frame_count = 1;
-        image.frames.empend(MUST(Gfx::Bitmap::create(Gfx::BitmapFormat::BGRA8888, { 32, 32 })), 0u);
-        promise->resolve(move(image));
-        return promise;
     }
 
-    virtual ErrorOr<Web::Platform::DecodedFirstFrame> decode_first_frame_synchronously(ReadonlyBytes, Optional<Gfx::IntSize>) override { VERIFY_NOT_REACHED(); }
-    virtual void stop_animation_decode(i64) override { VERIFY_NOT_REACHED(); }
-    virtual void connect_frame_client(IPC::TransportHandle) override { VERIFY_NOT_REACHED(); }
-    virtual u64 client_generation() const override { VERIFY_NOT_REACHED(); }
+    virtual void die() override { }
 
-    size_t decode_count { 0 };
+    virtual ErrorOr<OwnPtr<IPC::MessageBuffer>> handle_raw(IPC::RawMessage& message) override
+    {
+        if (message.message_id() != Messages::ImageDecoderServer::DecodeImage::static_message_id())
+            return nullptr;
+        ++s_decode_count;
+        ImageDecoder::ImageData image {
+            .first_frame = MUST(Gfx::DecodedImageFrame::create(MUST(Gfx::Bitmap::create(Gfx::BitmapFormat::BGRA8888, { 32, 32 })))),
+            .frame_durations = { 0 },
+            .loop_count = 0,
+            .natural_size = { 32, 32 },
+            .can_decode_at_reduced_sizes = false,
+        };
+        return make<IPC::MessageBuffer>(MUST(Messages::ImageDecoderServer::DecodeImageResponse::static_encode(image)));
+    }
+
+    virtual void open_animation(u64, IPC::BufferCopiedOnReceipt) override { VERIFY_NOT_REACHED(); }
+    virtual void close_animation(u64) override { VERIFY_NOT_REACHED(); }
 };
 
-static CountingImageCodecPlugin& install_image_codec()
+// For the event loop of the test case.
+void install_image_decoder()
 {
-    static CountingImageCodecPlugin image_codec;
-    static bool installed = [] {
-        Web::Platform::ImageCodecPlugin::install(image_codec);
-        return true;
-    }();
-    VERIFY(installed);
-    image_codec.decode_count = 0;
-    return image_codec;
+    Web::Platform::shut_down_image_decoder();
+    CountingImageDecoder::s_decode_count = 0;
+    Web::Platform::set_image_decoder_host({
+        .connect = [](auto end) { CountingImageDecoder::s_the = MUST(end.template connect<CountingImageDecoder>()); },
+        .release = [] { },
+    });
 }
 
 }
@@ -69,7 +83,7 @@ TEST_CASE(each_favicon_is_decoded_once)
 {
     Core::EventLoop event_loop;
     install_font_plugin();
-    auto& image_codec = install_image_codec();
+    install_image_decoder();
 
     auto& window = Web::Bindings::create_a_window_for_testing();
     auto& agent = Web::HTML::surrounding_agent();
@@ -91,24 +105,24 @@ TEST_CASE(each_favicon_is_decoded_once)
             return !!Web::HTML::Favicon::of_link_element(link);
         }));
         ++expected_decode_count;
-        EXPECT_EQ(image_codec.decode_count, expected_decode_count);
+        EXPECT_EQ(CountingImageDecoder::s_decode_count, expected_decode_count);
     }
 
     EXPECT(document->has_active_favicon());
-    EXPECT_EQ(image_codec.decode_count, 2u);
+    EXPECT_EQ(CountingImageDecoder::s_decode_count, 2u);
 
     // Selecting among the same loaded icons again must reuse their decoded bitmaps.
     for (size_t i = 0; i < 3; ++i)
         document->update_favicon(Web::HTML::FaviconChangeCause::Page);
 
-    EXPECT_EQ(image_codec.decode_count, 2u);
+    EXPECT_EQ(CountingImageDecoder::s_decode_count, 2u);
 }
 
 TEST_CASE(restore_default_or_cached_svg_favicon_when_light_icon_stops_matching)
 {
     Core::EventLoop event_loop;
     install_font_plugin();
-    install_image_codec();
+    install_image_decoder();
     (void)Web::Bindings::create_a_window_for_testing();
     auto& agent = Web::HTML::surrounding_agent();
     agent.fetch_executor = Web::Fetch::Fetching::create_inline_fetch_executor(agent.network_activity_observers);

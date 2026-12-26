@@ -28,7 +28,7 @@
 #include <LibWeb/HTML/LocalTraversableNavigable.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/Page/Page.h>
-#include <LibWeb/Platform/ImageCodecPlugin.h>
+#include <LibWeb/Platform/ImageDecoder.h>
 #include <LibWeb/SVG/SVGDecodedImageData.h>
 #include <LibWebCommon/Fetch/Infrastructure/HTTP/MIME.h>
 
@@ -109,23 +109,17 @@ NonnullRefPtr<Core::Promise<GC::Root<Favicon>>> Favicon::decode(ReadonlyBytes fa
         return promise;
     }
 
-    auto on_failed_decode = [response_url, promise]([[maybe_unused]] Error& error) {
-        dbgln_if(IMAGE_DECODER_DEBUG, "Failed to decode favicon {}: {}", response_url, error);
-        promise->reject(move(error));
-    };
-
-    auto on_successful_decode = [icon_url = move(icon_url), promise](Web::Platform::DecodedImage& decoded_image) -> ErrorOr<void> {
-        // NB: Only the first frame is used, so an animation the decoder opened is stopped right away.
-        if (decoded_image.session_id != 0)
-            Platform::ImageCodecPlugin::the().stop_animation_decode(decoded_image.session_id);
-        auto favicon_bitmap = decoded_image.frames[0].bitmap;
+    Platform::decode_first_frame(favicon_data, [icon_url = move(icon_url), response_url, promise](auto const* frame) {
+        if (!frame) {
+            dbgln_if(IMAGE_DECODER_DEBUG, "Failed to decode favicon {}", response_url);
+            promise->reject(Error::from_string_literal("Failed to decode favicon"));
+            return;
+        }
+        auto favicon_bitmap = frame->bitmap_sharing_pixels();
         dbgln_if(IMAGE_DECODER_DEBUG, "Decoded favicon, {}", favicon_bitmap->size());
 
-        promise->resolve(GC::make_root(create(icon_url, favicon_bitmap.release_nonnull())));
-        return {};
-    };
-
-    (void)Platform::ImageCodecPlugin::the().decode_image(favicon_data, {}, move(on_successful_decode), move(on_failed_decode));
+        promise->resolve(GC::make_root(create(icon_url, move(favicon_bitmap))));
+    });
 
     return promise;
 }

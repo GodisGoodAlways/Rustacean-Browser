@@ -19,8 +19,10 @@
 #include <LibCompositing/DisplayList/RegisteredTypefaces.h>
 #include <LibCore/AnonymousBuffer.h>
 #include <LibGfx/Size.h>
+#include <LibIPC/ChannelEnd.h>
 #include <LibIPC/ConnectionFromClient.h>
-#include <LibImageDecoderClient/Client.h>
+
+class ImageDecoderClientEndpoint;
 
 namespace Compositor {
 
@@ -39,7 +41,6 @@ public:
     WebContentClientId web_content_client_id() const { return m_web_content_client_id; }
     void resume_after_preparing_message() { resume_handling_messages(); }
     void post_message_to_render_clock(IPC::MessageBuffer&);
-    void request_animated_image_frames(AnimatedImage::FrameRequest const&);
     CanvasHost& canvas_host() { return m_canvas_host; }
     Compositing::RegisteredImageFrames const& registered_image_frames() const { return m_registered_image_frames; }
 
@@ -49,16 +50,12 @@ private:
     virtual void die() override;
     virtual void did_parse_raw_message(IPC::RawMessage&) override;
 
-    virtual void connect_to_image_decoder(IPC::TransportHandle) override;
-    virtual void add_animated_image(u64 frame_id, i64 session_id, Gfx::IntSize, Gfx::ColorSpace, Vector<u32> frame_durations_in_milliseconds, u32 loop_count) override;
-    virtual void remove_animated_image(u64 frame_id) override;
-    virtual void start_animated_image(u64 frame_id) override;
-    virtual void stop_animated_image(u64 frame_id) override;
-    virtual Messages::CompositorWebContentServer::AnimatedImageStateForTestingResponse animated_image_state_for_testing(u64 frame_id) override;
+    virtual void connect_to_image_decoder(IPC::ChannelEnd<ImageDecoderClientEndpoint>) override;
     virtual void destroy_context(Web::CompositorContextId) override;
     virtual void register_typeface(Compositing::TypefaceRegistration) override;
     virtual void unregister_typeface(u64 typeface_id) override;
     virtual void register_image_frames(Vector<Compositing::DisplayListImageFrameResource>) override;
+    virtual void register_encoded_images(Vector<Compositing::EncodedImageResource>) override;
     virtual void unregister_image_frame(Compositing::ImageFrameResourceId) override;
     virtual void describe_display_list_fonts(Web::CompositorContextId, Vector<Compositing::DisplayListFontDescription>) override;
     virtual void describe_canvas_2d_fonts(Vector<Compositing::DisplayListFontDescription>) override;
@@ -81,9 +78,6 @@ private:
 
     Function<void(ConnectionFromWebContent&)> m_on_death;
 
-    void drop_image_decoder();
-
-    RefPtr<ImageDecoderClient::Client> m_image_decoder;
     RefPtr<RenderClockConnection> m_render_clock_connection;
 };
 

@@ -46,7 +46,6 @@
 #include <LibWeb/DOM/ParentNode.h>
 #include <LibWeb/DOM/Range.h>
 #include <LibWeb/DOM/ShadowRoot.h>
-#include <LibWeb/DOM/ViewportClient.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/Forward.h>
 #include <LibWeb/HTML/DocumentReadyState.h>
@@ -954,10 +953,6 @@ public:
     CSSPixelPoint visual_viewport_offset() const { return m_document_core.visual_viewport.offset; }
     [[nodiscard]] CSSPixelRect viewport_rect() const;
 
-    void register_viewport_client(ViewportClient&);
-    void unregister_viewport_client(ViewportClient&);
-    void inform_all_viewport_clients_about_the_current_viewport_rect();
-
     bool has_focus_for_bindings() const;
     bool has_focus() const;
 
@@ -1460,9 +1455,6 @@ public:
     // `presentation` beside the event loop.
     Painting::DisplayListRecording commit_display_list_recording(Layout::BegunRead const& read, HTML::PaintConfig, Compositor::FlightPresentation&& presentation);
     void finish_display_list_recording(Layout::BegunRead const& read, Painting::DisplayListRecording const&, Painting::HitTestItemsStand = Painting::HitTestItemsStand::Yes);
-    // Decodes the images that the recording that landed last draws larger than their frames hold pixels for again, at
-    // the size its draws need at the current pinch zoom.
-    void decode_images_at_sizes_drawn();
     // Takes note of the hit-test items of the frame `recording` made, where they still stand for the document's boxes.
     Painting::HitTestItemsAdoption adopt_published_recording(Painting::HitTestItemsStand, Painting::DisplayListRecording const&);
     // Whether the frame the document adopted last still places what can be hit as the document's rows do.
@@ -1625,8 +1617,6 @@ private:
     {
         m_document_core.extra_flags = static_cast<u8>(value ? (m_document_core.extra_flags | flag) : (m_document_core.extra_flags & ~flag));
     }
-
-    void for_each_viewport_client(Function<void(ViewportClient&)> const&);
 
     void report_accessibility_focus();
 
@@ -1871,8 +1861,6 @@ private:
     bool m_salvageable { true };
 
     bool m_window_is_taken_over_after_unload { false };
-
-    HashTable<ViewportClient*> m_viewport_clients;
 
     // Used by evaluate_media_queries_and_report_changes().
     bool m_needs_media_rule_evaluation { false };

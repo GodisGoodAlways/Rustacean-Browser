@@ -381,8 +381,7 @@ set(SOURCES
     PointerLock/PointerLock.cpp
     Platform/EventLoopPlugin.cpp
     Platform/FontPlugin.cpp
-    Platform/ImageCodecPlugin.cpp
-    Platform/RemoteImageCodecPlugin.cpp
+    Platform/ImageDecoder.cpp
     Platform/ThreadPoolWork.cpp
     Platform/Timer.cpp
     RequestIdleCallback/IdleDeadline.cpp
@@ -617,6 +616,7 @@ generate_rust_ffi_headers(
         HTML/HTMLHeadingElement.h
         HTML/HTMLHtmlElement.h
         HTML/HTMLIFrameElement.h
+        HTML/HTMLImageElement.h
         HTML/HTMLLIElement.h
         HTML/HTMLLabelElement.h
         HTML/HTMLLegendElement.h

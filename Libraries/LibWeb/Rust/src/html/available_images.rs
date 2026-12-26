@@ -193,3 +193,35 @@ pub extern "C" fn rust_html_available_images_prune(
 pub extern "C" fn rust_html_available_images_count(images: &AvailableImages) -> usize {
     images.images.len()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn key(url: &[u8]) -> AvailableImageKey {
+        AvailableImageKey {
+            url: ak::Utf16String::from_ascii(url),
+            mode: 0,
+            origin: None,
+        }
+    }
+
+    #[test]
+    fn a_new_list_has_no_images() {
+        let images = rust_html_available_images_create();
+        // SAFETY: The list is one that create() made, which nothing uses after this.
+        unsafe {
+            assert_eq!(rust_html_available_images_count(&*images), 0);
+            rust_html_available_images_destroy(images);
+        }
+    }
+
+    #[test]
+    fn a_missing_url_has_no_image_data() {
+        let mut images = AvailableImages::default();
+        let missing = key(b"missing.png");
+        assert!(images.get(&missing).is_null());
+        assert!(images.get_ignoring_higher_layer_caching(&missing).is_null());
+        assert_eq!(images.images.len(), 0);
+    }
+}

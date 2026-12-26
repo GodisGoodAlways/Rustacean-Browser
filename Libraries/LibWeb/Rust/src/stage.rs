@@ -319,6 +319,7 @@ ffi_entry!(crate::html::iframe::MainThreadFfiEntry);
 ffi_entry!(crate::html::aria_role::MainThreadFfiEntry);
 ffi_entry!(crate::html::directionality::MainThreadFfiEntry);
 ffi_entry!(crate::html::image::MainThreadFfiEntry);
+ffi_entry!(crate::html::html_image_element::MainThreadFfiEntry);
 ffi_entry!(crate::dom::cssom_view::MainThreadFfiEntry);
 ffi_entry!(crate::dom::observer_geometry::MainThreadFfiEntry);
 ffi_entry!(crate::html::label::MainThreadFfiEntry);

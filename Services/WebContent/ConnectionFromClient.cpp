@@ -31,7 +31,6 @@
 #include <LibGfx/Bitmap.h>
 #include <LibGfx/Color.h>
 #include <LibGfx/Palette.h>
-#include <LibImageDecoderClient/Client.h>
 #include <LibIPC/Transport.h>
 #include <LibUnicode/TimeZone.h>
 #include <LibWeb/Bindings/MainThreadVM.h>
@@ -67,6 +66,7 @@
 #include <LibWeb/HTML/HTMLIFrameElement.h>
 #include <LibWeb/HTML/HTMLInputElement.h>
 #include <LibWeb/HTML/HTMLOptionElement.h>
+#include <LibWeb/HTML/HTMLTextAreaElement.h>
 #include <LibWeb/HTML/HistoryExecutor.h>
 #include <LibWeb/HTML/LocalNavigable.h>
 #include <LibWeb/HTML/LocalTraversableNavigable.h>
@@ -93,7 +93,7 @@
 #include <LibWeb/PictureInPicture/PictureInPictureController.h>
 #include <LibWeb/Platform/EventLoopPlugin.h>
 #include <LibWeb/Platform/FontPlugin.h>
-#include <LibWeb/Platform/RemoteImageCodecPlugin.h>
+#include <LibWeb/Platform/ImageDecoder.h>
 #include <LibWeb/PointerLock/PointerLock.h>
 #include <LibWeb/Selection/Selection.h>
 #include <LibWeb/ServiceWorker/CacheStorage.h>
@@ -614,11 +614,8 @@ void ConnectionFromClient::connect_to_web_ui(Web::PageId page_id, IPC::Transport
 
 void ConnectionFromClient::disconnect_from_image_decoder()
 {
-    auto disconnect = [] {
-        static_cast<Web::Platform::RemoteImageCodecPlugin&>(Web::Platform::ImageCodecPlugin::the()).disconnect_client();
-    };
-    disconnect();
-    WebWorker::post_to_worker_threads(disconnect);
+    Web::Platform::disconnect_image_decoder();
+    WebWorker::post_to_worker_threads(Web::Platform::disconnect_image_decoder);
 }
 
 void ConnectionFromClient::connect_to_compositor_process(IPC::TransportHandle handle, IPC::TransportHandle render_clock_handle, u64 last_keyboard_dispatch_id)
@@ -718,13 +715,6 @@ ErrorOr<NonnullOwnPtr<IPC::Transport>> ConnectionFromClient::request_webrtc_clie
     if (!response || !response->handle().has_value())
         return Error::from_string_literal("The Browser did not launch a WebRTCClient");
     return response->take_handle()->create_transport();
-}
-
-ErrorOr<NonnullOwnPtr<IPC::Transport>> ConnectionFromClient::request_image_decoder_transport()
-{
-    auto channel = TRY((IPC::create_channel<ImageDecoderClientEndpoint, ImageDecoderServerEndpoint>()));
-    async_request_image_decoder_connection(move(channel.second));
-    return channel.first.handle().create_transport();
 }
 
 TestConnection* ConnectionFromClient::test_connection()
@@ -3571,8 +3561,8 @@ void ConnectionFromClient::update_input_method_state(Web::PageId page_id)
             //     and number fields, which have no selection API: They take text input with no surrounding text.
             if (input_element)
                 is_enabled = input_element->has_selectable_text() && input_element->is_mutable();
-            else
-                is_enabled = text_control->is_mutable();
+            else if (auto const* text_area_element = as_if<Web::HTML::HTMLTextAreaElement>(html_element))
+                is_enabled = text_area_element->is_mutable();
             input_mode = input_mode_of(html_element);
 
             if (input_element && input_element->type_state() == Web::HTML::HTMLInputElement::TypeAttributeState::Password) {

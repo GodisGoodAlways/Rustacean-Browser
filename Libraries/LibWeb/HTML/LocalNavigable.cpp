@@ -3117,7 +3117,7 @@ void LocalNavigable::set_viewport_size(CSSPixelSize size, InvalidateDisplayList 
     if (auto document = active_document()) {
         document->set_needs_repaint(Badge<HTML::LocalNavigable> {}, invalidate_display_list);
 
-        document->inform_all_viewport_clients_about_the_current_viewport_rect();
+        DOM::RustFFI::rust_html_images_did_set_viewport_rect(document.ptr());
 
         // Schedule the HTML event loop to ensure that a `resize` event gets fired.
         HTML::main_thread_event_loop().schedule();
@@ -3188,7 +3188,7 @@ bool LocalNavigable::store_viewport_scroll_offset(DOM::Document& document, CSSPi
     DOM::RustFFI::rust_dom_append_pending_scroll_event(&document, &document, DOM::RustFFI::PendingScrollEventType::Scroll);
 
     document.set_needs_repaint(Badge<HTML::LocalNavigable> {}, InvalidateDisplayList::No);
-    document.inform_all_viewport_clients_about_the_current_viewport_rect();
+    DOM::RustFFI::rust_html_images_did_set_viewport_rect(&document);
     // Schedule the HTML event loop to ensure that a `resize` event gets fired.
     HTML::main_thread_event_loop().schedule();
     return true;
@@ -3363,7 +3363,6 @@ void web_navigable_scrolling_request_frame(LocalNavigable&, DOM::Document* docum
 GC::ForeignCell* web_navigable_scrolling_of_document(DOM::Document&);
 bool web_navigable_scrolling_store_viewport_scroll_offset(LocalNavigable&, DOM::Document&, CSSPixelPoint);
 void web_navigable_scrolling_update_hover(LocalNavigable&);
-void web_navigable_scrolling_decode_images_of_shown_documents_at_sizes_drawn(LocalNavigable&);
 bool web_navigable_scrolling_pseudo_element_scroll_offset(DOM::Document&, Web::AsyncScrollNodeStableID, CSSPixelPoint* offset, bool store);
 }
 
@@ -3421,11 +3420,6 @@ bool web_navigable_scrolling_store_viewport_scroll_offset(LocalNavigable& naviga
 void web_navigable_scrolling_update_hover(LocalNavigable& navigable)
 {
     navigable.event_handler().update_hover_at_last_known_mouse_position();
-}
-
-void web_navigable_scrolling_decode_images_of_shown_documents_at_sizes_drawn(LocalNavigable& navigable)
-{
-    navigable.decode_images_of_shown_documents_at_sizes_drawn();
 }
 
 bool web_navigable_scrolling_pseudo_element_scroll_offset(DOM::Document& document, Web::AsyncScrollNodeStableID stable_node_id, CSSPixelPoint* offset, bool store)
@@ -3486,27 +3480,6 @@ void LocalNavigable::re_snap_scroll_containers_after_layout_change(Layout::Begun
     // A deferred snap container re-snaps once the scroll that owns it completes and settlement runs this again.
     if (any_snap_container_deferred)
         document->schedule_scroll_container_resnap();
-}
-
-void LocalNavigable::adopt_compositor_raster_scale_of_embedding(double raster_scale)
-{
-    if (m_raster_scale_of_embedding == raster_scale)
-        return;
-    m_raster_scale_of_embedding = raster_scale;
-    decode_images_of_shown_documents_at_sizes_drawn();
-}
-
-// NB: Recordings leave out the pinch zoom and the scale another navigable draws this one at, so the documents shown in
-//     this one decode their images again when either changes.
-void LocalNavigable::decode_images_of_shown_documents_at_sizes_drawn()
-{
-    auto document = active_document();
-    if (!document)
-        return;
-    for (auto& navigable : document->inclusive_descendant_navigables()) {
-        if (auto* local_navigable = as_if<LocalNavigable>(*navigable); local_navigable && local_navigable->active_document())
-            local_navigable->active_document()->decode_images_at_sizes_drawn();
-    }
 }
 
 // https://html.spec.whatwg.org/multipage/webappapis.html#rendering-opportunity
@@ -4735,7 +4708,6 @@ void LocalNavigable::finish_recording_in_flight(RecordingInFlight& in_flight, La
         auto const hit_test_items_stand = landing == Layout::RustFFI::FfiRecordingLanding::LandedBehindRows ? Painting::HitTestItemsStand::No : Painting::HitTestItemsStand::Yes;
         Layout::RustFFI::render_state_take_recording_trace(document.ptr(), document->layout_node_arena().host(), read);
         hit_test_items_adoption = document->adopt_published_recording(hit_test_items_stand, *in_flight.recording);
-        document->decode_images_at_sizes_drawn();
     }
     // A frame that kept its hit-test items, and sent no visual context tree, placed them as the frame before it did,
     // unless it sent other scroll offsets. The hover waits for a scroll of the user's to stop instead (see

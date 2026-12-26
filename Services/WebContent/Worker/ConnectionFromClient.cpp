@@ -8,7 +8,6 @@
 #include <LibCore/EventLoop.h>
 #include <LibFetch/Loader/LoaderConfig.h>
 #include <LibGC/Function.h>
-#include <LibImageDecoderClient/Client.h>
 #include <LibRequests/RequestClient.h>
 #include <LibWeb/Bindings/MainThreadVM.h>
 #include <LibWeb/Bindings/WrapperWorld.h>
@@ -32,8 +31,7 @@
 #include <LibWeb/MediaClient/Client.h>
 #include <LibWeb/PermissionsAPI/PermissionStore.h>
 #include <LibWeb/Platform/FontPlugin.h>
-#include <LibWeb/Platform/ImageCodecPlugin.h>
-#include <LibWeb/Platform/RemoteImageCodecPlugin.h>
+#include <LibWeb/Platform/ImageDecoder.h>
 #include <LibWeb/ServiceWorker/CacheStorage.h>
 #include <LibWeb/ServiceWorker/HandleFetch.h>
 #include <LibWeb/ServiceWorker/ServiceWorkerContainer.h>
@@ -91,13 +89,6 @@ ErrorOr<IPC::TransportHandle> ConnectionFromClient::request_media_server_transpo
 void ConnectionFromClient::media_server_connection_ready(Optional<IPC::TransportHandle>)
 {
     dbgln("The Browser connected a media server that nothing is waiting for");
-}
-
-ErrorOr<NonnullOwnPtr<IPC::Transport>> ConnectionFromClient::request_image_decoder_transport()
-{
-    auto channel = TRY((IPC::create_channel<ImageDecoderClientEndpoint, ImageDecoderServerEndpoint>()));
-    async_request_image_decoder_connection(move(channel.second));
-    return channel.first.handle().create_transport();
 }
 
 void ConnectionFromClient::connect_to_compositor()
@@ -231,12 +222,10 @@ void ConnectionFromClient::set_up_agent_services()
         return request_media_server_transport_handle();
     });
 
-    // Many workers never decode an image, so the Browser connects this one to a decoder when it first has one to decode.
-    Web::Platform::ImageCodecPlugin::install(*new Web::Platform::RemoteImageCodecPlugin(
-        [this] -> ErrorOr<NonnullRefPtr<ImageDecoderClient::Client>> {
-            return try_make_ref_counted<ImageDecoderClient::Client>(TRY(request_image_decoder_transport()));
-        },
-        [this] { async_did_release_image_decoder(); }));
+    Web::Platform::set_image_decoder_host({
+        .connect = [this](auto end) { async_request_image_decoder_connection(end); },
+        .release = [this] { async_did_release_image_decoder(); },
+    });
 }
 
 void ConnectionFromClient::shut_down_agent()

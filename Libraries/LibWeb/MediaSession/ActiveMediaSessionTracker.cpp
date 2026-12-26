@@ -30,7 +30,7 @@
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/Painting/PaintingRustBridge.h>
 #include <LibWeb/Platform/EventLoopPlugin.h>
-#include <LibWeb/Platform/ImageCodecPlugin.h>
+#include <LibWeb/Platform/ImageDecoder.h>
 #include <LibWeb/WebIDL/CallbackType.h>
 #include <LibWeb/WebIDL/Promise.h>
 #include <math.h>
@@ -511,43 +511,34 @@ void ActiveMediaSessionTracker::fetch_next_artwork()
             tracker.fetch_next_artwork();
             return;
         }
-        auto on_decoded = [page = GC::Root(page), generation](Platform::DecodedImage& image) -> ErrorOr<void> {
-            // Platform artwork uses only the first frame, so release any animation session, even for a stale decode.
-            if (image.session_id != 0)
-                Platform::ImageCodecPlugin::the().stop_animation_decode(image.session_id);
+        Platform::decode_first_frame(bytes.get<Core::ImmutableBytes>().bytes(), [page = GC::Root(page), generation](auto const* frame) {
             auto& tracker = page->active_media_session_tracker();
             if (generation != tracker.m_artwork_generation)
-                return {};
-            if (!tracker.artwork_document_is_active()) {
-                tracker.abandon_artwork_fetch();
-                return {};
-            }
+                return;
 
             // 3. If the image format is supported, use the image as the artwork for display in platform UI. Otherwise
             //    the fetch image algorithm fails and terminates.
             // AD-HOC: If an entry fails, try the next ranked entry before giving up on the session's artwork.
-            if (!image.frames.is_empty() && image.frames.first().bitmap && !image.frames.first().bitmap->size().is_empty()) {
-                auto bitmap = scale_artwork(*page, *image.frames.first().bitmap);
-                if (generation != tracker.m_artwork_generation)
-                    return {};
-                if (!tracker.artwork_document_is_active()) {
-                    tracker.abandon_artwork_fetch();
-                    return {};
-                }
-                if (!bitmap.is_error()) {
-                    tracker.finish_artwork(bitmap.release_value());
-                    return {};
-                }
-            }
-            tracker.fetch_next_artwork();
-            return {};
-        };
-        auto on_failed = [page = GC::Root(page), generation](Error&) {
-            auto& tracker = page->active_media_session_tracker();
-            if (generation == tracker.m_artwork_generation)
+            if (!frame) {
                 tracker.fetch_next_artwork();
-        };
-        (void)Platform::ImageCodecPlugin::the().decode_image(bytes.get<Core::ImmutableBytes>().bytes(), {}, move(on_decoded), move(on_failed));
+                return;
+            }
+            if (!tracker.artwork_document_is_active()) {
+                tracker.abandon_artwork_fetch();
+                return;
+            }
+            auto bitmap = scale_artwork(*page, frame->bitmap_sharing_pixels());
+            if (generation != tracker.m_artwork_generation)
+                return;
+            if (!tracker.artwork_document_is_active()) {
+                tracker.abandon_artwork_fetch();
+                return;
+            }
+            if (bitmap.is_error())
+                tracker.fetch_next_artwork();
+            else
+                tracker.finish_artwork(bitmap.release_value());
+        });
     });
     m_artwork_fetch_controller = Fetch::Fetching::fetch(settings, request, Fetch::Infrastructure::FetchAlgorithms::create(move(algorithms)));
 }

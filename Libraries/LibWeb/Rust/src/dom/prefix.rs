@@ -863,9 +863,7 @@ const _: () = assert!(
         && offset_of!(DocumentFragmentPrefix, core) == 112
 );
 const _: () = assert!(size_of::<ShadowRootPrefix>() == 176 && offset_of!(ShadowRootPrefix, core) == 120);
-const _: () = assert!(
-    offset_of!(DocumentPrefix, tree_versions) == 96 && offset_of!(DocumentPrefix, core) == 112
-);
+const _: () = assert!(offset_of!(DocumentPrefix, tree_versions) == 96 && offset_of!(DocumentPrefix, core) == 112);
 const _: [(); 512] = [(); size_of::<DocumentPrefix>()];
 const _: () = assert!(
     size_of::<ElementPrefix>() == 184

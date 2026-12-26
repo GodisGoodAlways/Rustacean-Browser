@@ -23,6 +23,7 @@
 #include <LibWeb/DOM/Text.h>
 #include <LibWeb/FileAPI/BlobURLStore.h>
 #include <LibWeb/Gamepad/NavigatorGamepad.h>
+#include <LibWeb/HTML/DecodedImageData.h>
 #include <LibWeb/HTML/EventLoop/ClockPlan.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
 #include <LibWeb/HTML/EventNames.h>
@@ -1194,10 +1195,10 @@ void EventHandler::show_context_menu(ContextMenu const& menu, unsigned modifiers
 
     Optional<URL::URL> image_url;
     if (image_element)
-        image_url = image_element->document().encoding_parse_url(image_element->current_src());
+        image_url = image_element->document().encoding_parse_url(HTML::image_current_src(*image_element));
 
     if (image_url.has_value()) {
-        bool image_can_be_copied = image_element->decoded_image_data() != nullptr;
+        bool image_can_be_copied = HTML::shown_image_data_of(*image_element) != nullptr;
 
         // NB: An image inside a link, or under an image map's link, offers both the image and the link.
         Optional<HTML::PreparedNavigationDescriptor> link_navigation;
@@ -1205,7 +1206,7 @@ void EventHandler::show_context_menu(ContextMenu const& menu, unsigned modifiers
             link_navigation = HTML::prepare_navigation_from_document(*document, *link_url, link->hyperlink_referrer_policy());
 
         Optional<String> image_mime_type;
-        if (auto request = image_element->current_shared_resource_request())
+        if (auto request = HTML::image_current_shared_resource_request(*image_element))
             image_mime_type = request->image_mime_type();
 
         auto navigation = HTML::prepare_navigation_from_document(image_element->document(), image_url.release_value(), ReferrerPolicy::ReferrerPolicy::EmptyString);

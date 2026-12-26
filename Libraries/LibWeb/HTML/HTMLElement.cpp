@@ -597,7 +597,7 @@ void HTMLElement::did_receive_focus()
 {
     // NB: The images that use the image map of a focused area element paint its focus outline.
     if (is_html_area_element()) {
-        HTMLImageElement::repaint_images_associated_with_area(*this);
+        repaint_images_associated_with_area(*this);
         return;
     }
 
@@ -610,7 +610,7 @@ void HTMLElement::did_receive_focus()
 void HTMLElement::did_lose_focus()
 {
     if (is_html_area_element()) {
-        HTMLImageElement::repaint_images_associated_with_area(*this);
+        repaint_images_associated_with_area(*this);
         return;
     }
 
@@ -760,6 +760,8 @@ void HTMLElement::prepare_for_style_computation()
 {
     if (is<HTMLDetailsElement>(*this))
         DOM::RustFFI::rust_html_details_create_default_summary_if_needed(this);
+    else if (is<HTMLImageElement>(*this))
+        DOM::RustFFI::rust_html_image_create_alt_text_shadow_tree_if_needed(this);
 }
 
 void HTMLElement::update_slider_track_style(DOM::Element& slider_track) const

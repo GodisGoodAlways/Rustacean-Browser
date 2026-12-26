@@ -13,6 +13,7 @@
 //! last steps of attaching it.
 
 use ak::Utf16StringUnits;
+use core::ptr::NonNull;
 
 use super::attributes::HTML_NAMESPACE;
 use super::hooks;
@@ -358,4 +359,15 @@ pub unsafe extern "C" fn rust_dom_set_shadow_root(element: &NodeCell, shadow_roo
     // SAFETY: Guaranteed by the caller.
     let (_, element) = unsafe { main_thread_and_node(element) };
     set_shadow_root(element, shadow_root.into());
+}
+
+unsafe extern "C" {
+    /// Removes the shadow root of the host element through DOM::Element::set_shadow_root().
+    fn web_dom_remove_shadow_root(element: NonNull<NodeCell>);
+}
+
+/// Removes the shadow root of `host`, an element, if it has one, which is internal to the user agent.
+pub(crate) fn remove_shadow_root(_main_thread: &mut MainThread<'_>, host: NodeRef) {
+    // SAFETY: The host is live and the call is made on the main thread.
+    unsafe { web_dom_remove_shadow_root(NonNull::from(host.cell())) };
 }
