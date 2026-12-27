@@ -191,16 +191,6 @@ public:
 
     GC::Ref<DOMTokenList> class_list();
 
-    // https://dom.spec.whatwg.org/#dictdef-shadowrootinit
-    struct ShadowRootOptions {
-        ShadowRootMode mode { ShadowRootMode::Open };
-        bool delegates_focus { false };
-        SlotAssignmentMode slot_assignment { SlotAssignmentMode::Named };
-        bool clonable { false };
-        bool serializable { false };
-        Optional<GC::Ptr<HTML::CustomElementRegistry>> custom_element_registry {};
-    };
-
     // https://drafts.csswg.org/css-shadow-1/#exportparts
     // The `exportparts` attribute as a list of (inner name, outer name) pairs.
     template<typename Callback>
@@ -229,9 +219,6 @@ public:
             return IterationDecision::Continue;
         });
     }
-
-    WebIDL::ExceptionOr<GC::Ref<ShadowRoot>> attach_shadow(ShadowRootOptions const&);
-    WebIDL::ExceptionOr<void> attach_a_shadow_root(ShadowRootMode mode, bool clonable, bool serializable, bool delegates_focus, SlotAssignmentMode slot_assignment, GC::Ptr<HTML::CustomElementRegistry> registry);
 
     int client_top() const;
     int client_left() const;
@@ -496,7 +483,6 @@ public:
     inline GC::Ptr<HTML::HTMLSlotElement> assigned_slot_internal() const;
     Element* assigned_slot_in_core() const { return m_element_core.assigned_slot.ptr(); }
     void set_assigned_slot_in_core(Badge<SlottableMixin>, Element* slot) { m_element_core.assigned_slot = slot; }
-    void set_shadow_root(GC::Ptr<ShadowRoot>);
 
     void set_custom_property_data(Optional<CSS::PseudoElement>, RefPtr<CSS::CustomPropertyData const>);
     void replace_custom_property_data(Optional<CSS::PseudoElement>, RefPtr<CSS::CustomPropertyData const>, CSS::IsAnimationOverlay);

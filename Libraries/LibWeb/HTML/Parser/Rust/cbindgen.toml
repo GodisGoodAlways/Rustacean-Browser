@@ -31,7 +31,5 @@ include = [
     "RustFfiHtmlParserAttribute",
     "RustFfiHtmlParserContextAttribute",
     "RustFfiHtmlQuirksMode",
-    "RustFfiHtmlShadowRootMode",
-    "RustFfiHtmlSlotAssignmentMode",
     "RustFfiTokenizerHandle",
 ]

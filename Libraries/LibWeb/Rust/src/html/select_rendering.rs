@@ -15,6 +15,8 @@
 
 use crate::css::state_invalidation::invalidate_after_validity_change;
 use crate::dom::dispatch::{CHANGE, EVENT_INIT_BUBBLES, EVENT_INIT_COMPOSED, INPUT, fire_an_event};
+use crate::dom::shadow_root::create_user_agent_shadow_root;
+use crate::dom::shadow_root::remove_shadow_root;
 use ak::Utf16StringUnits;
 use std::collections::HashMap;
 
@@ -148,7 +150,7 @@ fn create_shadow_tree_if_needed(main_thread: &mut MainThread<'_>, select: NodeRe
     }
 
     // NB: The slot of a list box is assigned manually. A drop-down box has no slot.
-    hooks::create_user_agent_shadow_root(main_thread, select, true);
+    create_user_agent_shadow_root(main_thread, select, true);
     populate_shadow_tree(main_thread, select);
 }
 
@@ -379,7 +381,7 @@ pub(crate) fn size_or_multiple_attribute_changed(
         for index in 0..options.len() {
             let option = options.get(index);
             if option.shadow_root().is_some() {
-                hooks::remove_shadow_root(main_thread, option);
+                remove_shadow_root(main_thread, option);
             }
             option::option_core(&option).label_sizer_text.set(None);
         }
@@ -410,7 +412,7 @@ pub(crate) fn option_select_changed(main_thread: &mut MainThread<'_>, option: No
     if option.shadow_root().is_some()
         && !new_select.is_some_and(|select| select::renders_as_list_box(main_thread, select))
     {
-        hooks::remove_shadow_root(main_thread, option);
+        remove_shadow_root(main_thread, option);
     }
     update_option_label_sizer_text(main_thread, option);
 }
@@ -426,7 +428,7 @@ fn update_option_list_box_label(main_thread: &mut MainThread<'_>, option: NodeRe
         return;
     }
 
-    let root = hooks::create_user_agent_shadow_root(main_thread, option, false);
+    let root = create_user_agent_shadow_root(main_thread, option, false);
     let label_text = create_text(main_thread, option, text);
     append(main_thread, root, label_text);
 }

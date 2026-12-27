@@ -13,6 +13,8 @@
 //! the tree of a text input, and in an InputShadowParts at the start of its type specific state, right after its
 //! ImageProviderCore. C++ traces both.
 
+use crate::dom::shadow_root::create_user_agent_shadow_root;
+use crate::dom::shadow_root::remove_shadow_root;
 use core::ffi::c_void;
 use core::ptr::NonNull;
 
@@ -387,6 +389,14 @@ pub(crate) fn type_changed(
     old_state: u8,
     should_materialize_shadow_tree: bool,
 ) {
+    // NB: The shadow tree is made again only where it is needed, so nothing of the old one may stay referenced.
+    remove_shadow_root(main_thread, input);
+    set_text_node(input, None);
+    if let Some(parts) = text_input_parts(&input) {
+        set_part(&parts.inner_text_element, None);
+        set_part(&parts.placeholder_element, None);
+        set_part(&parts.placeholder_text_node, None);
+    }
     if facts(old_state) & INPUT_FACT_HAS_DATE_PICKER != 0 {
         date_time_fields::forget(input);
     }
@@ -662,7 +672,7 @@ pub(crate) fn ensure_text_node(main_thread: &mut MainThread<'_>, input: NodeRef)
 }
 
 fn create_button_input_shadow_tree(main_thread: &mut MainThread<'_>, input: NodeRef) {
-    let shadow_root = hooks::create_user_agent_shadow_root(main_thread, input, false);
+    let shadow_root = create_user_agent_shadow_root(main_thread, input, false);
     let text_container = create_element_with(
         main_thread,
         input,
@@ -680,7 +690,7 @@ fn create_button_input_shadow_tree(main_thread: &mut MainThread<'_>, input: Node
 }
 
 fn create_text_input_shadow_tree(main_thread: &mut MainThread<'_>, input: NodeRef) {
-    let shadow_root = hooks::create_user_agent_shadow_root(main_thread, input, false);
+    let shadow_root = create_user_agent_shadow_root(main_thread, input, false);
     let parts = ensure_text_input_parts(main_thread, input);
     let type_state = type_state(input);
     let has_date_picker = has_date_picker(input);
@@ -909,7 +919,7 @@ fn create_placeholder_element_if_needed(main_thread: &mut MainThread<'_>, input:
 }
 
 fn create_color_input_shadow_tree(main_thread: &mut MainThread<'_>, input: NodeRef) {
-    let shadow_root = hooks::create_user_agent_shadow_root(main_thread, input, false);
+    let shadow_root = create_user_agent_shadow_root(main_thread, input, false);
 
     let color = sanitize_value(main_thread, input, text_control_core(&input).value());
 
@@ -942,7 +952,7 @@ const SLIDER_THUMB_CONTAINER_STYLE: &str =
     "display: grid; grid-template-rows: minmax(0, 1fr); inline-size: 100%; block-size: 100%; align-items: inherit;";
 
 fn create_range_input_shadow_tree(main_thread: &mut MainThread<'_>, input: NodeRef) {
-    let shadow_root = hooks::create_user_agent_shadow_root(main_thread, input, false);
+    let shadow_root = create_user_agent_shadow_root(main_thread, input, false);
 
     // NB: Center the track inside an internal flex container so author styles on
     //     the input's display property do not affect its alignment.
@@ -1204,7 +1214,7 @@ pub(super) fn image_button_shows_alternative_text(input: Element<'_>) -> bool {
 
 fn create_image_button_alt_text_shadow_tree(main_thread: &mut MainThread<'_>, input: NodeRef) {
     assert!(input.shadow_root().is_none());
-    let shadow_root = hooks::create_user_agent_shadow_root(main_thread, input, false);
+    let shadow_root = create_user_agent_shadow_root(main_thread, input, false);
 
     // Keep the wrapper from introducing a block or a bidi isolate so the fallback behaves as ordinary phrasing content.
     let wrapper = styled_div(main_thread, input, "display: inline; unicode-bidi: normal;");
@@ -1223,7 +1233,7 @@ fn remove_image_button_alt_text_shadow_tree(main_thread: &mut MainThread<'_>, in
     if part(&parts.image_button_alt_text_node).is_none() {
         return;
     }
-    hooks::remove_shadow_root(main_thread, input);
+    remove_shadow_root(main_thread, input);
     set_part(&parts.image_button_alt_text_node, None);
 }
 
@@ -1254,7 +1264,7 @@ fn update_image_button_alt_text_shadow_tree(main_thread: &mut MainThread<'_>, in
 }
 
 fn create_file_input_shadow_tree(main_thread: &mut MainThread<'_>, input: NodeRef) {
-    let shadow_root = hooks::create_user_agent_shadow_root(main_thread, input, false);
+    let shadow_root = create_user_agent_shadow_root(main_thread, input, false);
 
     let parts = ensure_shadow_parts(main_thread, input);
     let button = create_element(main_thread, input, CreatedElementName::Button);

@@ -59,8 +59,8 @@ double web_dom_element_metric(Element*, ElementMetric);
 Element* web_html_element_scroll_parent(HTML::HTMLElement*);
 FlatPtr web_html_element_get_the_text(HTML::HTMLElement*);
 void* web_dom_element_object(Element*, ElementObject);
-bool web_dom_element_attach_shadow(RustFFI::HookException*, Element*, u8 mode, bool delegates_focus, u8 slot_assignment, bool clonable, bool serializable, bool has_registry, HTML::CustomElementRegistry* registry, ShadowRoot** result);
 void web_dom_element_request_fullscreen(Element*, WebIDL::Promise*);
+bool web_dom_element_check_visibility(Element*, u8 flags);
 void* web_html_or_svg_element_object(Element*, HTMLOrSVGObject);
 FlatPtr web_html_or_svg_element_nonce(Element*);
 void web_html_or_svg_element_set_nonce(Element*, FlatPtr);
@@ -97,31 +97,23 @@ void* web_dom_element_object(Element* element, ElementObject which)
     VERIFY_NOT_REACHED();
 }
 
-bool web_dom_element_attach_shadow(RustFFI::HookException* exception, Element* element, u8 mode, bool delegates_focus, u8 slot_assignment, bool clonable, bool serializable, bool has_registry, HTML::CustomElementRegistry* registry, ShadowRoot** result)
-{
-    *result = nullptr;
-    Element::ShadowRootOptions init {
-        .mode = static_cast<ShadowRootMode>(mode),
-        .delegates_focus = delegates_focus,
-        .slot_assignment = static_cast<SlotAssignmentMode>(slot_assignment),
-        .clonable = clonable,
-        .serializable = serializable,
-        .custom_element_registry = {},
-    };
-    if (has_registry)
-        init.custom_element_registry = GC::Ptr<HTML::CustomElementRegistry> { registry };
-    auto shadow_root = element->attach_shadow(init);
-    if (!completed_normally(*exception, shadow_root))
-        return false;
-    *result = shadow_root.release_value().ptr();
-    return true;
-}
-
 void web_dom_element_request_fullscreen(Element* element, WebIDL::Promise* promise)
 {
     if (!promise)
         return element->webkit_request_fullscreen();
     element->request_fullscreen(promise);
+}
+
+bool web_dom_element_check_visibility(Element* element, u8 flags)
+{
+    auto has = [&](CheckVisibilityFlag flag) { return (flags & to_underlying(flag)) != 0; };
+    return element->check_visibility({
+        .check_opacity = has(CheckVisibilityFlag::CheckOpacity),
+        .check_visibility_css = has(CheckVisibilityFlag::CheckVisibilityCSS),
+        .content_visibility_auto = has(CheckVisibilityFlag::ContentVisibilityAuto),
+        .opacity_property = has(CheckVisibilityFlag::OpacityProperty),
+        .visibility_property = has(CheckVisibilityFlag::VisibilityProperty),
+    });
 }
 
 void* web_html_or_svg_element_object(Element* element, HTMLOrSVGObject which)

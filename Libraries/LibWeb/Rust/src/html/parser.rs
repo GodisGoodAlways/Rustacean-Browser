@@ -14,6 +14,15 @@
 //! field of the state is a `Cell`, the tokenizer and the tree construction stage are only borrowed for as long as no
 //! call into C++ is made, and the functions here take `&self`.
 
+use crate::dom::shadow_root::AttachShadowRootOptions;
+use crate::dom::shadow_root::attach_a_shadow_root;
+use crate::dom::shadow_root::core_of;
+use crate::dom::slots::SHADOW_ROOT_AVAILABLE_TO_ELEMENT_INTERNALS;
+use crate::dom::slots::SHADOW_ROOT_DECLARATIVE;
+use crate::dom::slots::SHADOW_ROOT_KEEP_CUSTOM_ELEMENT_REGISTRY_NULL;
+use crate::dom::slots::SLOT_ASSIGNMENT_MANUAL;
+use crate::dom::slots::SLOT_ASSIGNMENT_NAMED;
+use crate::html::custom_element_registry::CustomElementRegistry;
 use core::cell::Cell;
 use core::cell::OnceCell;
 use core::cell::UnsafeCell;
@@ -172,15 +181,6 @@ unsafe extern "C" {
     fn ladybird_html_parser_log_parse_error(parser: *mut c_void, message_ptr: *const u8, message_len: usize);
     fn ladybird_html_parser_parse_errors_enabled() -> bool;
     fn ladybird_html_parser_handle_element_popped(element: usize);
-    fn ladybird_html_parser_attach_declarative_shadow_root(
-        host: usize,
-        mode: RustFfiHtmlShadowRootMode,
-        slot_assignment: RustFfiHtmlSlotAssignmentMode,
-        clonable: bool,
-        serializable: bool,
-        delegates_focus: bool,
-        keep_custom_element_registry_null: bool,
-    ) -> usize;
 
     // The steps of "create an element for the token" and of the "in body" insertion mode that need the C++ state
     // of elements.
@@ -959,6 +959,54 @@ unsafe extern "C" fn set_template_content(element: usize, content: usize) {
         "template contents are a DocumentFragment"
     );
     set_template_contents(element, content);
+}
+
+/// Attaches a declarative shadow root to `host`, the element tree construction popped, where it has none, and
+/// answers its handle, or 0 where it made none.
+///
+/// # Safety
+///
+/// Tree construction calls this on the main thread with the handle of a live element.
+unsafe extern "C" fn ladybird_html_parser_attach_declarative_shadow_root(
+    host: usize,
+    mode: RustFfiHtmlShadowRootMode,
+    slot_assignment: RustFfiHtmlSlotAssignmentMode,
+    clonable: bool,
+    serializable: bool,
+    delegates_focus: bool,
+    keep_custom_element_registry_null: bool,
+) -> usize {
+    // SAFETY: Tree construction calls this on the main thread.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: Tree construction passes the handle of a live element.
+    let element = unsafe { node_from_handle(host, &main_thread) };
+    if element.shadow_root().is_some() {
+        return 0;
+    }
+    let options = AttachShadowRootOptions {
+        closed: mode == RustFfiHtmlShadowRootMode::Closed,
+        delegates_focus,
+        serializable,
+        slot_assignment: match slot_assignment {
+            RustFfiHtmlSlotAssignmentMode::Manual => SLOT_ASSIGNMENT_MANUAL,
+            RustFfiHtmlSlotAssignmentMode::Named => SLOT_ASSIGNMENT_NAMED,
+        },
+        clonable,
+        registry: match keep_custom_element_registry_null {
+            true => None,
+            false => CustomElementRegistry::of_document(element.document()),
+        },
+    };
+    if attach_a_shadow_root(&mut main_thread, element, &options).is_err() {
+        return 0;
+    }
+    let shadow_root = element.shadow_root().expect("a shadow root was attached");
+    let mut flags = SHADOW_ROOT_DECLARATIVE | SHADOW_ROOT_AVAILABLE_TO_ELEMENT_INTERNALS;
+    if keep_custom_element_registry_null {
+        flags |= SHADOW_ROOT_KEEP_CUSTOM_ELEMENT_REGISTRY_NULL;
+    }
+    core_of(&shadow_root).add_flags(flags);
+    handle_of(Some(shadow_root))
 }
 
 // NB: The shadowroot* attribute states of a template element, as the bit flags that tree construction takes.

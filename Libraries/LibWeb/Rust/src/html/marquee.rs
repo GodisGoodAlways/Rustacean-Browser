@@ -10,6 +10,7 @@
 //! each frame of its animation here, where it also builds its internal shadow tree and moves its contents. C++ runs the
 //! rendering updates that call the next frame, which the steps here reach through hooks.
 
+use crate::dom::shadow_root::create_user_agent_shadow_root;
 use core::cell::Cell;
 
 use libgc_api::Trace;
@@ -298,7 +299,7 @@ const SHADOW_TREE_STYLE: &str = r#"
 /// content box, holding the mover, which holds a slot for its children.
 fn create_shadow_tree(main_thread: &mut MainThread<'_>, marquee: NodeRef) {
     let document = marquee.document();
-    let shadow_root = hooks::create_user_agent_shadow_root(main_thread, marquee, false);
+    let shadow_root = create_user_agent_shadow_root(main_thread, marquee, false);
 
     let style = element_factory::create_html_element(main_thread, document, CreatedElementName::Style);
     let style_text = create_text(
