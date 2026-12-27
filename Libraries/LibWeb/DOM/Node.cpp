@@ -1417,11 +1417,6 @@ public:
         accessibility_tree_changed(slot);
     }
 
-    static void shadow_root_needs_slot_assignment(Node* shadow_root)
-    {
-        static_cast<ShadowRoot&>(*shadow_root).did_start_needing_slot_assignment();
-    }
-
     static void ensure_rare_data(Node* node)
     {
         (void)node->ensure_rare_data();
@@ -2452,7 +2447,6 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .assigned_slot_changed = RustDOMHooks::assigned_slot_changed,
         .signal_a_slot_change = web_mutation_observer_signal_a_slot_change,
         .slot_assignment_changed = RustDOMHooks::slot_assignment_changed,
-        .shadow_root_needs_slot_assignment = RustDOMHooks::shadow_root_needs_slot_assignment,
     },
     .selected_range_changed = RustRangeHooks::selected_range_changed,
     .request_frame_for_pending_repaint = [](Node* document) { as<Document>(*document).request_frame_for_pending_repaint(); },

@@ -52,9 +52,6 @@ public:
     AnchorNameMap& anchor_name_map() { return m_anchor_name_map; }
     AnchorNameMap const& anchor_name_map() const { return m_anchor_name_map; }
 
-    void assign_slottables_if_needed();
-    void did_start_needing_slot_assignment();
-
     CSS::StyleScope style_scope() const { return CSS::StyleScope { const_cast<ShadowRoot&>(*this) }; }
 
     using PartElementMap = HashMap<Utf16FlyString, OrderedHashTable<AbstractElement>>;
@@ -93,7 +90,6 @@ private:
     friend class CSS::StyleScope;
 
     // ^Node
-    virtual void adopted_from(Document&) override;
 
     void calculate_part_element_map();
 
@@ -117,17 +113,8 @@ private:
 
     AnchorNameMap m_anchor_name_map;
 
-    IntrusiveListNode<ShadowRoot> m_list_node;
-    IntrusiveListNode<ShadowRoot> m_slot_assignment_list_node;
-    IntrusiveListNode<ShadowRoot> m_counter_style_settle_list_node;
-
     mutable PartElementMap m_part_element_map;
     mutable Optional<u64> m_dom_tree_version_when_calculated_part_element_map;
-
-public:
-    using DocumentShadowRootList = IntrusiveList<&ShadowRoot::m_list_node>;
-    using DocumentSlotAssignmentList = IntrusiveList<&ShadowRoot::m_slot_assignment_list_node>;
-    using DocumentCounterStyleSettleList = IntrusiveList<&ShadowRoot::m_counter_style_settle_list_node>;
 };
 
 // https://dom.spec.whatwg.org/#concept-shadow-including-tree-order

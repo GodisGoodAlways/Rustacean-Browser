@@ -16,6 +16,8 @@ use ak::Utf16StringUnits;
 use core::ptr::NonNull;
 
 use super::attributes::HTML_NAMESPACE;
+use super::document_shadow_roots;
+use super::document_shadow_roots::ShadowRootList;
 use super::element_steps::run_removing_steps;
 use super::hooks;
 use super::hooks::IsSubtreeRoot;
@@ -37,6 +39,7 @@ use super::slots::SHADOW_ROOT_AVAILABLE_TO_ELEMENT_INTERNALS;
 use super::slots::SHADOW_ROOT_CLONABLE;
 use super::slots::SHADOW_ROOT_DECLARATIVE;
 use super::slots::SHADOW_ROOT_DELEGATES_FOCUS;
+use super::slots::SHADOW_ROOT_HAS_SLOTS_NEEDING_ASSIGNMENT;
 use super::slots::SHADOW_ROOT_SERIALIZABLE;
 use super::slots::ShadowRootCore;
 use super::strings::FlyStringField;
@@ -46,6 +49,9 @@ use super::strings::units_equal_ascii;
 use super::tree::for_each_shadow_including_descendant;
 use crate::css::style::arrival_walk::record_shadow_root_connected;
 use crate::css::style::departure_walk::record_shadow_tree_disconnecting;
+use crate::css::style::scope_sheets;
+use crate::css::style::style_nodes;
+use crate::css::style::tree::TreeScopeID;
 use crate::html::custom_element_registry::CustomElementDefinition;
 use crate::html::custom_element_registry::is_value;
 use crate::html::custom_element_registry::look_up_a_custom_element_definition;
@@ -320,6 +326,57 @@ pub unsafe extern "C" fn rust_dom_attach_a_shadow_root(
         Ok(None) => AttachShadowRootResult::Reused,
         Err(result) => result,
     }
+}
+
+pub(super) fn register(document: NodeRef, shadow_root: NodeRef) {
+    document_shadow_roots::append(document, ShadowRootList::All, shadow_root);
+    // OPTIMIZATION: A new root has no sheet and no rule its scope published, so it changes nothing the walks over the
+    //               scopes after a style sheet set change collect. Its first sheet changes the set when it arrives.
+    // NB: A new root settles and publishes its counter style registry in the next style update.
+    scope_sheets::note_counter_style_scope_to_settle(document, shadow_root);
+}
+
+fn unregister(document: NodeRef, shadow_root: NodeRef) {
+    document_shadow_roots::remove(document, ShadowRootList::All, shadow_root);
+    document_shadow_roots::remove(document, ShadowRootList::NeedingSlotAssignment, shadow_root);
+    document_shadow_roots::remove(document, ShadowRootList::WithCounterStylesToSettle, shadow_root);
+    document.document_core().note_style_sheet_set_change();
+    scope_sheets::shadow_root_left_document(document, shadow_root);
+}
+
+pub(super) fn did_change_document(shadow_root: NodeRef, old_document: NodeRef) {
+    let document = shadow_root.document();
+    unregister(old_document, shadow_root);
+    register(document, shadow_root);
+    // NB: Unlike a new root, this one may bring sheets along.
+    document.document_core().note_style_sheet_set_change();
+    if core_of(&shadow_root).flags() & SHADOW_ROOT_HAS_SLOTS_NEEDING_ASSIGNMENT != 0 {
+        document_shadow_roots::append(document, ShadowRootList::NeedingSlotAssignment, shadow_root);
+    }
+
+    // Identities belong to one document's engine, so the root and its scope have to be minted again in the new one. Its
+    // sheets are re-adopted through the CSSOM, which is what attaches them to the new identities. Attaching a sheet
+    // names even a disconnected root, so the old document's node table may still hold it.
+    if let Some(style_node) = shadow_root.style_node_id() {
+        style_nodes::unregister(old_document, style_node);
+        shadow_root.set_style_node_id(None);
+    }
+    shadow_root
+        .document_fragment_core()
+        .expect("a shadow root is a DocumentFragment")
+        .set_style_engine_tree_scope(TreeScopeID::DOCUMENT);
+}
+
+/// Has the document of `shadow_root` forget it, for DOM::ShadowRoot::finalize().
+///
+/// # Safety
+///
+/// `shadow_root` must be a live shadow root, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_dom_shadow_root_finalize(shadow_root: &NodeCell) {
+    // SAFETY: Guaranteed by the caller.
+    let (_main_thread, shadow_root) = unsafe { main_thread_and_node(shadow_root) };
+    unregister(shadow_root.document(), shadow_root);
 }
 
 /// Unlinks the old shadow root of `element`, which leaves it disconnected, and links `shadow_root`, which has no

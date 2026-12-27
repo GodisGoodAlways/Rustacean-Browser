@@ -2450,7 +2450,7 @@ void Element::rust_prepare_geometry_read(Node* node, RustFFI::GeometryRead read,
         break;
     case RustFFI::GeometryRead::FindMatchingText:
         document.update_layout(UpdateLayoutReason::DocumentFindMatchingText);
-        document.assign_slottables_if_needed();
+        RustFFI::rust_dom_document_assign_slottables_if_needed(&document);
         break;
     case RustFFI::GeometryRead::SelectedText:
         document.update_layout(UpdateLayoutReason::NavigableSelectedText);

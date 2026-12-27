@@ -677,12 +677,7 @@ void HTMLElement::update_slider_track_style(DOM::Element& slider_track) const
         set_own_inline_style(slider_track, slider_track_style_without_native_appearance());
 }
 
-void assign_slottables_if_needed(HTMLSlotElement const& slot)
-{
-    if (auto* shadow_root = as_if<DOM::ShadowRoot>(const_cast<HTMLSlotElement&>(slot).root()))
-        shadow_root->assign_slottables_if_needed();
-}
-
+// https://html.spec.whatwg.org/multipage/scripting.html#template-contents
 GC::Ref<DOM::DocumentFragment> template_contents(HTMLTemplateElement const& template_element)
 {
     return static_cast<DOM::DocumentFragment&>(*DOM::RustFFI::rust_html_template_contents(&template_element));

@@ -948,6 +948,7 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
         dom_config,
         &[
             manifest_dir.join("src/dom/document.rs"),
+            manifest_dir.join("src/dom/document_shadow_roots.rs"),
             manifest_dir.join("src/dom/editability.rs"),
             manifest_dir.join("src/dom/element.rs"),
             manifest_dir.join("src/dom/element_core.rs"),
