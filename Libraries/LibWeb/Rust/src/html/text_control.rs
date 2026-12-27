@@ -66,6 +66,8 @@ pub struct TextControlCore {
     /// The raw CSSPixels of the inline coordinate that consecutive moves of the selection end to other lines keep, until
     /// the selection changes another way, where TEXT_CONTROL_HAS_LINE_MOVE_INLINE_COORDINATE says there is one.
     pub line_move_inline_coordinate: Cell<i32>,
+    /// https://w3c.github.io/selection-api/#dfn-has-scheduled-selectionchange-event
+    pub has_scheduled_selectionchange_event: Cell<bool>,
 }
 
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-fe-dirty
@@ -89,9 +91,6 @@ pub const TEXT_AREA_API_VALUE_DIFFERS: u16 = 1 << 6;
 pub const INPUT_PICKER_IS_OPEN: u16 = 1 << 6;
 /// Whether the element keeps an inline coordinate for moves of the selection end to other lines.
 pub const TEXT_CONTROL_HAS_LINE_MOVE_INLINE_COORDINATE: u16 = 1 << 7;
-/// https://w3c.github.io/selection-api/#dfn-has-scheduled-selectionchange-event
-#[expect(dead_code, reason = "C++ reads and writes the flag")]
-pub const TEXT_CONTROL_HAS_SCHEDULED_SELECTIONCHANGE_EVENT: u16 = 1 << 8;
 /// Whether edits that script makes with execCommand() reveal the cursor in the next rendering update instead of right
 /// away, so that a run of them lays out the text control once instead of after each edit.
 pub const TEXT_CONTROL_CURSOR_REVEAL_IN_NEXT_RENDERING_UPDATE: u16 = 1 << 9;

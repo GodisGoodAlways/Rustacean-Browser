@@ -46,7 +46,6 @@ use crate::dom::node_ref::RawNodeRef;
 use crate::dom::rare_extras::ensure_rare_extras;
 use crate::dom::rare_extras::rare_extras;
 use crate::dom::rooted_nodes::with_rooted_nodes;
-use crate::dom::shadow_root::remove_shadow_root;
 use crate::dom::strings::StringField;
 use crate::html::html_element::set_attribute_value;
 use crate::html::image;

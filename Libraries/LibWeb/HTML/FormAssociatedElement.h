@@ -99,10 +99,6 @@ public:
     // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-textarea/input-setselectionrange
     WebIDL::ExceptionOr<void> set_selection_range(Optional<WebIDL::UnsignedLong> start, Optional<WebIDL::UnsignedLong> end, Optional<Utf16String> const& direction);
 
-    // https://w3c.github.io/selection-api/#dfn-has-scheduled-selectionchange-event
-    bool has_scheduled_selectionchange_event() const { return has_text_control_flag(DOM::RustFFI::TEXT_CONTROL_HAS_SCHEDULED_SELECTIONCHANGE_EVENT); }
-    void set_scheduled_selectionchange_event(bool value) { set_text_control_flag(DOM::RustFFI::TEXT_CONTROL_HAS_SCHEDULED_SELECTIONCHANGE_EVENT, value); }
-
     virtual HTMLElement& text_control_to_html_element() = 0;
     HTMLElement const& text_control_to_html_element() const { return const_cast<FormAssociatedTextControlElement&>(*this).text_control_to_html_element(); }
 
@@ -148,6 +144,7 @@ protected:
         .selection_start = 0,
         .selection_end = 0,
         .line_move_inline_coordinate = 0,
+        .has_scheduled_selectionchange_event = false,
     };
 
     void visit_edges(GC::Cell::Visitor&);

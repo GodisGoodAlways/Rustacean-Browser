@@ -73,11 +73,6 @@ struct RustNodeObjectHooks {
     }
 
 
-    // NB: libweb_rust makes the copies of these nodes when it clones them, and runs no cloning steps for them.
-    template<typename T>
-    static constexpr bool has_no_cloning_steps = IsSame<decltype(&T::cloned), WebIDL::ExceptionOr<void> (Node::*)(Node&, bool) const>;
-    static_assert(has_no_cloning_steps<Text> && has_no_cloning_steps<CDATASection> && has_no_cloning_steps<Comment> && has_no_cloning_steps<ProcessingInstruction> && has_no_cloning_steps<DocumentType> && has_no_cloning_steps<Attr> && has_no_cloning_steps<DocumentFragment>);
-
     static RustFFI::NodeObjectHooks make()
     {
         return {

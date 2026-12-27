@@ -13,7 +13,6 @@
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Event.h>
 #include <LibWeb/DOM/Position.h>
-#include <LibWeb/DOM/SelectionchangeEventDispatching.h>
 #include <LibWeb/DOM/StaticRange.h>
 #include <LibWeb/Editing/EditingHistory.h>
 #include <LibWeb/HTML/EventNames.h>
@@ -333,11 +332,11 @@ void FormAssociatedTextControlElement::selection_was_changed(SelectionSource sou
 {
     auto& element = text_control_to_html_element();
     if (auto* input_element = as_if<HTMLInputElement>(element)) {
-        schedule_a_selectionchange_event(*input_element, element.document());
+        DOM::RustFFI::rust_dom_schedule_a_selectionchange_event(input_element);
         if (source == SelectionSource::UI && input_element->is_open() && input_element->accepts_multiple_email_addresses())
             input_element->show_data_list_suggestions();
     } else if (auto* text_area_element = as_if<HTMLTextAreaElement>(element)) {
-        schedule_a_selectionchange_event(*text_area_element, element.document());
+        DOM::RustFFI::rust_dom_schedule_a_selectionchange_event(text_area_element);
     } else {
         VERIFY_NOT_REACHED();
     }

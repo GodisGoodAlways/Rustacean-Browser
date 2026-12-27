@@ -60,7 +60,6 @@ Element* web_html_element_scroll_parent(HTML::HTMLElement*);
 FlatPtr web_html_element_get_the_text(HTML::HTMLElement*);
 void* web_dom_element_object(Element*, ElementObject);
 void web_dom_element_request_fullscreen(Element*, WebIDL::Promise*);
-bool web_dom_element_check_visibility(Element*, u8 flags);
 void* web_html_or_svg_element_object(Element*, HTMLOrSVGObject);
 FlatPtr web_html_or_svg_element_nonce(Element*);
 void web_html_or_svg_element_set_nonce(Element*, FlatPtr);
@@ -102,18 +101,6 @@ void web_dom_element_request_fullscreen(Element* element, WebIDL::Promise* promi
     if (!promise)
         return element->webkit_request_fullscreen();
     element->request_fullscreen(promise);
-}
-
-bool web_dom_element_check_visibility(Element* element, u8 flags)
-{
-    auto has = [&](CheckVisibilityFlag flag) { return (flags & to_underlying(flag)) != 0; };
-    return element->check_visibility({
-        .check_opacity = has(CheckVisibilityFlag::CheckOpacity),
-        .check_visibility_css = has(CheckVisibilityFlag::CheckVisibilityCSS),
-        .content_visibility_auto = has(CheckVisibilityFlag::ContentVisibilityAuto),
-        .opacity_property = has(CheckVisibilityFlag::OpacityProperty),
-        .visibility_property = has(CheckVisibilityFlag::VisibilityProperty),
-    });
 }
 
 void* web_html_or_svg_element_object(Element* element, HTMLOrSVGObject which)

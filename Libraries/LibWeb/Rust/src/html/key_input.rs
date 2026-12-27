@@ -25,7 +25,6 @@ use libcompositing_rust::ipc_types::Web_UIEvents_KeyCode as KeyCode;
 use crate::css::css_enums::keyword;
 use crate::css::property_metadata::property_id;
 use crate::dom::bindings;
-use crate::dom::character_data::units_of_view;
 use crate::dom::cssom_view::document_element;
 use crate::dom::dispatch::{
     DispatchOutcome, PlatformInputEvent, PlatformKeyboardEvent, UserInputEventType, create_beforeinput_event,
@@ -43,6 +42,7 @@ use crate::dom::node_core::DOCUMENT_STYLE_EDITING_FOLLOWS_CARET;
 use crate::dom::node_ref::{NodeRef, NullableNodeRef, RawNullableNodeRef};
 use crate::dom::prefix::{CONTENT_EDITABLE_STATE_PLAINTEXT_ONLY, CONTENT_EDITABLE_STATE_TRUE};
 use crate::dom::queries::is_shadow_including_inclusive_descendant_of;
+use crate::dom::strings::units_of_view;
 use crate::editing::algorithms::{is_br, is_text};
 use crate::editing::clipboard::{sanitize_clipboard_html, selected_html, selected_text};
 use crate::editing::command_table::EditingCommand;

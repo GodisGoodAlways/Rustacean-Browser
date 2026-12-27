@@ -2301,6 +2301,7 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .slot_assignment_changed = RustDOMHooks::slot_assignment_changed,
     },
     .selected_range_changed = RustRangeHooks::selected_range_changed,
+    .update_primary_selection = [](Node* document) { as<Document>(*document).page().update_primary_selection(); },
     .request_frame_for_pending_repaint = [](Node* document) { as<Document>(*document).request_frame_for_pending_repaint(); },
     .create_range = RustDOMHooks::create_range,
     .ensure_rare_data = RustDOMHooks::ensure_rare_data,

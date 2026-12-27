@@ -112,9 +112,9 @@ fn unregister(element: NodeRef, tree_root: NodeRef, name: &ak::Utf16FlyString) {
     publish(element, tree_root, name);
 }
 
-/// Publishes the elements that `name` is registered on to the layout node arena.
 crate::stage::main_thread_ffi_entries!(without_host);
 
+/// Publishes the elements that `name` is registered on to the layout node arena.
 fn publish(element: NodeRef, tree_root: NodeRef, name: &ak::Utf16FlyString) {
     let scope_host = if tree_root.is_shadow_root() {
         // NB: A shadow host whose identity is already retired has left the tree with its shadow root, and the arena

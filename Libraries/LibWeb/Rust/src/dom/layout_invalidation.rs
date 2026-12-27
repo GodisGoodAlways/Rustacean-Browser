@@ -48,15 +48,6 @@ pub enum RepaintBackdrop {
     Yes,
 }
 
-/// The reasons of C++'s SetNeedsLayoutTreeUpdateReason that Rust uses.
-#[repr(u8)]
-#[derive(Clone, Copy)]
-pub enum LayoutTreeUpdateReason {
-    CharacterDataReplaceData,
-    StyleChange,
-    WhitespaceTextBoxChange,
-}
-
 unsafe extern "C" {
     fn web_dom_set_needs_layout_update(node: RawNodeRef, reason: LayoutUpdateReason);
     fn web_dom_set_needs_layout_tree_update(node: RawNodeRef, reason: LayoutTreeUpdateReason);

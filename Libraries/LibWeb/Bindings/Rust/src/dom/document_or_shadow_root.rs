@@ -43,6 +43,14 @@ unsafe extern "C" {
     pub(crate) fn web_dom_node_object(node: *mut c_void, which: NodeObject) -> *mut c_void;
 }
 
+/// The object of the node, which LibWeb keeps, if it has one. `T` must be the interface of the object.
+pub(crate) fn node_object<T: Interface>(this: &DomNode, which: NodeObject) -> Option<Ref<T>> {
+    // SAFETY: The node is live and has the object.
+    let object = unsafe { web_dom_node_object(this.as_ptr(), which) };
+    // SAFETY: LibWeb returns null or the live cell of an object of the interface.
+    (!object.is_null()).then(|| unsafe { cell_from_abi(object) })
+}
+
 /// The collection `which` of the node, which the node keeps. `T` must be the interface of the collection.
 pub(crate) fn child_collection<T: Interface>(
     this: &DomNode,
@@ -300,5 +308,5 @@ pub(crate) fn elements_from_point<'vm>(
 
 /// https://dom.spec.whatwg.org/#dom-slotable-assignedslot
 pub(crate) fn assigned_slot(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<Option<DomNode>> {
-    Ok(dom_bindings::assigned_slot(cx, this.cell()).map(node_of))
+    Ok(dom_bindings::assigned_slot(cx, this.cell()).map(|slot| node_of(slot.cell())))
 }

@@ -105,7 +105,7 @@ pub struct TextAreaCore {
 
 /// The size of the FormAssociatedTextControlElement base of HTMLTextAreaElement, which comes right after its HTMLElement
 /// base.
-pub const FORM_ASSOCIATED_TEXT_CONTROL_ELEMENT_SIZE: usize = 40;
+pub const FORM_ASSOCIATED_TEXT_CONTROL_ELEMENT_SIZE: usize = 48;
 
 /// Where the TextAreaCore of a textarea element starts: right after its HTMLElement and FormAssociatedTextControlElement
 /// bases.

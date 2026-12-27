@@ -16,6 +16,9 @@
 
 namespace Web::DOM {
 
+using Bindings::ShadowRootMode;
+using Bindings::SlotAssignmentMode;
+
 // NB: libweb_rust defines, allocates and destroys every shadow root, see Rust/src/dom/node_objects.rs. C++ keeps
 //     this class as a view over the Rust prefix, with no members beyond the prefix itself.
 class WEB_API ShadowRoot final : public DocumentFragment {

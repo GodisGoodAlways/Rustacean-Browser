@@ -327,6 +327,14 @@ pub struct TextPrefix {
     pub(super) character_data: CharacterDataPrefix,
 }
 
+/// The start of every DOM::Attr node.
+#[derive(Trace)]
+#[repr(C)]
+pub struct AttrPrefix {
+    pub(super) node: NodePrefix,
+    pub(super) core: AttrCore,
+}
+
 /// The start of every DOM::DocumentFragment.
 #[derive(Trace)]
 #[repr(C)]
@@ -856,7 +864,7 @@ const _: () = assert!(
 );
 const _: () = assert!(size_of::<ShadowRootPrefix>() == 216 && offset_of!(ShadowRootPrefix, core) == 120);
 const _: () = assert!(
-    size_of::<DocumentPrefix>() == 552
+    size_of::<DocumentPrefix>() == 568
         && offset_of!(DocumentPrefix, tree_versions) == 96
         && offset_of!(DocumentPrefix, core) == 112
 );

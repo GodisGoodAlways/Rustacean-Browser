@@ -156,6 +156,8 @@ pub struct DomHooks {
     pub slots: SlotHooks,
     /// See [`selected_range_changed`].
     pub selected_range_changed: unsafe extern "C" fn(document: RawNodeRef),
+    /// See [`update_primary_selection`].
+    pub update_primary_selection: unsafe extern "C" fn(document: RawNodeRef),
     /// See [`request_frame_for_pending_repaint`].
     pub request_frame_for_pending_repaint: unsafe extern "C" fn(document: RawNodeRef),
     /// See [`create_range`].
@@ -3075,6 +3077,15 @@ pub(crate) fn selected_range_changed(main_thread: &mut MainThread<'_>, document:
     unsafe { (hooks(main_thread).selected_range_changed)(document) }
 }
 
+/// Tells `document` that the selection changed, so the UI updates the primary pasteboard.
+///
+/// Allocates. Runs no script, and leaves the tree as it is.
+#[inline]
+pub(crate) fn update_primary_selection(main_thread: &mut MainThread<'_>, document: NodeRef) {
+    // SAFETY: The callback is called on the main thread with a live document.
+    unsafe { (hooks(main_thread).update_primary_selection)(document) }
+}
+
 /// Asks for a frame that shows what changed in the painting of `document`.
 ///
 /// Runs no script, and leaves the tree as it is.
@@ -3998,17 +4009,8 @@ pub(crate) fn materialized_legacy_font_color(
     materializes.then(|| unsafe { ak::Utf16String::from_raw_owned(color) })
 }
 
-/// What handles the input events of the navigable whose active document is `document`, or null if none has it. Runs no
-/// script.
-pub(crate) fn event_handler_of_document(main_thread: &mut MainThread<'_>, document: NodeRef) -> EventHandlerRef {
-    (hooks(main_thread).key_input.event_handler_of_document)(document)
-}
-
-/// The active document of the navigable of the event handler `handler`. Runs no script.
-pub(crate) fn active_document_of_event_handler(
-    main_thread: &mut MainThread<'_>,
-    handler: EventHandlerRef,
-) -> Option<NodeRef> {
+/// Fills `state` with what the event handler `handler` sees now. Runs no script.
+pub(crate) fn key_input_state(main_thread: &mut MainThread<'_>, handler: EventHandlerRef, state: &mut KeyInputState) {
     // SAFETY: The callback is called on the main thread with a live event handler.
     unsafe { (hooks(main_thread).key_input.state)(handler, state) }
 }

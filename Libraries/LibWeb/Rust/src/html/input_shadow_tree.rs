@@ -122,7 +122,7 @@ pub struct InputShadowParts {
 }
 
 /// Where HTMLInputElement holds the pointer to its TextInputParts, as HTML/HTMLInputElement.cpp asserts.
-pub const HTML_INPUT_ELEMENT_TEXT_INPUT_PARTS_OFFSET: usize = 240;
+pub const HTML_INPUT_ELEMENT_TEXT_INPUT_PARTS_OFFSET: usize = 248;
 /// Where the type specific state of HTMLInputElement holds its InputShadowParts, right after its ImageProviderCore, as
 /// HTML/HTMLInputElement.cpp asserts.
 pub const INPUT_SHADOW_PARTS_OFFSET: usize = 16;
@@ -392,7 +392,7 @@ pub(crate) fn type_changed(
     // NB: The shadow tree is made again only where it is needed, so nothing of the old one may stay referenced.
     remove_shadow_root(main_thread, input);
     set_text_node(input, None);
-    if let Some(parts) = text_input_parts(&input) {
+    if let Some(parts) = text_input_parts(input) {
         set_part(&parts.inner_text_element, None);
         set_part(&parts.placeholder_element, None);
         set_part(&parts.placeholder_text_node, None);

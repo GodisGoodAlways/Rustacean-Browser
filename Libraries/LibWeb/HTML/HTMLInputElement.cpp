@@ -68,7 +68,7 @@
 namespace Web::HTML {
 
 // NB: Keep the element from growing; its state moves to Rust over time.
-static_assert(sizeof(HTMLInputElement) == 256);
+static_assert(sizeof(HTMLInputElement) == 264);
 
 static GC::Ref<DOM::Event> create_event_for_element(HTMLElement& element, Utf16FlyString const& event_name, DOM::EventInit const& event_init = {})
 {
@@ -840,10 +840,6 @@ bool HTMLInputElement::input_type_changed(TypeAttributeState new_state)
         CSS::StyleEngineFFI::style_engine_invalidate_after_focused_element_keyboard_input_change(&document());
     clear_element_reference_pseudo_elements();
     auto should_materialize_shadow_tree = shadow_root() || installed_style_needs_shadow_tree();
-    set_shadow_root(nullptr);
-    // NB: The shadow tree is made again only where it is needed, so nothing of the old one may stay referenced.
-    m_text_node = nullptr;
-    m_text_input_parts = nullptr;
     return should_materialize_shadow_tree;
 }
 

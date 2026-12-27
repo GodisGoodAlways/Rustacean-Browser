@@ -237,6 +237,7 @@ ffi_entry!(crate::dom::queries::MainThreadFfiEntry);
 ffi_entry!(crate::dom::node_interface::MainThreadFfiEntry);
 ffi_entry!(crate::dom::anchor_name_map::MainThreadFfiEntry);
 ffi_entry!(crate::dom::document_shadow_roots::MainThreadFfiEntry);
+ffi_entry!(crate::dom::selectionchange_event_dispatching::MainThreadFfiEntry);
 ffi_entry!(crate::dom::shadow_root::MainThreadFfiEntry);
 ffi_entry!(crate::dom::node_directory::MainThreadFfiEntry);
 ffi_entry!(crate::dom::slots::MainThreadFfiEntry);

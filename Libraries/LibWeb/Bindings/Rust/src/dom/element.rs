@@ -749,7 +749,6 @@ enum ElementObject {
 unsafe extern "C" {
     fn web_dom_element_object(element: *mut c_void, which: ElementObject) -> *mut c_void;
     fn web_dom_element_request_fullscreen(element: *mut c_void, promise: *mut c_void);
-    fn web_dom_element_check_visibility(element: *mut c_void, flags: u8) -> bool;
 }
 
 /// The object of the element, which is the cell of an interface implemented in Rust.
@@ -845,7 +844,7 @@ pub(crate) fn attach_shadow(
     };
     // SAFETY: The registry is null or live.
     match unsafe { dom_bindings::attach_shadow(cx, this.cell(), &init) } {
-        Ok(shadow_root) => Ok(node_of(shadow_root)),
+        Ok(shadow_root) => Ok(node_of(shadow_root.cell())),
         Err(error) => Err(dom_exception("NotSupportedError", error.message())),
     }
 }
