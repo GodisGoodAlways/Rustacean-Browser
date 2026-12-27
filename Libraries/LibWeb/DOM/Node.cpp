@@ -2151,12 +2151,6 @@ public:
 
     static bool select_step(Node* select, RustFFI::SelectStep step, Node* other)
     {
-        // NB: An option leaves the list box of its old select element where it has no new one, see
-        //     Rust/src/html/select_rendering.rs, which passes the option for the select element then.
-        if (step == RustFFI::SelectStep::RemoveShadowRootOfOption) {
-            as<Element>(*other).set_shadow_root(nullptr);
-            return false;
-        }
         // NB: An input element asks these too, as it shows its picker, see Rust/src/html/input_activation.rs.
         switch (step) {
         case RustFFI::SelectStep::HasTransientActivation: {
@@ -2211,7 +2205,6 @@ public:
             return false;
         case RustFFI::SelectStep::TypeAheadIsSearching:
             return type_ahead_search().select == element.unique_id() && type_ahead_search().search.is_searching();
-        case RustFFI::SelectStep::RemoveShadowRootOfOption:
         case RustFFI::SelectStep::HasTransientActivation:
         case RustFFI::SelectStep::ConsumeUserActivation:
         case RustFFI::SelectStep::IsSameOriginWithTopLevelOrigin:
@@ -2282,6 +2275,11 @@ public:
             shadow_root->set_slot_assignment(SlotAssignmentMode::Manual);
         element.set_shadow_root(shadow_root);
         return shadow_root.ptr();
+    }
+
+    static void remove_shadow_root(Node* host)
+    {
+        as<Element>(*host).set_shadow_root(nullptr);
     }
 
     static void data_list_step(Node* data_list, RustFFI::DataListStep step, Node* root)
@@ -2487,6 +2485,7 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .create_dom_token_list = web_dom_token_list_create_reflected,
         .dom_token_list_attribute_changed = web_dom_token_list_attribute_changed,
         .create_user_agent_shadow_root = RustDOMHooks::create_user_agent_shadow_root,
+        .remove_shadow_root = RustDOMHooks::remove_shadow_root,
         .keyboard_scroll_dom_tree_changed = RustDOMHooks::keyboard_scroll_dom_tree_changed,
         .obtain_theme_color = RustDOMHooks::obtain_theme_color,
         .obtain_supported_color_schemes = RustDOMHooks::obtain_supported_color_schemes,

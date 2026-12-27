@@ -397,9 +397,6 @@ Utf16String HTMLInputElement::value() const
 bool HTMLInputElement::run_input_step(DOM::RustFFI::InputStep step, bool flag, DOM::Node* other)
 {
     switch (step) {
-    case DOM::RustFFI::InputStep::RemoveShadowRoot:
-        set_shadow_root(nullptr);
-        return false;
     case DOM::RustFFI::InputStep::RecordReplacedContentInput:
         CSS::record_element_replaced_content_input(*this);
         return false;

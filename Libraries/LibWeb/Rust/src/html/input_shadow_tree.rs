@@ -1223,7 +1223,7 @@ fn remove_image_button_alt_text_shadow_tree(main_thread: &mut MainThread<'_>, in
     if part(&parts.image_button_alt_text_node).is_none() {
         return;
     }
-    hooks::input_step(main_thread, input, InputStep::RemoveShadowRoot, false);
+    hooks::remove_shadow_root(main_thread, input);
     set_part(&parts.image_button_alt_text_node, None);
 }
 
