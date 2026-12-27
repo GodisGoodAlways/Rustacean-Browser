@@ -140,6 +140,7 @@
 #include <LibWeb/HTML/HashChangeEvent.h>
 #include <LibWeb/HTML/History.h>
 #include <LibWeb/HTML/LocalNavigable.h>
+#include <LibWeb/HTML/LocalTraversableNavigable.h>
 #include <LibWeb/HTML/MessageEvent.h>
 #include <LibWeb/HTML/MessagePort.h>
 #include <LibWeb/HTML/NavigableContainer.h>
@@ -191,7 +192,6 @@
 #include <LibWeb/Platform/Timer.h>
 #include <LibWeb/PointerLock/PointerLock.h>
 #include <LibWeb/SVG/SVGDecodedImageData.h>
-#include <LibWeb/SVG/SVGElement.h>
 #include <LibWeb/SVG/SVGResourceDocument.h>
 #include <LibWeb/SVG/TagNames.h>
 #include <LibWeb/Selection/Selection.h>
@@ -746,7 +746,7 @@ void Document::mark_style_attribute_dirty(Element& element)
         m_elements_with_dirty_style_attributes.set(element);
 }
 
-void Document::mark_svg_presentation_attribute_style_dirty(SVG::SVGElement& element)
+void Document::mark_svg_presentation_attribute_style_dirty(Element& element)
 {
     if (element.is_connected())
         m_elements_with_dirty_svg_presentation_attribute_style.set(element);
@@ -758,8 +758,10 @@ void Document::flush_dirty_svg_presentation_attribute_styles()
         return;
     auto elements = move(m_elements_with_dirty_svg_presentation_attribute_style);
     for (auto& element : elements) {
-        if (element.is_connected() && &element.document() == this)
-            element.publish_presentation_attribute_style();
+        if (element.is_connected() && &element.document() == this) {
+            flush_deferred_style_change_event();
+            CSS::StyleComputer::collect_presentational_hint_properties({ element });
+        }
     }
 }
 
@@ -3339,6 +3341,32 @@ bool RustFFI::web_dom_document_or_an_ancestor_has_target_element(Node* document)
         parent_navigable = ancestor_navigable.parent();
     }
     return false;
+}
+
+bool RustFFI::web_html_document_has_header_delivered_csp(Node* document)
+{
+    return as<Document>(*document).policy_container()->csp_list.contains_header_delivered_policy();
+}
+
+bool RustFFI::web_html_document_has_sandboxed_automatic_features(Node* document)
+{
+    return has_flag(as<Document>(*document).active_sandboxing_flag_set(), HTML::SandboxingFlagSet::SandboxedAutomaticFeatures);
+}
+
+bool RustFFI::web_html_document_allow_focus(Node* document)
+{
+    return as<Document>(*document).allow_focus();
+}
+
+Node* RustFFI::web_html_document_top_level_document(Node* document)
+{
+    auto* top_level_traversable = as_if<HTML::LocalTraversableNavigable>(*document->navigable()->top_level_traversable());
+    return top_level_traversable ? top_level_traversable->active_document().ptr() : nullptr;
+}
+
+void RustFFI::web_html_document_input_method_context_changed(Node* document)
+{
+    as<Document>(*document).page().client().page_did_change_input_method_context();
 }
 
 void Document::set_accessibility_focus_target(GC::Ptr<Element> element)
@@ -7355,6 +7383,33 @@ void Document::note_svg_paint_resources_changed()
         set_needs_repaint(InvalidateDisplayList::No);
 }
 
+void Document::svg_resource_element_removed()
+{
+    set_needs_repaint(InvalidateDisplayList::PaintCommands);
+}
+
+void RustFFI::web_svg_note_paint_resources_changed(Node* document)
+{
+    as<Document>(*document).note_svg_paint_resources_changed();
+}
+
+void RustFFI::web_svg_resource_element_removed(Node* document)
+{
+    as<Document>(*document).svg_resource_element_removed();
+}
+
+void RustFFI::web_svg_presentation_attribute_style_changed(Node* element)
+{
+    auto& document = element->document();
+    document.flush_deferred_style_change_event();
+    document.mark_svg_presentation_attribute_style_dirty(as<Element>(*element));
+}
+
+void RustFFI::web_svg_schedule_clip_update(Layout::BegunRead const* read, Node* element)
+{
+    element->document().schedule_accumulated_visual_context_update(*read, as<Element>(*element), Document::AccumulatedVisualContextUpdateScope::Structure);
+}
+
 bool Document::svg_paint_resources_are_as_painted_frame_saw_them() const
 {
     return !m_reads_layout_as_it_flew || m_svg_paint_resource_changes == m_svg_paint_resource_changes_when_layout_flew;
@@ -7382,8 +7437,8 @@ void Document::schedule_accumulated_visual_context_update(Layout::BegunRead cons
 {
     if (auto* layout_node = element.unsafe_layout_node(read))
         schedule_accumulated_visual_context_update(*layout_node, scope);
-    element.for_each_synthetic_pseudo_element([&](CSS::PseudoElement, SyntheticPseudoElement const& pseudo_element) {
-        if (auto* pseudo_element_layout_node = pseudo_element.unsafe_layout_node(read))
+    element.for_each_synthetic_pseudo_element([&](CSS::PseudoElement pseudo_element) {
+        if (auto* pseudo_element_layout_node = element.pseudo_element_unsafe_layout_node(read, pseudo_element))
             schedule_accumulated_visual_context_update(*pseudo_element_layout_node, scope);
     });
 }

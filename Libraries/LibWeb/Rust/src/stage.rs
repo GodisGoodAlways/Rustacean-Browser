@@ -188,6 +188,7 @@ ffi_entry!(crate::svg::svg_image_element::MainThreadFfiEntry);
 ffi_entry!(crate::svg::use_element::MainThreadFfiEntry);
 ffi_entry!(crate::svg::referrers::MainThreadFfiEntry);
 ffi_entry!(crate::svg::svg_svg_element::MainThreadFfiEntry);
+ffi_entry!(crate::svg::svg_element::MainThreadFfiEntry);
 ffi_entry!(crate::dom::box_description::MainThreadFfiEntry);
 ffi_entry!(crate::animations::compositor_update::MainThreadFfiEntry);
 ffi_entry!(crate::animations::named_timelines::MainThreadFfiEntry);
@@ -290,7 +291,6 @@ ffi_entry!(crate::html::text_directive::MainThreadFfiEntry);
 ffi_entry!(crate::html::data_list::MainThreadFfiEntry);
 ffi_entry!(crate::html::details::MainThreadFfiEntry);
 ffi_entry!(crate::html::dialog::MainThreadFfiEntry);
-ffi_entry!(crate::html::inertness::MainThreadFfiEntry);
 ffi_entry!(crate::html::link::MainThreadFfiEntry);
 ffi_entry!(crate::html::media::MainThreadFfiEntry);
 ffi_entry!(crate::html::script::MainThreadFfiEntry);
@@ -347,6 +347,7 @@ ffi_entry!(crate::dom::element_factory::MainThreadFfiEntry);
 ffi_entry!(crate::dom::attr::MainThreadFfiEntry);
 ffi_entry!(crate::dom::node_objects::MainThreadFfiEntry);
 ffi_entry!(crate::dom::element_objects::MainThreadFfiEntry);
+ffi_entry!(crate::html::html_or_svg_element::MainThreadFfiEntry);
 
 #[cfg(test)]
 mod tests {

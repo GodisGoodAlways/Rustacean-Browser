@@ -71,7 +71,7 @@
 #include <LibWeb/Namespace.h>
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/Page/RenderingStats.h>
-#include <LibWeb/SVG/SVGElement.h>
+#include <LibWeb/SVG/SVGUseElement.h>
 #include <LibWeb/StyleValueRustFFI.h>
 #include <LibWeb/ValueParserRustFFI.h>
 #include <LibWeb/WebDriver/JSON.h>
@@ -190,8 +190,8 @@ void StyleComputer::end_style_record_view_epoch() const
 void StyleEngineFFI::web_css_publish_attribute_facts_of_registered_element(DOM::Node const* node)
 {
     auto& element = const_cast<DOM::Element&>(as<DOM::Element>(*node));
-    if (auto* svg_element = as_if<SVG::SVGElement>(element))
-        Layout::RustFFI::rust_svg_publish_attribute_facts(svg_element->document().layout_node_arena().host(), svg_element);
+    if (element.is_svg_element())
+        Layout::RustFFI::rust_svg_publish_attribute_facts(element.document().layout_node_arena().host(), &element);
     else if (auto* mathml_element = as_if<MathML::MathMLElement>(element))
         DOM::RustFFI::rust_mathml_publish_attribute_facts(mathml_element->document().layout_node_arena().host(), mathml_element);
 }
@@ -215,8 +215,14 @@ void StyleComputer::prepare_elements_for_style_computation()
             break;
         for (auto style_node : elements) {
             auto element = element_for_style_node(style_node);
-            if (element && element->is_connected())
-                element->prepare_for_style_computation({});
+            if (!element || !element->is_connected())
+                continue;
+            if (is<SVG::SVGUseElement>(*element))
+                DOM::RustFFI::rust_svg_use_element_prepare_for_style_computation(element.ptr());
+            else if (is<HTML::HTMLDetailsElement>(*element))
+                DOM::RustFFI::rust_html_details_create_default_summary_if_needed(element.ptr());
+            else if (is<HTML::HTMLImageElement>(*element))
+                DOM::RustFFI::rust_html_image_create_alt_text_shadow_tree_if_needed(element.ptr());
         }
     }
 }
@@ -817,8 +823,8 @@ RequiredInvalidationAfterStyleChange StyleComputer::install_transition_sample(La
     element.refresh_computed_style(read, pseudo_element, InstalledStyle::adopt(publication.record));
     if (auto* layout_node = pseudo_element.has_value() ? element.pseudo_element_unsafe_layout_node(read, *pseudo_element) : element.unsafe_layout_node(read))
         layout_node->apply_animated_style(element.installed_style(pseudo_element), publication.invalidation);
-    if (auto* svg_element = as_if<SVG::SVGElement>(element); svg_element && !pseudo_element.has_value())
-        svg_element->note_svg_paint_resource_description_may_have_changed();
+    if (element.is_svg_element() && !pseudo_element.has_value())
+        DOM::RustFFI::rust_svg_element_style_changed(&element);
     return decode_style_invalidation(publication.invalidation.invalidation);
 }
 
@@ -1202,35 +1208,6 @@ void StyleComputer::publish_sampled_animation_overlays(Layout::BegunRead const& 
     StyleEngineFFI::style_engine_publish_sampled_animation_overlays(m_style_engine.host(), &read, &color_scheme_input, inputs.data(), inputs.size(), publications.data());
     for (auto const& published : publications)
         VERIFY(published.record);
-}
-
-StyleRecordID StyleComputer::intern_computed_style_inputs(Layout::BegunRead const& read, DOM::AbstractElement abstract_element, ComputedValues const& values) const
-{
-    return install_computed_style_inputs(read, Optional<DOM::AbstractElement> { abstract_element }, values);
-}
-
-StyleRecordID StyleComputer::intern_anonymous_layout_style(Layout::BegunRead const& read, ComputedValues const& values) const
-{
-    return install_computed_style_inputs(read, {}, values);
-}
-
-StyleRecordID StyleComputer::install_computed_style_inputs(Layout::BegunRead const& read, Optional<DOM::AbstractElement> abstract_element, ComputedValues const& values) const
-{
-    auto const& base = values.base_values();
-    // A record no element is assigned cannot own an animation overlay, so a layout-derived copy of an
-    // animated style installs its final merged payloads directly. Splitting off the base there
-    // would install (and paint) the un-animated values.
-    bool const has_animations = values.has_animated_values() || values.animated_properties();
-    auto const& payload_source = has_animations ? values : base;
-    Array<void const*, to_underlying(StyleGroupIndex::Count)> payloads;
-    for (size_t index = 0; index < payloads.size(); ++index)
-        payloads[index] = payload_source.style_group_payload(static_cast<StyleGroupIndex>(index));
-    auto custom_property_environment = abstract_element.has_value() ? abstract_element->custom_property_data() : nullptr;
-    u64 counter_style_environment_identity = 0;
-    if (abstract_element.has_value()
-        && base.reads_counter_style_environment(abstract_element->pseudo_element().has_value()))
-        counter_style_environment_identity = abstract_element->style_scope().counter_style_environment_identity(read);
-    return const_cast<StyleComputer&>(*this).style_engine().install_host_style_record(read, payloads, payload_source.inherited_set_values(), payload_source.reset_bits(), custom_property_environment ? custom_property_environment->identity() : 0, counter_style_environment_identity, base.record().get(), custom_property_environment ? custom_property_environment->rust_store() : nullptr);
 }
 
 AnimationWorkingSet StyleComputer::create_animation_working_set(InstalledStyle const& installed_style) const

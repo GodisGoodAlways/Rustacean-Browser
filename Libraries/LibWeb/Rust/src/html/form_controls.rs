@@ -115,6 +115,18 @@ pub unsafe extern "C" fn rust_html_optional_value(element: &NodeCell) -> usize {
         .map_or(0, ak::Utf16String::into_raw)
 }
 
+/// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-fe-mutable
+///
+/// # Safety
+///
+/// The element must be live, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_is_mutable(element: &NodeCell) -> bool {
+    // SAFETY: Guaranteed by the caller.
+    let (mut main_thread, element) = unsafe { main_thread_and_node(element) };
+    element_steps::is_mutable(element.class_id()).is_none_or(|is_mutable| is_mutable(&mut main_thread, element))
+}
+
 /// Invokes the reset algorithm of `element`, a resettable element that the fragment parser just made and has not
 /// inserted yet, for the parser, which only takes the Text and Checkbox states of an input element.
 ///

@@ -25,6 +25,7 @@ use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::NodeType;
 use crate::dom::node_ref::NodeRef;
+use crate::dom::pseudo_element::associated_shadow_host_pseudo_element_plus_one;
 use crate::dom::top_layer;
 use crate::html::input_shadow_tree;
 use crate::html::input_state::{self, INPUT_FACT_HAS_SELECTABLE_TEXT, INPUT_FACT_IS_SINGLE_LINE};
@@ -33,10 +34,6 @@ use crate::render_state::{ArenaChange, DocumentHost};
 use crate::stage::MainThread;
 
 crate::stage::main_thread_ffi_entries!(without_host);
-
-unsafe extern "C" {
-    fn web_css_associated_pseudo_kind_plus_one(element: &NodeCell) -> u8;
-}
 
 /// Publishes the element's adjustment facts.
 pub const ELEMENT_FACTS_ADJUSTMENT: u8 = 1 << 0;
@@ -273,13 +270,13 @@ pub(crate) fn open_construction_facts(main_thread: &mut MainThread<'_>, element:
     facts
 }
 
-fn associated_pseudo_kind_plus_one(element: NodeRef) -> u8 {
+/// The element-backed pseudo-element of its shadow host that `element` stands for, as one plus its kind, or zero.
+pub(super) fn associated_pseudo_kind_plus_one(element: NodeRef) -> u8 {
     // NB: Only an element of a shadow tree stands for a pseudo-element of its shadow host.
     if !element.root().is_shadow_root() {
         return 0;
     }
-    // SAFETY: The element is live, and the call runs no script.
-    unsafe { web_css_associated_pseudo_kind_plus_one(element.cell()) }
+    associated_shadow_host_pseudo_element_plus_one(element)
 }
 
 fn set_adjustment_facts(host: &DocumentHost, element: NodeRef, facts: u32) {

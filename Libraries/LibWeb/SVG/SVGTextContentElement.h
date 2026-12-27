@@ -13,11 +13,12 @@ namespace Web::SVG {
 // https://svgwg.org/svg2-draft/text.html#InterfaceSVGTextContentElement
 class SVGTextContentElement : public SVGGraphicsElement {
     WEB_WRAPPABLE(SVGTextContentElement, SVGGraphicsElement);
+    friend struct DOM::RustElementObjectHooks;
 
 protected:
+    virtual ~SVGTextContentElement() override = default;
+    explicit SVGTextContentElement(DOM::VtableProbe);
     explicit SVGTextContentElement(DOM::RustMadePrefix);
-
-    virtual void attribute_changed(Utf16FlyString const& name, Optional<Utf16String> const& old_value, Optional<Utf16String> const& value, Optional<Utf16FlyString> const& namespace_) override;
 };
 
 }

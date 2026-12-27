@@ -158,10 +158,6 @@ private:
     void selection_was_changed(SelectionSource);
 };
 
-// NB: libweb_rust makes the elements of the internal shadow trees of form controls the elements of these pseudo-elements
-//     of their hosts with this, see Rust/src/dom/hooks.rs.
-void set_associated_shadow_host_pseudo_element(DOM::Node* element, DOM::RustFFI::ShadowHostPseudoElement);
-
 }
 
 namespace Web::DOM {

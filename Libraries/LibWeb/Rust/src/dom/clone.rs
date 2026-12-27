@@ -54,6 +54,7 @@ use crate::html::custom_element_registry::is_value;
 use crate::html::custom_element_registry::keep_custom_element_registry_null;
 use crate::html::custom_element_registry::look_up_a_custom_element_registry;
 use crate::html::custom_element_registry::set_keep_custom_element_registry_null;
+use crate::html::html_or_svg_element;
 use crate::namespace;
 use crate::stage::MainThread;
 
@@ -65,8 +66,6 @@ unsafe extern "C" {
     fn web_dom_document_run_cloning_steps(node: RawNodeRef, copy: RawNodeRef);
     /// Has `copy`, whose attributes are those of `node`, take the inline style declarations of `node`.
     fn web_dom_element_clone_inline_style(node: RawNodeRef, copy: RawNodeRef);
-    /// Has `copy`, an element that includes HTMLOrSVGOrMathMLElement, take `node`'s nonce.
-    fn web_dom_element_clone_nonce(node: RawNodeRef, copy: RawNodeRef);
 }
 
 /// Whether the children of `node`, which is cloned with the fallback registry of the scope where
@@ -92,8 +91,9 @@ fn try_clone_uncustomized_element(
     let element = node.element_prefix()?;
     // The is value, any scoped registry, the keep-registry-null flag and the nonce live in rare data.
     // SAFETY: The element is live, and C++ does not change it during these reads.
-    if element.custom_element_state.get() != CUSTOM_ELEMENT_STATE_UNCUSTOMIZED
-        || unsafe { element.has_rare_data() || element.has_inline_style() }
+    if element.core.custom_element_state() != CUSTOM_ELEMENT_STATE_UNCUSTOMIZED
+        || element.core.has_inline_style()
+        || unsafe { element.has_rare_data() }
     {
         return None;
     }
@@ -319,15 +319,16 @@ fn clone_and_append(
         //          check the style attribute it was given again, so that styles set through CSSOM survive cloning.
         if may_have_inline_style_or_nonce {
             // SAFETY: The elements are live.
-            unsafe {
-                web_dom_element_clone_inline_style(node, copy);
-                web_dom_element_clone_nonce(node, copy);
-            }
+            unsafe { web_dom_element_clone_inline_style(node, copy) };
         }
 
         // https://dom.spec.whatwg.org/#concept-node-clone
         // 3. Run any cloning steps defined for node in other applicable specifications and pass node, copy, and
         //    subtree as parameters.
+        if may_have_inline_style_or_nonce && html_or_svg_element::is_html_or_svg_or_math_ml_element(node) {
+            html_or_svg_element::cloning_steps(main_thread, node, copy);
+        }
+        // NB: The steps of the class run after the common C++ steps, even when the latter had nothing to do.
         if let Some(cloning_steps) = element_steps::cloning_steps(node.class_id()) {
             cloning_steps(main_thread, cloning, node, copy, subtree, copies)?;
         }

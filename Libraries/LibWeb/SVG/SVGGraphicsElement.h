@@ -17,11 +17,12 @@ namespace Web::SVG {
 
 class WEB_API SVGGraphicsElement : public SVGElement {
     WEB_WRAPPABLE(SVGGraphicsElement, SVGElement);
+    friend struct DOM::RustElementObjectHooks;
 
 protected:
+    virtual ~SVGGraphicsElement() override = default;
+    explicit SVGGraphicsElement(DOM::VtableProbe);
     explicit SVGGraphicsElement(DOM::RustMadePrefix);
-
-    virtual void attribute_changed(Utf16FlyString const& name, Optional<Utf16String> const& old_value, Optional<Utf16String> const& value, Optional<Utf16FlyString> const& namespace_) override;
 };
 
 }

@@ -238,7 +238,7 @@ Layout::RustFFI::FfiCaretPaint resolve_document_caret_paint(Layout::BegunRead co
     // The caret paints only while the cursor node is editable (or a mutable text control has focus), and the recorder
     // paints it only while the window has focus.
     bool cursor_is_editable = false;
-    if (auto const* text_control = as_if<HTML::FormAssociatedTextControlElement>(document.focused_area().ptr()); text_control && text_control->text_control_to_html_element().is_mutable())
+    if (auto const* text_control = as_if<HTML::FormAssociatedTextControlElement>(document.focused_area().ptr()); text_control && HTML::is_mutable(text_control->text_control_to_html_element()))
         cursor_is_editable = true;
     else
         cursor_is_editable = cursor_position->node()->is_editable_or_editing_host();
@@ -352,15 +352,7 @@ void push_highlight_pseudo_styles(DOM::Element const& element)
     if (!arena)
         return;
     Layout::RustFFI::render_state_sync_highlight_pseudo_styles(arena->host(), element.style_node_id().value(), element.style_record_identity(CSS::PseudoElement::Selection).value(), element.style_record_identity(CSS::PseudoElement::SearchText).value(), element.style_record_identity(CSS::PseudoElement::SearchTextCurrent).value(), element.style_record_identity(CSS::PseudoElement::SpellingError).value());
-    Vector<u32, 4> names;
-    Vector<u64, 4> style_records;
-    if (auto const* styles = element.custom_highlight_styles()) {
-        for (auto const& [name, style] : *styles) {
-            names.append(name.value());
-            style_records.append(style.record().value());
-        }
-    }
-    Layout::RustFFI::render_state_sync_custom_highlight_pseudo_styles(arena->host(), element.style_node_id().value(), names.span(), style_records.span());
+    DOM::RustFFI::rust_dom_element_sync_custom_highlight_styles(&element);
 }
 
 class BoxViewRepaintAccess {

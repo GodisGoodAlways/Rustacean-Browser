@@ -20,7 +20,13 @@ use crate::stage::MainThread;
 pub enum LayoutUpdateReason {
     CanvasWidthOrHeightChange,
     DefaultPreferredSizeAttributeChange,
+    // NB: The C++ HTMLVideoElement sets this reason until it moves to Rust.
+    #[allow(dead_code)]
+    HTMLVideoElementNaturalDimensionsChange,
+    ImplicitAnchorChange,
     MathMLAttributeChange,
+    SVGResourceElementAttributeChange,
+    SVGViewBoxChange,
 }
 
 /// The reasons of C++'s SetNeedsLayoutTreeUpdateReason that Rust uses.

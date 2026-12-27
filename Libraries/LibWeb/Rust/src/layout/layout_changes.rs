@@ -12,7 +12,6 @@ use super::math_formatting_context::MathAttributeFacts;
 use super::node_data::{NodeFlag, NodeSlotId};
 use super::svg_formatting_context::{FfiFloatPoint, FfiSvgTextPosition, SvgAttributeFacts};
 use super::tree_mutation::{HostCalls, HostWorkDue, OwedHostWork};
-use super::used_values::FfiCssPixelPoint;
 use crate::css::css_pixels::CssPixelPoint;
 use crate::css::style::NaturalSize;
 use crate::css::style::tree::StyleNodeID;
@@ -397,8 +396,6 @@ pub(crate) enum LayoutWrite<'a> {
     /// while the identities still name them: their synthetic pseudo-elements' boxes and their boxes' top layer
     /// placements go, and their boxes are cleared for the parent's rebuild to free. An identity of 0 names no node.
     DetachRemainingRowsForRemoval(&'a [u32]),
-    /// The row takes the derived style record `record` its layout node made.
-    AdoptDerivedNodeStyle { node: NodeSlotId, record: u64 },
     /// The anonymous rows below the row inherit its style again.
     ReinheritAnonymousDescendants { node: NodeSlotId },
     /// The anonymous boxes that give the text of a `display: contents` element its style take it again.
@@ -440,13 +437,6 @@ impl LayoutWrite<'_> {
                 for node in nodes.iter().filter_map(|&node| StyleNodeID::from_raw(node)) {
                     super::tree_builder::detach_remaining_rows_for_removal(host_calls, arena, node);
                 }
-                false
-            }
-            Self::AdoptDerivedNodeStyle { node, record } => {
-                let derived = arena.with_style_engine(|engine| {
-                    crate::css::style::layout_style::DerivedStyleRecord::pin(engine, record)
-                });
-                arena.apply_reinherited_style_record(host_calls, node, derived);
                 false
             }
             Self::ReinheritAnonymousDescendants { node } => {
@@ -643,17 +633,8 @@ pub(crate) fn set_anchor_name_elements(
     queue(host, change);
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn render_state_set_implicit_anchor_element(host: &DocumentHost, element: u32, anchor: u32) {
-    if let Some(element) = StyleNodeID::from_raw(element) {
-        queue(
-            host,
-            LayoutChange::SetImplicitAnchorElement {
-                element,
-                anchor: StyleNodeID::from_raw(anchor),
-            },
-        );
-    }
+pub(crate) fn set_implicit_anchor_element(host: &DocumentHost, element: StyleNodeID, anchor: Option<StyleNodeID>) {
+    queue(host, LayoutChange::SetImplicitAnchorElement { element, anchor });
 }
 
 pub(crate) fn set_element_scroll_offset(host: &DocumentHost, element: StyleNodeID, offset: CssPixelPoint) {
@@ -672,20 +653,16 @@ pub(crate) fn set_writing_suggestion(host: &DocumentHost, text: Option<StyleNode
     queue(host, LayoutChange::SetWritingSuggestion(suggestion));
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn render_state_set_pseudo_element_scroll_offset(
+pub(crate) fn set_pseudo_element_scroll_offset(
     host: &DocumentHost,
-    generator: u32,
+    generator: StyleNodeID,
     generated_for: u8,
-    offset: FfiCssPixelPoint,
+    offset: CssPixelPoint,
 ) {
-    let Some(generator) = StyleNodeID::from_raw(generator) else {
-        return;
-    };
     let change = LayoutChange::SetPseudoElementScrollOffset {
         generator,
         generated_for,
-        offset: offset.into(),
+        offset,
     };
     host.note_scrolled_since_layout_update();
     queue(host, change);

@@ -838,7 +838,6 @@ bool HTMLInputElement::input_type_changed(TypeAttributeState new_state)
     //     none of them can record a state change while the element is not connected.
     if (is_connected())
         CSS::StyleEngineFFI::style_engine_invalidate_after_focused_element_keyboard_input_change(&document());
-    clear_element_reference_pseudo_elements();
     auto should_materialize_shadow_tree = shadow_root() || installed_style_needs_shadow_tree();
     return should_materialize_shadow_tree;
 }
@@ -847,11 +846,6 @@ bool HTMLInputElement::installed_style_needs_shadow_tree() const
 {
     auto const& style = installed_style();
     return style && !has_flag(style.dependency_flags(), CSS::StyleRecordDependencyFlag::InDisplayNoneSubtree);
-}
-
-void HTMLInputElement::computed_properties_changed()
-{
-    DOM::RustFFI::rust_html_input_shadow_tree_step(this, DOM::RustFFI::InputShadowTreeStep::ComputedPropertiesChanged, installed_style_needs_shadow_tree());
 }
 
 // https://html.spec.whatwg.org/multipage/input.html#attr-input-src
@@ -996,7 +990,7 @@ void HTMLInputElement::update_radio_button_group_registration()
 
 void HTMLInputElement::run_cxx_insertion_steps()
 {
-    HTMLElement::run_cxx_insertion_steps();
+    // NB: The HTML element insertion steps run in Rust, see Rust/src/html/html_element.rs.
 
     // NB: The user-agent shadow tree is rendering state. It is created when a style update installs a style that gives
     //     the connected control a box, see installed_style_needs_shadow_tree(). Creating it in the insertion steps
@@ -1015,16 +1009,14 @@ void HTMLInputElement::run_cxx_insertion_steps()
     CSS::Invalidation::invalidate_style_after_placeholder_shown_change(*this);
 }
 
-void HTMLInputElement::run_cxx_removing_steps(IsSubtreeRoot is_subtree_root, DOM::Node* old_ancestor, DOM::Node& old_root)
+void HTMLInputElement::run_cxx_removing_steps(IsSubtreeRoot, DOM::Node*, DOM::Node&)
 {
     close_data_list_suggestions();
-    HTMLElement::run_cxx_removing_steps(is_subtree_root, old_ancestor, old_root);
     update_radio_button_group_registration();
 }
 
-void HTMLInputElement::run_cxx_moving_steps(IsSubtreeRoot is_subtree_root, DOM::Node* old_ancestor)
+void HTMLInputElement::run_cxx_moving_steps(IsSubtreeRoot, DOM::Node*)
 {
-    HTMLElement::run_cxx_moving_steps(is_subtree_root, old_ancestor);
     update_radio_button_group_registration();
 }
 
@@ -1196,14 +1188,7 @@ void HTMLInputElement::set_is_open(bool is_open)
 
 bool HTMLInputElement::is_mutable() const
 {
-    return
-        // https://html.spec.whatwg.org/multipage/input.html#the-input-element:concept-fe-mutable-3
-        // A select element that is not disabled is mutable.
-        enabled()
-
-        // https://html.spec.whatwg.org/multipage/input.html#the-readonly-attribute:concept-fe-mutable
-        // The readonly attribute is a boolean attribute that controls whether or not the user can edit the form control. When specified, the element is not mutable.
-        && !(has_attribute(AttributeNames::readonly) && is_allowed_to_be_readonly());
+    return DOM::RustFFI::rust_dom_is_class_mutable(this);
 }
 
 }

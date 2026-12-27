@@ -5,16 +5,12 @@
  */
 
 #include <AK/Utf16String.h>
-#include <LibWeb/CSS/CSSStyleProperties.h>
-#include <LibWeb/CSS/StylePropertyMap.h>
-#include <LibWeb/DOM/DOMTokenList.h>
 #include <LibWeb/DOM/Element.h>
+#include <LibWeb/DOM/ElementRareData.h>
 #include <LibWeb/DOM/ShadowRoot.h>
 #include <LibWeb/Geometry/DOMRect.h>
 #include <LibWeb/HTML/CustomElements/CustomElementRegistry.h>
 #include <LibWeb/HTML/HTMLElement.h>
-#include <LibWeb/MathML/MathMLElement.h>
-#include <LibWeb/SVG/SVGElement.h>
 #include <LibWeb/WebIDL/Promise.h>
 
 // NB: The engine functions that the Rust bindings of the members of Element and HTMLElement that query the layout
@@ -29,40 +25,13 @@ enum class ElementMetric : u8 {
     CurrentCSSZoom,
 };
 
-// The objects of an element that web_dom_element_object() reads or makes.
-enum class ElementObject : u8 {
-    ClassList,
-};
-
-// The objects of an HTML, SVG or MathML element that web_html_or_svg_element_object() reads.
-enum class HTMLOrSVGObject : u8 {
-    Dataset,
-    Style,
-    AttributeStyleMap,
-};
-
-// NB: Runs the callback with the element as the element class that includes the HTMLOrSVGOrMathMLElement mixin.
-template<typename Callback>
-static decltype(auto) visit_html_or_svg_or_mathml_element(Element& element, Callback callback)
-{
-    if (auto* html_element = as_if<HTML::HTMLElement>(element))
-        return callback(*html_element);
-    if (auto* svg_element = as_if<SVG::SVGElement>(element))
-        return callback(*svg_element);
-    return callback(as<MathML::MathMLElement>(element));
-}
-
 extern "C" {
 
 // Called by Bindings/Rust/src/css/css.rs and Bindings/Rust/src/html/html_element.rs.
 double web_dom_element_metric(Element*, ElementMetric);
 Element* web_html_element_scroll_parent(HTML::HTMLElement*);
 FlatPtr web_html_element_get_the_text(HTML::HTMLElement*);
-void* web_dom_element_object(Element*, ElementObject);
 void web_dom_element_request_fullscreen(Element*, WebIDL::Promise*);
-void* web_html_or_svg_element_object(Element*, HTMLOrSVGObject);
-FlatPtr web_html_or_svg_element_nonce(Element*);
-void web_html_or_svg_element_set_nonce(Element*, FlatPtr);
 
 double web_dom_element_metric(Element* element, ElementMetric metric)
 {
@@ -79,21 +48,12 @@ double web_dom_element_metric(Element* element, ElementMetric metric)
 
 Element* web_html_element_scroll_parent(HTML::HTMLElement* element)
 {
-    return element->scroll_parent().ptr();
+    return HTML::scroll_parent(*element).ptr();
 }
 
 FlatPtr web_html_element_get_the_text(HTML::HTMLElement* element)
 {
-    return element->inner_text().to_raw_leaked();
-}
-
-void* web_dom_element_object(Element* element, ElementObject which)
-{
-    switch (which) {
-    case ElementObject::ClassList:
-        return element->class_list().ptr();
-    }
-    VERIFY_NOT_REACHED();
+    return HTML::get_the_text_steps(*element).to_raw_leaked();
 }
 
 void web_dom_element_request_fullscreen(Element* element, WebIDL::Promise* promise)
@@ -101,31 +61,6 @@ void web_dom_element_request_fullscreen(Element* element, WebIDL::Promise* promi
     if (!promise)
         return element->webkit_request_fullscreen();
     element->request_fullscreen(promise);
-}
-
-void* web_html_or_svg_element_object(Element* element, HTMLOrSVGObject which)
-{
-    // NB: Script cannot reach the elements of a user agent shadow tree, which are exempt from the check.
-    RustFFI::rust_dom_element_check_awaiting_style_attribute(element);
-    switch (which) {
-    case HTMLOrSVGObject::Dataset:
-        return visit_html_or_svg_or_mathml_element(*element, [](auto& element) { return element.dataset().ptr(); });
-    case HTMLOrSVGObject::Style:
-        return element->style().ptr();
-    case HTMLOrSVGObject::AttributeStyleMap:
-        return element->attribute_style_map().ptr();
-    }
-    VERIFY_NOT_REACHED();
-}
-
-FlatPtr web_html_or_svg_element_nonce(Element* element)
-{
-    return visit_html_or_svg_or_mathml_element(*element, [](auto& element) { return element.nonce().to_raw_leaked(); });
-}
-
-void web_html_or_svg_element_set_nonce(Element* element, FlatPtr nonce)
-{
-    visit_html_or_svg_or_mathml_element(*element, [&](auto& element) { element.set_nonce(Utf16String::from_raw(nonce)); });
 }
 }
 

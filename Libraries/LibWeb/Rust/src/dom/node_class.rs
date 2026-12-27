@@ -82,7 +82,7 @@ impl NodeClassId {
     }
 
     /// The subtree name filter bits of the local names that the attribute change steps of the C++ class act on for an
-    /// attribute without a namespace, beyond those of every element and every HTML element: all of them, but for a
+    /// attribute without a namespace, beyond those of every element: all of them, but for a
     /// class that lists the names, see GC::CellConstructionHook in DOM/Node.h. A name whose bit is not set is surely
     /// none of those, while a name whose bit is set may be one.
     #[inline(always)]
@@ -109,13 +109,13 @@ impl NodeClassId {
 }
 
 // The steps of a class of nodes, a bit each in the class's entry of ladybird_dom_node_class_steps, which say whether
-// the C++ class has steps beyond those of DOM::Node, DOM::Element and HTML::HTMLElement, which libweb_rust knows to do
-// nothing for some nodes, or knows otherwise. DOM/NodeClassSteps.cpp works them out from the overrides of each class
+// the C++ class has steps beyond those of DOM::Node and DOM::Element, which libweb_rust knows to do nothing for some
+// nodes, or knows otherwise. DOM/NodeClassSteps.cpp works them out from the overrides of each class
 // as it compiles.
 //
 // CLASS_STEPS holds the same bits for the steps a class has in C++ or in Rust, the latter from the steps Rust runs for
 // the class, see element_steps.rs. A form-associated class has the steps of a form-associated element there, which
-// HTML::HTMLElement runs. Where a step does nothing for a class without one, a single test of its bit there
+// html/html_element.rs runs. Where a step does nothing for a class without one, a single test of its bit there
 // tells, whichever language would run the step.
 
 /// Whether the class has insertion steps of its own, or is form-associated.
@@ -141,11 +141,7 @@ pub const NODE_CLASS_HAS_ATTRIBUTE_CHANGE_STEPS: u16 = 1 << 4;
 pub(super) const NODE_CLASS_HAS_ACTIVATION_BEHAVIOR: u16 = 1 << 5;
 /// Whether the class has children changed steps beyond those of every element, which steps.rs knows.
 /// https://dom.spec.whatwg.org/#concept-node-children-changed-ext
-pub(super) const NODE_CLASS_HAS_CHILDREN_CHANGED_STEPS: u16 = 1 << 6;
-/// Whether the C++ class has presentational hints beyond those of every element, which C++ maps as it collects them,
-/// see element_steps.rs.
-/// https://html.spec.whatwg.org/multipage/rendering.html#presentational-hints
-pub const NODE_CLASS_HAS_PRESENTATIONAL_HINTS: u16 = 1 << 7;
+pub const NODE_CLASS_HAS_CHILDREN_CHANGED_STEPS: u16 = 1 << 6;
 /// Whether the C++ class works out the box its elements ask for, which C++ does as layout asks for it, see
 /// element_steps.rs.
 pub const NODE_CLASS_HAS_BOX_KIND: u16 = 1 << 8;
@@ -161,9 +157,6 @@ pub(super) const NODE_CLASS_HAS_ID_OR_CLASS_CHANGE_STEPS: u16 = 1 << 11;
 /// Whether any of the class's attribute change steps can do work on a newly created element
 /// that has no parent yet.
 pub(super) const NODE_CLASS_HAS_PARENTLESS_ATTRIBUTE_CHANGE_STEPS: u16 = 1 << 12;
-
-/// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-fe-mutable
-pub const NODE_CLASS_HAS_MUTABILITY: u16 = 1 << 14;
 
 #[cfg(not(test))]
 unsafe extern "C" {

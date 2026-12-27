@@ -32,11 +32,15 @@ crate::stage::main_thread_ffi_entries!(without_host);
 pub(crate) enum LayoutTreeRebuild {
     UseElementShadowTree = 0,
     ResourceContentChange = 1,
+    ConditionalProcessingAttributeChange = 2,
+    ResourceElementRemoved = 3,
 }
 
 unsafe extern "C" {
     /// Has the layout tree of `element` rebuilt for `reason`.
     pub(crate) fn web_svg_request_layout_tree_rebuild(element: RawNodeRef, reason: LayoutTreeRebuild);
+    /// Has the layout of `element` updated for a change to a style attribute.
+    pub(crate) fn web_svg_request_layout_update(element: RawNodeRef);
 }
 
 /// The IDs of the resources that the style of an element names: its markers, and the masks and the clip path of its CSS

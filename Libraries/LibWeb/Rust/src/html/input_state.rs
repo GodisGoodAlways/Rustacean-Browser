@@ -762,6 +762,11 @@ pub(crate) fn is_mutable(main_thread: &MainThread<'_>, input: NodeRef, facts: u3
             && has_attribute(as_element(main_thread, input), ak::fly_string_raw!("readonly")))
 }
 
+/// Whether `input` is mutable, as the element's class step answers.
+pub(crate) fn is_mutable_step(main_thread: &MainThread<'_>, input: NodeRef) -> bool {
+    is_mutable(main_thread, input, facts(type_state(input)))
+}
+
 /// https://html.spec.whatwg.org/multipage/input.html#file-upload-state-(type%3Dfile)%3Asuffering-from-being-missing
 /// https://html.spec.whatwg.org/multipage/interaction.html#focusable-area
 pub(crate) fn is_focusable(main_thread: &mut MainThread<'_>, input: NodeRef) -> bool {

@@ -10,21 +10,19 @@
 pub(crate) mod math_ml_anchor_element;
 pub(crate) mod presentational_hints;
 
-use ak::Utf16StringUnits;
-
 use crate::css::parser::value_parser::parse_attribute_as_css_type;
 use crate::css::style_compute::{absolute_length_to_px, em_length_unit, ex_length_unit, length_unit_is_absolute};
 use crate::css::style_value::StyleValueData;
 use crate::css::value_codes::VALUE_TYPE_LENGTH_PERCENTAGE;
-use crate::dom::attributes::changed_attribute_value;
 use crate::dom::cssom_view::host_of;
 use crate::dom::element::Element;
-use crate::dom::event_handlers::{EventHandlerContentAttributes, element_event_handler_attribute_changed};
+use crate::dom::event_handlers::global_event_handler_attribute_change_steps;
 use crate::dom::layout_invalidation::{LayoutUpdateReason, set_needs_layout_update};
 use crate::dom::node::{Node, NodeCell};
 use crate::dom::node_ref::NodeRef;
 use crate::dom::qualified_name::QualifiedNameImpl;
 use crate::dom::strings::BorrowedString;
+use crate::html::html_or_svg_element;
 use crate::html::microsyntaxes::code_units;
 use crate::html::presentational_hints::{attribute, in_quirks_mode};
 use crate::layout::layout_changes::set_math_attribute_facts;
@@ -110,17 +108,8 @@ pub(crate) fn attribute_change_steps(
     }
     let local_name = name.local_name().raw_identity();
 
-    // https://html.spec.whatwg.org/multipage/webappapis.html#event-handler-attributes:concept-element-attributes-change-ext
-    if matches!(name.local_name().units(), Utf16StringUnits::Ascii(units) if units.starts_with(b"on")) {
-        let value = changed_attribute_value(main_thread, element, name, |value| value.raw());
-        element_event_handler_attribute_changed(
-            main_thread,
-            element,
-            EventHandlerContentAttributes::Global,
-            local_name,
-            value,
-        );
-    }
+    html_or_svg_element::attribute_change_steps(main_thread, element, name);
+    global_event_handler_attribute_change_steps(main_thread, element, name);
 
     if value_changed && layout_reads_attribute(local_name) {
         if let Some(host) = host_of(main_thread, element) {

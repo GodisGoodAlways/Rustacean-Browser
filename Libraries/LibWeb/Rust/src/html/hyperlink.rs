@@ -48,7 +48,8 @@ use crate::dom::strings::BorrowedString;
 use crate::dom::strings::StringField;
 use crate::dom::trace::WrappableMember;
 use crate::dom::tree::for_each_shadow_including_descendant;
-use crate::html::focus::{is_html_element_focusable, meets_focusable_area_rendering_requirements};
+use crate::html::focus::is_html_element_focusable;
+use crate::html::focus::meets_focusable_area_rendering_requirements;
 use crate::html::hover_link::update_hover_link;
 use crate::html::microsyntaxes::code_units;
 use crate::html::microsyntaxes::parse_list_of_floating_point_numbers;
@@ -847,7 +848,9 @@ pub(crate) fn attribute_change_steps(
     if element.class_id() == NodeClassId::HTMLAreaElement
         && (local_name == ak::fly_string_raw!("coords") || local_name == ak::fly_string_raw!("shape"))
     {
-        hooks::area_shape_changed(main_thread, element);
+        if element.document_core().focused_area() == Some(element) {
+            hooks::repaint_images_associated_with_area(main_thread, element);
+        }
         element
             .read(main_thread)
             .document_core()

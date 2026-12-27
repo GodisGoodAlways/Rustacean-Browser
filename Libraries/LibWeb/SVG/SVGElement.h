@@ -6,73 +6,24 @@
 
 #pragma once
 
-#include <LibGC/Weak.h>
-#include <LibWeb/CSS/PresentationalHint.h>
 #include <LibWeb/DOM/Element.h>
 #include <LibWeb/Export.h>
-#include <LibWeb/HTML/GlobalEventHandlers.h>
-#include <LibWeb/HTML/HTMLOrSVGOrMathMLElement.h>
-#include <LibWeb/Namespace.h>
-#include <LibWeb/SVG/AttributeNames.h>
-#include <LibWeb/SVG/SVGLength.h>
 
 namespace Web::SVG {
 
-class WEB_API AK_COMPACT_EMPTY_BASES SVGElement
-    : public DOM::Element
-    , public HTML::HTMLOrSVGOrMathMLElement<SVGElement> {
+class WEB_API SVGElement : public DOM::Element {
     WEB_WRAPPABLE(SVGElement, DOM::Element);
-
-public:
-    Gfx::Size<double> viewport_size_for_percentage_resolution(Layout::BegunRead const& read);
-
-    // Republishes the element's parsed attributes to the layout node arena, which is where a running
-    // layout pass reads them.
-    void publish_svg_attribute_facts();
-
-    bool is_resource_element() const;
-    bool is_referenceable_in_display_none_subtree() const;
-
-    virtual bool is_presentational_hint(Utf16FlyString const&) const final override;
-    virtual void apply_presentational_hints(Vector<CSS::StyleProperty>&) const final override;
-    virtual bool publishes_presentational_hints_on_arrival() const final override { return true; }
-    virtual Vector<CSS::PresentationalHint>* own_published_presentational_hint_properties() const final override { return &m_published_presentational_hint_properties; }
-    Vector<CSS::StyleProperty> const& presentation_attribute_style() const;
-    void publish_presentation_attribute_style();
-
-    void register_resource_box_referencing_element(Badge<DOM::CommitMessages>, DOM::Element&);
-    void mark_resource_box_referencing_elements_for_content_change();
-    void update_boxes_clipped_by_enclosing_clip_path_after_style_change(Layout::BegunRead const&, CSS::InstalledStyle const& old_style, CSS::InstalledStyle const& new_style);
-    void note_svg_paint_resource_description_may_have_changed();
-
-    RefPtr<CSS::StyleValue const> parse_presentation_attribute(CSS::PropertyID, Utf16View) const;
+    friend struct DOM::RustElementObjectHooks;
 
 protected:
+    explicit SVGElement(DOM::VtableProbe);
     explicit SVGElement(DOM::RustMadePrefix);
-    virtual void visit_edges(Cell::Visitor&) override;
+    virtual ~SVGElement() override = default;
 
-    virtual void attribute_changed(Utf16FlyString const& name, Optional<Utf16String> const& old_value, Optional<Utf16String> const& value, Optional<Utf16FlyString> const& namespace_) override;
     virtual void adopted_from(DOM::Document&) override;
     virtual void run_cxx_insertion_steps() override;
     virtual void run_cxx_removing_steps(IsSubtreeRoot, Node* old_ancestor, Node& old_root) override;
     virtual void run_cxx_moving_steps(IsSubtreeRoot, Node* old_ancestor) override;
-    virtual void prepare_for_style_computation() override;
-    virtual void initialize_element() override;
-    bool describes_svg_paint_resource() const;
-    void mark_resource_box_referencing_elements_for_layout_tree_update();
-    void mark_resource_box_referencing_elements_for_layout_update();
-
-private:
-    void update_presentation_attribute_style(Utf16FlyString const& name, Optional<Utf16String> const& value, Optional<Utf16FlyString> const& namespace_);
-
-    mutable Optional<Vector<CSS::StyleProperty>> m_presentation_attribute_style;
-    mutable Vector<CSS::PresentationalHint> m_published_presentational_hint_properties;
-
-    // Elements whose layout subtrees contain a <mask>, <clipPath>, or <pattern> resource box built
-    // from this element. Their subtrees must be rebuilt when this element is removed, since resource
-    // boxes are not attached under this element's own layout position.
-    // NB: Behind a pointer, as only the few elements that resource boxes are built from ever have any.
-    OwnPtr<Vector<GC::Weak<DOM::Element>>> m_resource_box_referencing_elements;
 };
 
 }

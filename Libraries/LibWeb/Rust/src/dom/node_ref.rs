@@ -40,6 +40,7 @@ use super::attr::NamedNodeMapCore;
 use super::element_core::ElementCore;
 use super::element_objects::HTMLElementObjectWithPayload;
 use super::element_objects::RustPayload;
+use super::element_objects::SVGElementObject;
 use super::event_target::EventTargetRef;
 use super::mutation_observers::RareDataField;
 use super::node::Node;
@@ -78,6 +79,7 @@ use super::slots::is_slot;
 use crate::animations::element_animations::ElementAnimations;
 use crate::css::style::tree::StyleNodeID;
 use crate::stage::MainThread;
+use crate::svg::svg_element::SvgElementState;
 
 /// A node held by code that changes the DOM, valid across tree changes, allocation and script for as long as it is
 /// held on the stack. See the module documentation for the rules it keeps.
@@ -227,7 +229,7 @@ impl NodeRef {
 
     /// The node's rare data field, which C++ writes as it allocates the rare data.
     #[inline(always)]
-    pub(super) fn rare_data(&self) -> &RareDataField {
+    pub(crate) fn rare_data(&self) -> &RareDataField {
         // SAFETY: Every node starts with a NodePrefix, which Node.h asserts, and the node is alive for as long as the
         //         reference is held.
         &unsafe { prefix_of::<NodePrefix, _>(self.pinned_cell()) }.rare_data
@@ -611,8 +613,19 @@ impl NodeRef {
         if !self.class_id().is_a(NodeClassId::HTMLElement) {
             return None;
         }
-        // SAFETY: Every HTML element starts with an HTMLElementPrefix, which HTMLElement.cpp asserts.
+        // SAFETY: Every HTML element starts with an HTMLElementPrefix, which ElementObjects.cpp asserts.
         Some(unsafe { prefix_of::<HTMLElementPrefix, _>(self.pinned_cell()) })
+    }
+
+    /// The state of an SVG element, read for as long as the reference is borrowed, or none for a node that is no SVG
+    /// element.
+    #[inline(always)]
+    pub(crate) fn svg_element_state(&self) -> Option<&SvgElementState> {
+        if !self.class_id().is_a(NodeClassId::SVGElement) {
+            return None;
+        }
+        // SAFETY: The node is an SVG element.
+        Some(unsafe { SVGElementObject::state_at(self.pinned_cell().cast()) })
     }
 
     /// The core of a slot, read for as long as the reference is borrowed, during which nothing may call into C++, or

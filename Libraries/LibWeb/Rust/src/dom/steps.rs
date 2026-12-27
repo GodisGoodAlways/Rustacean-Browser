@@ -14,10 +14,10 @@
 //! When none of that changes either, the steps are skipped. The editable flag, which the cores keep, is written here
 //! instead.
 //!
-//! The steps are those of node.rs, element.rs and the C++ classes that still have them (HTML::HTMLElement,
-//! SVG::SVGElement and MathML::MathMLElement). The steps a class adds of its own, or that a form-associated, body or
-//! frameset element has, its NODE_CLASS_HAS_* bits say (see node_class.rs), which DOM/NodeClassSteps.cpp works out from
-//! the class's overrides, and where it also makes sure that character data and doctypes add none. A form-associated custom element has ELEMENT_IS_FORM_ASSOCIATED_CUSTOM. What the steps do for a
+//! The steps are those of DOM::Node, DOM::Element and html/html_element.rs. The steps a class adds of its own, or that a
+//! form-associated, body or frameset element has, its NODE_CLASS_HAS_* bits say (see node_class.rs), which
+//! DOM/NodeClassSteps.cpp works out from the class's overrides, and where it also makes sure that character data and
+//! doctypes add none. A form-associated custom element has ELEMENT_IS_FORM_ASSOCIATED_CUSTOM. What the steps do for a
 //! node that is not connected, and why that is nothing under the conditions below:
 //!
 //! - What node::insertion_steps() records for the style engine and the page, and the paint facts it publishes, are for a
@@ -32,15 +32,13 @@
 //!   the styles of the element and its synthetic pseudo-elements. An element only takes a style while it has an identity
 //!   in the style engine, and drops it in the removing steps that run as it disconnects. Fullscreen elements and the
 //!   animations it plays or cancels are connected.
-//! - HTMLElement::run_cxx_insertion_steps() also makes the subtree inert if the nearest HTML element of the parent is
-//!   inert. HTMLElement::run_cxx_removing_steps() only recomputes inertness for an inert element. A popover that shows
-//!   is connected.
-//! - node::moving_steps() recomputes the editable flag and the blocking wheel event handler state as
-//!   node::insertion_steps() does, and publishes the paint facts of a node with an identity in the style engine.
-//!   element::moving_steps() does its work for a connected element, a shadow host, and the element a move starts from,
-//!   whose subtree's form-associated elements it repositions in their forms. HTMLElement::run_cxx_moving_steps() makes
-//!   an element inert, or no longer inert, where it is not inert and the nearest HTML element of its new parent is, or
-//!   the other way around.
+//! - The insertion steps of an HTML element also make it inert if the nearest HTML element of the parent is inert. Its
+//!   removing steps only recompute inertness for an inert element. A popover that shows is connected.
+//! - Node::moved_from() recomputes the editable flag and the blocking wheel event handler state as Node::inserted()
+//!   does, and publishes the paint facts of a node with an identity in the style engine. Element::moved_from() does
+//!   its work for a connected element, a shadow host, and the element a move starts from, whose subtree's
+//!   form-associated elements it repositions in their forms. The moving steps of an HTML element make it inert, or no
+//!   longer inert, where it is not inert and the nearest HTML element of its new parent is, or the other way around.
 //! - What runs the steps also enqueues custom element reactions for connected elements, see insert.rs and remove.rs, and
 //!   cancels the animations of elements the style engine tracked, which are connected.
 
@@ -155,7 +153,7 @@ fn can_skip_temporary_fragment(node: NodeRef) -> bool {
     };
     let class = node.class_id();
     if matches!(class, NodeClassId::HTMLSlotElement | NodeClassId::HTMLFormElement)
-        || prefix.element.custom_element_state.get() != CUSTOM_ELEMENT_STATE_UNCUSTOMIZED
+        || prefix.element.core.custom_element_state() != CUSTOM_ELEMENT_STATE_UNCUSTOMIZED
         || !element_steps_do_nothing(
             node,
             None,
@@ -201,7 +199,7 @@ pub(super) fn insertion_steps_do_nothing(node: NodeRef) -> bool {
         // A detached button or input resets its form owner to its nearest form ancestor, even with a form
         // attribute. With neither an owner nor a form ancestor there is no change. Neither the control nor
         // its fieldsets can publish validity or placeholder state while detached. A radio button still has to
-        // join its group. See HTMLElement::run_cxx_insertion_steps() and HTMLInputElement::run_cxx_insertion_steps().
+        // join its group. See the insertion steps in html_element.rs and html_input_element.rs.
         if node.class_id().steps() & NODE_CLASS_HAS_INSERTION_STEPS != 0
             && (!is_unowned_control_outside_radio_group(node)
                 || has_ancestor_of_class(node, &[NodeClassId::HTMLFormElement]))
@@ -414,7 +412,7 @@ pub(super) fn connecting_element_insertion_steps_do_nothing(
     if (element_flags & ELEMENT_USES_DOCUMENT_GLOBAL_CUSTOM_ELEMENT_REGISTRY == 0
         && look_up_a_custom_element_registry(node).is_some())
         || element_flags & ELEMENT_IS_FORM_ASSOCIATED_CUSTOM != 0
-        || prefix.element.custom_element_state.get() != CUSTOM_ELEMENT_STATE_UNCUSTOMIZED
+        || prefix.element.core.custom_element_state() != CUSTOM_ELEMENT_STATE_UNCUSTOMIZED
         || prefix.content_editable_state() != CONTENT_EDITABLE_STATE_INHERIT
     {
         return false;
@@ -474,9 +472,9 @@ pub(super) fn removing_steps_do_nothing(node: NodeRef, parent: NodeRef, parent_r
     true
 }
 
-/// Finish removing an HTML element below the removed root where we can account for all its steps.
-/// The node has already been disconnected. Only the root checks for a pointer lock target in the subtree.
-/// Keep in sync with node::removing_steps(), element::removing_steps() and HTMLElement::run_cxx_removing_steps().
+/// Finish removing an HTML element where we can account for all its steps.
+/// The node has already been disconnected. A subtree root arrives here only from a connected tree.
+/// Keep in sync with Node::removed_from(), Element::removed_from() and removing_steps() in html_element.rs.
 /// https://dom.spec.whatwg.org/#concept-node-remove-ext
 #[inline]
 pub(super) fn try_finish_descendant_removing_steps(

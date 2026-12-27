@@ -12,8 +12,14 @@ namespace Web::SVG {
 
 class SVGAnimationElement : public SVGElement {
     WEB_WRAPPABLE(SVGAnimationElement, SVGElement);
+    friend struct DOM::RustElementObjectHooks;
 
 protected:
+    virtual ~SVGAnimationElement() override = default;
+    explicit SVGAnimationElement(DOM::VtableProbe probe)
+        : SVGElement(probe)
+    {
+    }
     explicit SVGAnimationElement(DOM::RustMadePrefix prefix)
         : SVGElement(prefix)
     {

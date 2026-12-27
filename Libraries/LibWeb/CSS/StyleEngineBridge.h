@@ -21,7 +21,6 @@
 #include <LibGC/Ptr.h>
 #include <LibGC/RootVector.h>
 #include <LibURL/URL.h>
-#include <LibWeb/CSS/ParkedRandomBaseValues.h>
 #include <LibWeb/CSS/PseudoClass.h>
 #include <LibWeb/CSS/StyleEngineIdentifiers.h>
 #include <LibWeb/CSS/StyleRecordID.h>
@@ -125,11 +124,6 @@ public:
 
     void visit_edges(GC::Cell::Visitor&);
 
-    // The random base values of the keys that name an element whose style node this was, which the element keeps while
-    // it has none, and gives to the style node it gets next.
-    [[nodiscard]] ParkedRandomBaseValues park_element_random_base_values(StyleNodeID);
-    void unpark_element_random_base_values(StyleNodeID, ParkedRandomBaseValues);
-
     // The document's style node identities are minted here, without asking the engine, and the engine is told of each
     // mint ahead of anything recorded about its node. Identity 0 is never minted; it means "no node".
     StyleNodeID mint_style_node();
@@ -143,9 +137,6 @@ public:
     // continuation semantics.
     void set_element_inline_style_properties(StyleNodeID node, Parser::ValueParserFFI::DeclarationBlock const*);
     void set_element_presentational_hint_properties(StyleNodeID node, StyleEngineFFI::FfiElementDeclarationKind, ReadonlySpan<PresentationalHint>);
-    // Install the record of a style the host made outside the engine, such as a layout node's, which holds every
-    // computed group. Nothing holds the record until the caller pins it.
-    [[nodiscard]] StyleRecordID install_host_style_record(Layout::BegunRead const& read, ReadonlySpan<void const*> payloads, ComputedValuesFFI::InheritedSetValues inherited, ComputedValuesFFI::ResetBits reset, u64 custom_property_environment, u64 counter_style_environment_identity, void const* source_record, void const* custom_property_store);
 
     // Interns one selector-mentioned name and returns its process-global atom, retained by this
     // document.

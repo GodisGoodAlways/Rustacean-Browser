@@ -14,8 +14,11 @@ namespace Web::SVG {
 // https://svgwg.org/svg2-draft/text.html#InterfaceSVGTextPositioningElement
 class SVGTextPositioningElement : public SVGTextContentElement {
     WEB_WRAPPABLE(SVGTextPositioningElement, SVGTextContentElement);
+    friend struct DOM::RustElementObjectHooks;
 
 protected:
+    virtual ~SVGTextPositioningElement() override = default;
+    explicit SVGTextPositioningElement(DOM::VtableProbe);
     explicit SVGTextPositioningElement(DOM::RustMadePrefix);
 };
 

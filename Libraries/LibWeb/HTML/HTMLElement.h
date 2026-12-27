@@ -6,7 +6,7 @@
 
 #pragma once
 
-#include <AK/HashMap.h>
+#include <AK/Array.h>
 #include <AK/Optional.h>
 #include <AK/Utf16FlyString.h>
 #include <AK/Utf16View.h>
@@ -16,7 +16,6 @@
 #include <LibWeb/HTML/EventNames.h>
 #include <LibWeb/HTML/FormAssociatedElement.h>
 #include <LibWeb/HTML/GlobalEventHandlers.h>
-#include <LibWeb/HTML/HTMLOrSVGOrMathMLElement.h>
 #include <LibWeb/HTML/TokenizedFeatures.h>
 
 namespace Web::HTML {
@@ -25,19 +24,10 @@ namespace Web::HTML {
 // DOM::RustFFI::HTML_ELEMENT_* bit each. See Rust/src/dom/element_kind_facts.rs.
 extern "C" WEB_API Array<u8, DOM::node_class_id_count> const ladybird_html_element_categories;
 
-// https://html.spec.whatwg.org/multipage/interaction.html#attr-contenteditable
-enum class ContentEditableState : u8 {
-    True,
-    False,
-    PlaintextOnly,
-    Inherit,
-};
-
 // NB: libweb_rust defines, allocates and destroys every element whose class is HTMLElement, see
 //     Rust/src/dom/element_objects.rs. Its subclasses with members of their own C++ allocates.
 class WEB_API AK_COMPACT_EMPTY_BASES HTMLElement
     : public DOM::Element
-    , public HTML::HTMLOrSVGOrMathMLElement<HTMLElement>
     , public FormAssociatedElement {
     WEB_WRAPPABLE(HTMLElement, DOM::Element);
 
@@ -46,7 +36,6 @@ public:
 
     // https://html.spec.whatwg.org/multipage/interaction.html#dom-iscontenteditable
     bool is_content_editable() const { return is_editable_or_editing_host(); }
-    ContentEditableState content_editable_state() const { return static_cast<ContentEditableState>(m_html_element_state & DOM::RustFFI::HTML_ELEMENT_STATE_CONTENT_EDITABLE_MASK); }
 
     Utf16String inner_text();
 
@@ -60,7 +49,6 @@ public:
     //     built on, see Rust/src/html/html_element.rs.
     // https://html.spec.whatwg.org/multipage/interaction.html#dom-spellcheck
     bool spellcheck() const;
-    // https://html.spec.whatwg.org/multipage/interaction.html#dom-writingsuggestions
 
     using AutocorrectionState = DOM::RustFFI::AutocorrectionState;
     // https://html.spec.whatwg.org/multipage/interaction.html#used-autocorrection-state
@@ -87,10 +75,9 @@ public:
         return is_form_associated_custom_element();
     }
 
+    // https://html.spec.whatwg.org/multipage/forms.html#dom-lfe-labels
+    // NB: libweb_rust keeps the cached NodeList in the rare data of the element, see Rust/src/html/label.rs.
     GC::Ptr<DOM::NodeList> labels();
-
-    // Has the painted output of this form-associated element follow its disabled state, which may have changed.
-    void disabled_state_may_have_changed();
 
     // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-fe-value
     // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-fe-optional-value
@@ -103,15 +90,12 @@ public:
     // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#mutability
     virtual bool is_mutable() const { return true; }
 
-    virtual void run_cxx_removing_steps(IsSubtreeRoot, Node* old_ancestor, Node& old_root) override;
-    virtual void run_cxx_moving_steps(IsSubtreeRoot, Node* old_ancestor) override;
-
     enum class PopoverVisibilityState : u8 {
         Hidden,
         Showing,
     };
     // NB: libweb_rust writes the popover visibility state, see Rust/src/html/popover.rs.
-    PopoverVisibilityState popover_visibility_state() const { return (m_html_element_state & DOM::RustFFI::HTML_ELEMENT_STATE_POPOVER_SHOWING) ? PopoverVisibilityState::Showing : PopoverVisibilityState::Hidden; }
+    PopoverVisibilityState popover_visibility_state() const { return (html_element_state() & DOM::RustFFI::HTML_ELEMENT_STATE_POPOVER_SHOWING) ? PopoverVisibilityState::Showing : PopoverVisibilityState::Hidden; }
 
     bool is_inert() const { return has_element_core_flag(DOM::RustFFI::ELEMENT_IS_INERT); }
 
@@ -123,59 +107,22 @@ public:
     // https://html.spec.whatwg.org/multipage/rendering.html#the-button-element-2:button-layout-2
     virtual bool uses_button_layout() const { return is_html_button_element(); }
 
-    // https://drafts.csswg.org/css-ui/#devolvable
-    bool is_devolvable_widget() const
-    {
-        if (has_class_category(DOM::RustFFI::HTML_ELEMENT_IS_DEVOLVABLE_WIDGET))
-            return !is_html_button_element() || associated_shadow_host_pseudo_element() != CSS::PseudoElement::WebkitSearchCancelButton;
-        return has_class_category(DOM::RustFFI::HTML_ELEMENT_CATEGORIES_DEPEND_ON_INPUT_TYPE) && input_element_is_devolvable_widget();
-    }
-
     // https://html.spec.whatwg.org/multipage/sections.html#get-an-element's-computed-heading-level
     // NB: libweb_rust works this out, see Rust/src/html/html_element.rs.
     WebIDL::UnsignedLong computed_heading_level() const;
-
-    static void rust_rendered_text_box(void const* read, DOM::Node*, DOM::RustFFI::RenderedTextBox*);
-    static bool rust_offset_parent_step(void const* read, DOM::Node*, DOM::RustFFI::OffsetParentStep);
-
-    static HTMLElement const* blocking_modal_dialog(DOM::Document const&);
-    static void rust_inertness_step(DOM::Node*, DOM::RustFFI::InertnessStep);
 
 protected:
     explicit HTMLElement(DOM::VtableProbe);
     explicit HTMLElement(DOM::RustMadePrefix);
     virtual ~HTMLElement() override;
 
-    virtual void attribute_changed(Utf16FlyString const& name, Optional<Utf16String> const& old_value, Optional<Utf16String> const& value, Optional<Utf16FlyString> const& namespace_) override;
-    virtual void run_cxx_insertion_steps() override;
-
-    [[nodiscard]] Utf16String get_the_text_steps();
-
-    static void set_own_inline_style(DOM::Element&, CSS::RustDeclarationBlock const& defaults);
-
-    virtual void computed_properties_changed() override;
-    virtual bool needs_preparation_for_style_computation() const override;
-    virtual void prepare_for_style_computation() override;
-
 private:
-    // Gives the slider track of a progress or meter element the style of the element's appearance.
-    void update_slider_track_style(DOM::Element& slider_track) const;
-
     friend struct DOM::RustElementObjectHooks;
 
     bool has_class_category(u8 category) const { return ladybird_html_element_categories.data()[to_underlying(node_class_id())] & category; }
     bool input_element_is_labelable() const;
-    bool input_element_is_devolvable_widget() const;
-
-    struct RareData;
-    virtual OwnPtr<DOM::Node::RareData> create_rare_data() const override;
-    RareData& ensure_html_element_rare_data() const;
-    RareData* html_element_rare_data();
-    RareData const* html_element_rare_data() const;
 };
 
-// https://html.spec.whatwg.org/multipage/scripting.html#template-contents, which libweb_rust keeps, see
-// Rust/src/html/template.rs.
-WEB_API GC::Ref<DOM::DocumentFragment> template_contents(HTMLTemplateElement const&);
-
 }
+
+#include <LibWeb/HTML/HTMLElementInlines.h>

@@ -331,19 +331,16 @@ pub unsafe extern "C" fn rust_html_enclosing_link_element(node: &NodeCell) -> Op
     enclosing_link_element(&main_thread, node).map(|link| NonNull::from(link.cell()))
 }
 
-/// Notes that `element`, which creates a hyperlink, has another style node than `old_style_node`, which is 0 for none.
-///
-/// # Safety
-///
-/// The element must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_hover_link_style_node_changed(element: &NodeCell, old_style_node: u32) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { main_thread_and_node(element) };
-    if let Some(old_style_node) = StyleNodeID::from_raw(old_style_node) {
-        hover_links(&mut main_thread, &element).set_link(old_style_node, None);
+/// Notes that `element`, which creates a hyperlink, has another style node than `old_style_node`.
+pub(crate) fn style_node_changed(
+    main_thread: &mut MainThread<'_>,
+    element: NodeRef,
+    old_style_node: Option<StyleNodeID>,
+) {
+    if let Some(old_style_node) = old_style_node {
+        hover_links(main_thread, &element).set_link(old_style_node, None);
     }
-    update_hover_link(&mut main_thread, element);
+    update_hover_link(main_thread, element);
 }
 
 /// The links of `document`, which it holds, for a hover that resolves them as the document does now.

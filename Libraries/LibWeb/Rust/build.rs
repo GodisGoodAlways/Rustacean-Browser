@@ -208,7 +208,6 @@ struct NodeClass {
 #[derive(Clone, Copy, PartialEq)]
 enum ForwardedStep {
     Adopting,
-    Mutability,
     ActivationBehavior,
 }
 
@@ -216,7 +215,6 @@ impl ForwardedStep {
     fn from_name(name: &str) -> Option<Self> {
         match name {
             "adopting steps" => Some(Self::Adopting),
-            "mutability" => Some(Self::Mutability),
             "activation behavior" => Some(Self::ActivationBehavior),
             _ => None,
         }
@@ -226,7 +224,6 @@ impl ForwardedStep {
     fn bit(self) -> &'static str {
         match self {
             Self::Adopting => "NODE_CLASS_HAS_ADOPTING_STEPS",
-            Self::Mutability => "NODE_CLASS_HAS_MUTABILITY",
             Self::ActivationBehavior => "NODE_CLASS_HAS_ACTIVATION_BEHAVIOR",
         }
     }
@@ -239,12 +236,6 @@ impl ForwardedStep {
                  {\n        \
                  Base::adopted_from(old_document);\n        \
                  DOM::RustFFI::rust_dom_run_class_adopting_steps(this, &old_document);\n    \
-                 }\n"
-            }
-            Self::Mutability => {
-                "    virtual bool is_mutable() const override\n    \
-                 {\n        \
-                 return DOM::RustFFI::rust_dom_is_class_mutable(this);\n    \
                  }\n"
             }
             // NB: Only the C++ callers of has_activation_behavior() reach this, as the dispatch in libweb_rust runs the
@@ -282,10 +273,34 @@ enum ShellInterface {
 }
 
 /// The classes whose prefixes lay out the elements whose objects libweb_rust defines.
-const ELEMENT_LAYOUT_CLASSES: [&str; 3] = ["Element", "HTMLElement", "MathMLElement"];
+const ELEMENT_LAYOUT_CLASSES: [&str; 4] = ["Element", "HTMLElement", "MathMLElement", "SVGElement"];
 
 /// The classes other than the layout classes that add no member to theirs, and from which shells derive.
-const MEMBERLESS_BASE_CLASSES: [&str; 2] = ["FormAssociatedTextControlElement", "NavigableContainer"];
+const MEMBERLESS_BASE_CLASSES: [&str; 9] = [
+    "FormAssociatedTextControlElement",
+    "NavigableContainer",
+    "SVGAnimationElement",
+    "SVGComponentTransferFunctionElement",
+    "SVGGradientElement",
+    "SVGGraphicsElement",
+    "SVGGeometryElement",
+    "SVGTextContentElement",
+    "SVGTextPositioningElement",
+];
+
+/// Whether an element of the class at `index` in `classes` is the object of its layout class: where the class is a
+/// layout class, or adds no member to one, as a shell does whose base class adds none.
+fn is_memberless_element_class(classes: &[NodeClass], index: usize) -> bool {
+    let class = &classes[index];
+    ELEMENT_LAYOUT_CLASSES
+        .iter()
+        .chain(&MEMBERLESS_BASE_CLASSES)
+        .any(|name| *name == class.name)
+        || (class.shell.is_some()
+            && class
+                .parent
+                .is_some_and(|parent| is_memberless_element_class(classes, parent)))
+}
 
 fn collect_node_classes(
     classes: &serde_json::Map<String, serde_json::Value>,
@@ -434,8 +449,8 @@ fn generate_node_classes(manifest_dir: &Path, out_dir: &Path) -> Result<(), Box<
     writeln!(
         rust,
         "/// The classes of elements whose objects Rust defines (see element_objects.rs), in the order of their ids, each\n\
-         /// with its layout class, the nearest of DOM::Element, HTML::HTMLElement and MathML::MathMLElement it is, and its\n\
-         /// name.\n\
+         /// with its layout class, the nearest of DOM::Element, HTML::HTMLElement, MathML::MathMLElement and\n\
+         /// SVG::SVGElement it is, and its name.\n\
          pub const RUST_OWNED_ELEMENT_CLASSES: [(NodeClassId, NodeClassId, &str); {}] = [",
         rust_owned.len()
     )?;
@@ -543,7 +558,7 @@ fn generate_node_classes(manifest_dir: &Path, out_dir: &Path) -> Result<(), Box<
 // from another class of elements has the payload of that class, which C++ constructs over the prefix libweb_rust made,
 // see DOM::RustMadePrefix. DOM/ElementObjects.cpp checks that each is one or the other.
 fn generate_element_shells(classes: &[NodeClass], out_dir: &Path) -> Result<(), Box<dyn Error>> {
-    for class in classes {
+    for (index, class) in classes.iter().enumerate() {
         let Some(interface) = class.shell else {
             continue;
         };
@@ -559,10 +574,11 @@ fn generate_element_shells(classes: &[NodeClass], out_dir: &Path) -> Result<(), 
             ShellInterface::Idl => "WEB_WRAPPABLE",
             ShellInterface::NonIdl => "WEB_NON_IDL_WRAPPABLE",
         };
-        let base_has_no_payload = ELEMENT_LAYOUT_CLASSES
-            .iter()
-            .chain(&MEMBERLESS_BASE_CLASSES)
-            .any(|name| *name == base.name);
+        let is_element = class.rust_owned;
+        let base_has_no_payload = !is_element
+            || class
+                .parent
+                .is_some_and(|parent| is_memberless_element_class(classes, parent));
         let constructor_argument = if base_has_no_payload {
             "DOM::VtableProbe probe"
         } else {
@@ -570,6 +586,26 @@ fn generate_element_shells(classes: &[NodeClass], out_dir: &Path) -> Result<(), 
         };
         let constructor_argument_name = constructor_argument.rsplit(' ').next().unwrap();
         let (name, base_name) = (&class.name, &base.name);
+        let base_class = if base.namespace == class.namespace {
+            base_name.clone()
+        } else {
+            format!("{}::{base_name}", base.namespace)
+        };
+        // NB: A C++ class with members of its own is constructed over the prefix that libweb_rust makes.
+        let has_derived_class_with_payload = base_has_no_payload
+            && classes.iter().enumerate().any(|(derived_index, derived)| {
+                derived.parent == Some(index) && !is_memberless_element_class(classes, derived_index)
+            });
+        let payload_constructor = if has_derived_class_with_payload && is_element {
+            format!(
+                "    explicit {name}(DOM::RustMadePrefix prefix)\n        \
+                 : {base_class}(prefix)\n    \
+                 {{\n    \
+                 }}\n"
+            )
+        } else {
+            String::new()
+        };
         let header = format!(
             "// Generated by Rust/build.rs from DOM/NodeClasses.json, which lists {name} as a shell.\n\n\
              #pragma once\n\n\
@@ -582,7 +618,8 @@ fn generate_element_shells(classes: &[NodeClass], out_dir: &Path) -> Result<(), 
              explicit {name}({constructor_argument})\n        \
              : {base_name}({constructor_argument_name})\n    \
              {{\n    \
-             }}\n    \
+             }}\n\
+             {payload_constructor}    \
              virtual ~{name}() override = default;\n\
              {forwarders}\
              }};\n\n\
@@ -713,22 +750,6 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
         Path::new("RustFFI.h"),
     );
 
-    // SVG parser header - namespace Web::SVG::RustFFI.
-    let mut svg_config = base_config.clone();
-    svg_config.namespaces = Some(vec!["Web".to_string(), "SVG".to_string(), "RustFFI".to_string()]);
-    svg_config.export.include = vec!["FfiUtf16View".to_string(), "FfiSvgTransformMatrix".to_string()];
-
-    generate_ffi_header_strict(
-        svg_config,
-        &[
-            parser_dir.join("src/css/ffi_support.rs"),
-            manifest_dir.join("src/svg/attribute_parser.rs"),
-            parser_dir.join("src/svg/path_parser.rs"),
-        ],
-        out_dir,
-        Path::new("SVG/ParserRustFFI.h"),
-    );
-
     // The node, element and document state that DOM::Node, DOM::Element and DOM::Document embed, and the DOM algorithms that run on it - namespace
     // Web::DOM::RustFFI. Its node fields are GC::Members to C++, which stores, compares and visits them as it does every
     // other member, and its other fields are the AK and DOM types that C++ constructs, assigns and destroys.
@@ -745,6 +766,7 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
         "LibWeb/CSS/StyleEngineIdentifiers.h".to_string(),
         "LibWeb/DOM/ElementData.h".to_string(),
         "LibWeb/DOM/ClassNames.h".to_string(),
+        "LibWeb/CSS/InstalledStyle.h".to_string(),
         "LibWeb/DOM/CppNodeFlags.h".to_string(),
         "LibWeb/DOM/NodeClassId.h".to_string(),
         "LibWeb/DOM/OpaqueCxx.h".to_string(),
@@ -767,6 +789,7 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
         "DocumentLoadingFlag".to_string(),
         "ElementCore".to_string(),
         "AttrCore".to_string(),
+        "ElementRareCore".to_string(),
         "EventTargetCore".to_string(),
         "WrappablePrefix".to_string(),
         "EventTargetPrefix".to_string(),
@@ -851,6 +874,18 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
             "GC::Member<Web::HTML::CustomElementRegistry>",
         ),
         ("HtmlParserMember", "GC::Member<Web::HTML::HTMLParser>"),
+        ("MediaErrorMember", "GC::Member<Web::HTML::MediaError>"),
+        ("AudioTrackListMember", "GC::Member<Web::HTML::AudioTrackList>"),
+        ("VideoTrackListMember", "GC::Member<Web::HTML::VideoTrackList>"),
+        ("TextTrackListMember", "GC::Member<Web::HTML::TextTrackList>"),
+        ("MediaProviderMember", "GC::Member<Web::Bindings::RustInterfaceCell>"),
+        ("InterfaceCellMember", "GC::Member<Web::Bindings::RustInterfaceCell>"),
+        ("CssStylePropertiesMember", "GC::Member<Web::CSS::CSSStyleProperties>"),
+        (
+            "MediaSourceMember",
+            "GC::Member<Web::MediaSourceExtensions::MediaSource>",
+        ),
+        ("DocumentObserverMember", "GC::Member<Web::DOM::DocumentObserver>"),
         ("NavigableMember", "GC::Member<Web::HTML::Navigable>"),
         ("EventCell", "Web::DOM::Event"),
         ("EventRef", "GC::Ref<Web::DOM::Event>"),
@@ -883,6 +918,7 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
         ("FfiSnapAreaIdentity", "Web::Layout::RustFFI::FfiSnapAreaIdentity"),
         // NB: The natural size of the document an embed or object element shows, as the layout header declares it.
         ("FfiNaturalSize", "Web::Layout::RustFFI::FfiNaturalSize"),
+        ("InstalledStyleField", "Web::CSS::InstalledStyle"),
         ("CppNodeFlags", "Web::DOM::CppNodeFlags"),
         ("QualifiedNameField", "Web::DOM::QualifiedName"),
         ("QualifiedNameImpl", "Web::DOM::QualifiedName::Impl"),
@@ -942,8 +978,9 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
             .insert(rust_name.to_string(), cxx_name.to_string());
     }
     expose_css_pixel_types_as_web_types(&mut dom_config);
+    declare_style_record_groups_of_computed_values_header(&mut dom_config);
     dom_config.after_includes.get_or_insert_with(String::new).push_str(
-        "\nnamespace Web { class EventHandler; }\nnamespace Web::DOM { class AbstractRange; class DOMEventListener; class Document; class Element; class Event; class EventTarget; class MutationObserver; class Node; class ShadowRoot; enum class ScrollIntoViewMode : uint8_t; }\nnamespace Web::Bindings { class RustInterfaceCell; enum class ScrollBehavior : uint8_t; enum class ScrollLogicalPosition : uint8_t; }\nnamespace Web::HTML { class CustomElementDefinition; class CustomElementRegistry; class Window; }\nnamespace Web::Layout::RustFFI { struct DocumentHost; struct BegunRead; struct FfiNaturalSize; struct FfiSnapAreaIdentity; }\nnamespace Web::CSS::Parser::ValueParserFFI { struct DeclarationBlock; }\nnamespace Web::CSS::StyleEngineFFI { struct StyleRuleCache; }",
+        "\nnamespace Web { class EventHandler; }\nnamespace Web::DOM { class AbstractRange; class DOMEventListener; class Document; class DocumentObserver; class Element; class Event; class EventTarget; class MutationObserver; class Node; class ShadowRoot; enum class ScrollIntoViewMode : uint8_t; }\nnamespace Web::Bindings { class RustInterfaceCell; enum class ScrollBehavior : uint8_t; enum class ScrollLogicalPosition : uint8_t; }\nnamespace Web::HTML { class AudioTrackList; class CustomElementDefinition; class CustomElementRegistry; class LocalNavigable; class MediaError; class Navigable; class TextTrackList; class VideoTrackList; class Window; class WindowEnvironmentSettingsObject; }\nnamespace Web::MediaSourceExtensions { class MediaSource; }\nnamespace Web::Layout::RustFFI { struct DocumentHost; struct BegunRead; struct FfiNaturalSize; struct FfiSnapAreaIdentity; }\nnamespace Web::CSS::Parser::ValueParserFFI { struct DeclarationBlock; }\nnamespace Web::CSS { class CSSStyleProperties; }\nnamespace Web::CSS::StyleEngineFFI { struct StyleRuleCache; }",
     );
     generate_ffi_header_strict(
         dom_config,
@@ -954,6 +991,7 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
             manifest_dir.join("src/dom/selectionchange_event_dispatching.rs"),
             manifest_dir.join("src/dom/editability.rs"),
             manifest_dir.join("src/dom/element.rs"),
+            manifest_dir.join("src/dom/pseudo_element.rs"),
             manifest_dir.join("src/dom/element_core.rs"),
             manifest_dir.join("src/dom/element_factory.rs"),
             manifest_dir.join("src/dom/element_objects.rs"),
@@ -1042,6 +1080,7 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
             manifest_dir.join("src/html/close_watcher.rs"),
             manifest_dir.join("src/html/constraint_validation.rs"),
             manifest_dir.join("src/html/html_element.rs"),
+            manifest_dir.join("src/html/html_or_svg_element.rs"),
             manifest_dir.join("src/html/html_track_element.rs"),
             manifest_dir.join("src/html/drag_and_drop.rs"),
             manifest_dir.join("src/html/press_targets.rs"),
@@ -1062,6 +1101,7 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
             manifest_dir.join("src/html/focus.rs"),
             manifest_dir.join("src/html/form_controls.rs"),
             manifest_dir.join("src/svg/focus.rs"),
+            manifest_dir.join("src/svg/svg_element.rs"),
             manifest_dir.join("src/svg/svg_fe_image_element.rs"),
             manifest_dir.join("src/svg/svg_image_element.rs"),
             manifest_dir.join("src/svg/use_element.rs"),

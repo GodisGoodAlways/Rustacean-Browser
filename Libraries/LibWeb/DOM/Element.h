@@ -24,7 +24,6 @@
 #include <LibWeb/DOM/ElementData.h>
 #include <LibWeb/DOM/NonDocumentTypeChildNode.h>
 #include <LibWeb/DOM/ParentNode.h>
-#include <LibWeb/DOM/PseudoElement.h>
 #include <LibWeb/DOM/QualifiedName.h>
 #include <LibWeb/DOM/RequestFullscreenError.h>
 #include <LibWeb/Export.h>
@@ -57,13 +56,6 @@ enum class MainEffects : u32;
 namespace Web::DOM {
 
 class Element;
-
-}
-
-namespace Web::HTML {
-
-template<typename>
-class HTMLOrSVGOrMathMLElement;
 
 }
 
@@ -132,7 +124,6 @@ public:
     Optional<Utf16FlyString> const& namespace_uri() const { return m_element_core.qualified_name.namespace_(); }
 
     bool has_attribute(Utf16FlyString const& name) const;
-    bool has_attribute_ns(Optional<Utf16FlyString> const& namespace_, Utf16FlyString const& name) const;
     bool has_attributes() const;
 
     Optional<Utf16String> attribute(Utf16FlyString const& name) const { return get_attribute(name); }
@@ -237,8 +228,6 @@ public:
     // elements keep 0, which is what makes them free.
     void set_style_node_id(CSS::StyleNodeID);
 
-    GC::Ptr<Element> implicit_anchor_element() const;
-    void set_implicit_anchor_element(GC::Ptr<Element>);
     // Tells the hover of the render clock what link this element is, as its href or style node changed.
     void record_style_environment_change();
 
@@ -251,13 +240,11 @@ public:
     bool has_presentational_hint_attribute() const;
     // Appends the hints the element's attributes map to, as its class maps them, in order.
     void append_presentational_hints(Vector<CSS::PresentationalHint>&) const;
-    virtual bool publishes_presentational_hints_on_arrival() const { return false; }
     // The hints last published for an element that keeps them itself rather than in its rare data.
     virtual Vector<CSS::PresentationalHint>* own_published_presentational_hint_properties() const { return nullptr; }
     bool presentational_hint_properties_need_publication(ReadonlySpan<CSS::PresentationalHint>) const;
     void did_publish_presentational_hint_properties(ReadonlySpan<CSS::PresentationalHint>);
 
-    void class_list_attribute_changed();
     void set_inline_style_declarations_from_text(Utf16View text, bool text_is_value);
     void tell_style_engine_of_attribute_change(Utf16FlyString const& local_name, Optional<Utf16String> const& old_value, Optional<Utf16String> const& value, Optional<Utf16FlyString> const& namespace_);
 
@@ -289,8 +276,7 @@ public:
     // Swaps in the style record the render side installed for the element, or for one of its synthetic
     // pseudo-elements, in its box too. The side effects of the move are left to apply_style_main_effects().
     void swap_in_style_record(Layout::BegunRead const& read, Optional<CSS::PseudoElement>, CSS::StyleEngineFFI::Record const* record);
-    using CustomHighlightStyles = HashMap<CSS::StyleAtomID, CSS::InstalledStyle>;
-    [[nodiscard]] CustomHighlightStyles const* custom_highlight_styles() const;
+    [[nodiscard]] bool has_custom_highlight_styles() const;
     void swap_in_custom_highlight_style_record(CSS::StyleAtomID, CSS::StyleEngineFFI::Record const* record);
     // Moves the animation subtree style generation of the element and its ancestors.
     void note_subtree_style_moved();
@@ -321,7 +307,6 @@ public:
     void set_needs_layout_tree_rebuild(Layout::BegunRead const& read, SetNeedsLayoutTreeUpdateReason, CSS::LayoutTreeRebuildRoot);
 
     Optional<CSS::PseudoElement> associated_shadow_host_pseudo_element() const;
-    void set_associated_shadow_host_pseudo_element(CSS::PseudoElement pseudo_element);
 
     Layout::NodeWithStyle* layout_node(Layout::BegunRead const& read);
     Layout::NodeWithStyle const* layout_node(Layout::BegunRead const& read) const;
@@ -334,9 +319,9 @@ public:
     [[nodiscard]] CSS::InstalledStyle const& installed_style(Optional<CSS::PseudoElement> = {}) const;
     [[nodiscard]] CSS::StyleRecordID style_record_identity(Optional<CSS::PseudoElement> pseudo_element = {}) const { return installed_style(pseudo_element).record(); }
     // A stamp of the style of the element and its pseudo-elements, which a later read gives again exactly where neither
-    // moved in between, see Element.cpp.
+    // moved in between.
     u64 animation_style_generation() const;
-    u64 animation_subtree_style_generation() const { return m_animation_subtree_style_generation; }
+    u64 animation_subtree_style_generation() const { return m_element_core.animation_subtree_style_generation; }
     [[nodiscard]] bool has_style(Optional<CSS::PseudoElement> pseudo_element = {}) const { return !!style_record_identity(pseudo_element); }
     [[nodiscard]] CSS::ComputedValuesFFI::StyleRecordGroups const* style_record_groups(Optional<CSS::PseudoElement> pseudo_element = {}) const { return installed_style(pseudo_element).groups(); }
     template<typename StyleGroup>
@@ -370,57 +355,15 @@ public:
     // Install the custom properties beside a pseudo-element record the style engine derived.
     void install_engine_pseudo_element_custom_property_data(Layout::BegunRead const& read, CSS::PseudoElement, u64 environment);
     void update_animated_properties(Badge<Web::Animations::EffectRef> const&, Optional<CSS::PseudoElement>, Web::Animations::EffectRef const&, Web::Animations::AnimationUpdateContext&);
-    void update_animated_properties_for_abstract_element(Badge<Web::Animations::EffectRef> const&, DOM::AbstractElement, Web::Animations::EffectRef const&, Web::Animations::AnimationUpdateContext&);
 
-    Optional<SyntheticPseudoElement&> get_synthetic_pseudo_element(CSS::PseudoElement) const;
-    Optional<PseudoElement&> get_pseudo_element(CSS::PseudoElement) const;
-
-    template<typename Callback>
-    void for_each_synthetic_pseudo_element(Callback const& callback)
-    {
-        auto* pseudo_element_data = this->pseudo_element_data();
-        if (!pseudo_element_data)
-            return;
-
-        for (auto i = to_underlying(CSS::first_synthetic_pseudo_element); i <= to_underlying(CSS::last_synthetic_pseudo_element); ++i) {
-            auto type = static_cast<CSS::PseudoElement>(i);
-            auto pseudo_element = pseudo_element_data->get(type);
-            if (!pseudo_element.has_value())
-                continue;
-
-            using ReturnType = InvokeResult<Callback, CSS::PseudoElement, SyntheticPseudoElement&>;
-            if constexpr (IsSame<ReturnType, IterationDecision>) {
-                if (callback(type, as<SyntheticPseudoElement>(*pseudo_element.release_value())) == IterationDecision::Break)
-                    return;
-            } else {
-                static_assert(IsSame<ReturnType, void>);
-                callback(type, as<SyntheticPseudoElement>(*pseudo_element.release_value()));
-            }
-        }
-    }
+    // The element that an element-reference pseudo-element of this element stands for.
+    GC::Ptr<Element> referenced_element(CSS::PseudoElement) const;
 
     template<typename Callback>
     void for_each_synthetic_pseudo_element(Callback const& callback) const
     {
-        auto const* pseudo_element_data = this->pseudo_element_data();
-        if (!pseudo_element_data)
-            return;
-
-        for (auto i = to_underlying(CSS::first_synthetic_pseudo_element); i <= to_underlying(CSS::last_synthetic_pseudo_element); ++i) {
-            auto type = static_cast<CSS::PseudoElement>(i);
-            auto pseudo_element = pseudo_element_data->get(type);
-            if (!pseudo_element.has_value())
-                continue;
-
-            using ReturnType = InvokeResult<Callback, CSS::PseudoElement, SyntheticPseudoElement&>;
-            if constexpr (IsSame<ReturnType, IterationDecision>) {
-                if (callback(type, as<SyntheticPseudoElement>(*pseudo_element.release_value())) == IterationDecision::Break)
-                    return;
-            } else {
-                static_assert(IsSame<ReturnType, void>);
-                callback(type, as<SyntheticPseudoElement>(*pseudo_element.release_value()));
-            }
-        }
+        for (auto pseudo_elements = synthetic_pseudo_elements(); pseudo_elements != 0; pseudo_elements &= pseudo_elements - 1)
+            callback(static_cast<CSS::PseudoElement>(count_trailing_zeroes(pseudo_elements)));
     }
 
     // The CSSOM object of the element's own declarations, made on first use; null if it has none.
@@ -435,7 +378,6 @@ public:
     void clone_inline_style_from(Element const&);
 
     GC::Ref<CSS::CSSStyleProperties> style();
-    GC::Ref<CSS::StylePropertyMap> attribute_style_map();
 
     [[nodiscard]] GC::Ptr<Element const> element_to_inherit_style_from(Optional<CSS::PseudoElement>) const;
 
@@ -493,56 +435,56 @@ public:
     // Publish the environment the element's custom-property data moved to on its record, so the
     // engine reads the environment the element holds.
 
-    bool style_uses_attr_css_function() const { return m_style_uses_attr_css_function; }
-    void set_style_uses_attr_css_function() { m_style_uses_attr_css_function = true; }
+    bool style_uses_attr_css_function() const { return has_element_style_flag(RustFFI::ELEMENT_STYLE_USES_ATTR_CSS_FUNCTION); }
+    void set_style_uses_attr_css_function() { set_element_style_flag(RustFFI::ELEMENT_STYLE_USES_ATTR_CSS_FUNCTION); }
     // A tree-counting function is answered from the element's position among its siblings, so what
     // has to be remembered is on the parent: a child list mutation there moves the answer.
     void set_style_uses_tree_counting_function()
     {
-        m_style_uses_tree_counting_function = true;
+        set_element_style_flag(RustFFI::ELEMENT_STYLE_USES_TREE_COUNTING_FUNCTION);
         if (auto parent = parent_element())
             parent->set_child_style_uses_tree_counting_function();
     }
     // Whether this element's own style read its place among its siblings, which is what makes its
     // computed values its own rather than a function of what decides for it.
-    bool style_uses_tree_counting_function() const { return m_style_uses_tree_counting_function; }
+    bool style_uses_tree_counting_function() const { return has_element_style_flag(RustFFI::ELEMENT_STYLE_USES_TREE_COUNTING_FUNCTION); }
     // Whether this element's style resolution called a custom function. Which one is not reported by
     // the substitution machinery, so an `@function` change reaches the elements that called any.
     void set_style_uses_custom_function();
-    bool style_uses_custom_function() const { return m_style_uses_custom_function; }
+    bool style_uses_custom_function() const { return has_element_style_flag(RustFFI::ELEMENT_STYLE_USES_CUSTOM_FUNCTION); }
 
-    bool style_uses_if_css_function() const { return m_style_uses_if_css_function; }
+    bool style_uses_if_css_function() const { return has_element_style_flag(RustFFI::ELEMENT_STYLE_USES_IF_CSS_FUNCTION); }
     void set_style_uses_if_css_function();
-    bool style_depends_on_viewport_metrics() const { return m_style_depends_on_viewport_metrics; }
+    bool style_depends_on_viewport_metrics() const { return has_element_style_flag(RustFFI::ELEMENT_STYLE_DEPENDS_ON_VIEWPORT_METRICS); }
     void set_style_depends_on_viewport_metrics();
     void record_engine_container_query_effects(Layout::BegunRead const&);
-    bool style_depends_on_size_container_query() const { return m_style_depends_on_size_container_query; }
+    bool style_depends_on_size_container_query() const { return has_element_style_flag(RustFFI::ELEMENT_STYLE_DEPENDS_ON_SIZE_CONTAINER_QUERY); }
     void set_style_depends_on_size_container_query()
     {
-        if (m_style_depends_on_size_container_query)
+        if (has_element_style_flag(RustFFI::ELEMENT_STYLE_DEPENDS_ON_SIZE_CONTAINER_QUERY))
             return;
-        m_style_depends_on_size_container_query = true;
+        set_element_style_flag(RustFFI::ELEMENT_STYLE_DEPENDS_ON_SIZE_CONTAINER_QUERY);
         publish_size_container_query_facts();
     }
-    bool style_depends_on_style_container_query() const { return m_style_depends_on_style_container_query; }
+    bool style_depends_on_style_container_query() const { return has_element_style_flag(RustFFI::ELEMENT_STYLE_DEPENDS_ON_STYLE_CONTAINER_QUERY); }
     void set_style_depends_on_style_container_query()
     {
-        if (m_style_depends_on_style_container_query)
+        if (has_element_style_flag(RustFFI::ELEMENT_STYLE_DEPENDS_ON_STYLE_CONTAINER_QUERY))
             return;
-        m_style_depends_on_style_container_query = true;
+        set_element_style_flag(RustFFI::ELEMENT_STYLE_DEPENDS_ON_STYLE_CONTAINER_QUERY);
     }
     // Set on the element a container query selected as its query container, so a change on it knows
     // whether anything under it was ever asking. Neither is ever cleared: a dependent that stops
     // asking republishes nothing, and answering "maybe" costs the scan the element used to pay
     // unconditionally.
-    void set_is_style_query_container() { m_is_style_query_container = true; }
-    bool is_style_query_container() const { return m_is_style_query_container; }
-    bool is_size_query_container() const { return m_is_size_query_container; }
+    void set_is_style_query_container() { set_element_style_flag(RustFFI::ELEMENT_STYLE_IS_STYLE_QUERY_CONTAINER); }
+    bool is_style_query_container() const { return has_element_style_flag(RustFFI::ELEMENT_STYLE_IS_STYLE_QUERY_CONTAINER); }
+    bool is_size_query_container() const { return has_element_style_flag(RustFFI::ELEMENT_STYLE_IS_SIZE_QUERY_CONTAINER); }
     void set_is_size_query_container()
     {
-        if (m_is_size_query_container)
+        if (has_element_style_flag(RustFFI::ELEMENT_STYLE_IS_SIZE_QUERY_CONTAINER))
             return;
-        m_is_size_query_container = true;
+        set_element_style_flag(RustFFI::ELEMENT_STYLE_IS_SIZE_QUERY_CONTAINER);
         publish_size_container_query_facts();
     }
     // Tell the style engine what this element's styles asked of size query containers, which is what
@@ -581,7 +523,6 @@ public:
     static bool rust_does_not_snap(Node*);
 
     bool is_actually_disabled() const;
-    bool is_disabled_form_control() const;
 
     bool has_display_contents() const;
 
@@ -600,15 +541,8 @@ public:
 
     // Whether an intersection observer of any document observes the element.
     bool is_intersection_observation_target() const;
-
-    // The intersection observers that observe the element, a cell of the Rust implementation of IntersectionObserver,
-    // or null.
-    GC::Ptr<GC::ForeignCell> intersection_observer_registrations() const;
-    void set_intersection_observer_registrations(GC::Ref<GC::ForeignCell>);
-
-    // The resize observers that observe the element, a cell of the Rust implementation of ResizeObserver, or null.
-    GC::Ptr<GC::ForeignCell> resize_observer_registrations() const;
-    void set_resize_observer_registrations(GC::Ref<GC::ForeignCell>);
+    // Whether an intersection observer was made with this element as its root.
+    bool is_intersection_observer_root() const { return has_element_style_flag(RustFFI::ELEMENT_STYLE_IS_INTERSECTION_OBSERVER_ROOT); }
 
     CSSPixelPoint scroll_offset(Optional<CSS::PseudoElement> type) const;
     // Returns whether the offset changed.
@@ -661,9 +595,6 @@ public:
 
     virtual void initialize_element() { }
 
-    void prepare_for_style_computation(Badge<CSS::StyleComputer>) { prepare_for_style_computation(); }
-    virtual bool needs_preparation_for_style_computation() const { return false; }
-
     // Whether the element holds a style node whose initial features the style engine has not been told yet.
     bool initial_style_features_pending() const { return has_element_core_flag(RustFFI::ELEMENT_INITIAL_STYLE_FEATURES_PENDING); }
     void set_initial_style_features_pending(bool value) { set_element_core_flag(RustFFI::ELEMENT_INITIAL_STYLE_FEATURES_PENDING, value); }
@@ -675,11 +606,14 @@ public:
     // Rust/src/dom/element_core.rs.
     u8 class_state() const { return m_element_core.class_state; }
 
+    // The RustFFI::HTML_ELEMENT_STATE_* bits of an HTML element.
+    u8 html_element_state() const { return m_element_core.html_element_state; }
+
+    bool has_element_core_flag(u8 flag) const { return m_element_core.flags & flag; }
+    bool has_element_style_flag(u16 flag) const { return m_element_core.style_flags & flag; }
+    void set_element_style_flag(u16 flag) { m_element_core.style_flags |= flag; }
+
 protected:
-    // The presentational hints of the classes whose steps are in C++, see Rust/src/dom/element_steps.rs, which
-    // attribute_is_presentational_hint() and append_presentational_hints() run.
-    virtual bool is_presentational_hint(Utf16FlyString const&) const { return false; }
-    virtual void apply_presentational_hints(Vector<CSS::StyleProperty>&) const { }
     // Which principal box an element of a class whose box kind is in C++ asks for, before its computed style has a
     // say, see Rust/src/dom/element_steps.rs, which Rust/src/css/style/element_facts.rs asks.
     virtual CSS::ElementBoxKind box_kind() const;
@@ -690,7 +624,6 @@ protected:
 
     void set_class_state(u8 state) { m_element_core.class_state = state; }
 
-    bool has_element_core_flag(u8 flag) const { return m_element_core.flags & flag; }
     void set_element_core_flag(u8 flag, bool value) { m_element_core.flags = static_cast<u8>(value ? (m_element_core.flags | flag) : (m_element_core.flags & ~flag)); }
     bool has_element_state_flag(u8 flag) const { return m_element_core.state_flags & flag; }
     void set_element_state_flag(u8 flag, bool value) { m_element_core.state_flags = static_cast<u8>(value ? (m_element_core.state_flags | flag) : (m_element_core.state_flags & ~flag)); }
@@ -699,23 +632,15 @@ protected:
     //     the attribute change steps that C++ classes still have of their own, until they move to Rust too.
     MUST_UPCALL virtual void attribute_changed(Utf16FlyString const& local_name, Optional<Utf16String> const& old_value, Optional<Utf16String> const& value, Optional<Utf16FlyString> const& namespace_);
 
-    virtual void computed_properties_changed() { }
-    virtual void prepare_for_style_computation() { }
     virtual void visit_edges(Cell::Visitor&) override;
     virtual void finalize() override;
     virtual size_t external_memory_size() const override;
 
-    CustomElementState custom_element_state() const { return m_custom_element_state; }
-
-    template<typename>
-    friend class HTML::HTMLOrSVGOrMathMLElement;
-
-    void clear_element_reference_pseudo_elements();
+    CustomElementState custom_element_state() const { return static_cast<CustomElementState>(m_element_core.custom_element_state); }
 
     struct RareData;
 
 private:
-    void publish_implicit_anchor_element();
     void clear_custom_highlight_styles();
 
     void install_custom_property_data(Layout::BegunRead const& read, Optional<CSS::PseudoElement>, RefPtr<CSS::CustomPropertyData const>, CSS::IsAnimationOverlay);
@@ -724,58 +649,10 @@ private:
     Optional<size_t> find_attribute_index(Utf16FlyString const& qualified_name) const;
     Optional<size_t> find_attribute_index_ns(Optional<Utf16FlyString> const&, Utf16FlyString const& local_name) const;
 
-    // The pseudo-elements of the element, by type.
-    // NB: An element has few pseudo-elements, usually ::before or ::after, so they are kept in a short list searched in
-    //     order, which keeps them in the list's own block rather than in a hash table of eight buckets.
-    class PseudoElementData {
-    public:
-        AK_ALLOC_WITH_KMALLOC;
-
-        struct Entry {
-            CSS::PseudoElement key;
-            GC::Ref<PseudoElement> value;
-        };
-
-        Optional<GC::Ref<PseudoElement>> get(CSS::PseudoElement type) const
-        {
-            for (auto const& entry : m_entries) {
-                if (entry.key == type)
-                    return entry.value;
-            }
-            return {};
-        }
-
-        void set(CSS::PseudoElement type, GC::Ref<PseudoElement> value)
-        {
-            for (auto& entry : m_entries) {
-                if (entry.key == type) {
-                    entry.value = value;
-                    return;
-                }
-            }
-            m_entries.append({ type, value });
-        }
-
-        void remove(CSS::PseudoElement type)
-        {
-            m_entries.remove_first_matching([&](auto const& entry) { return entry.key == type; });
-        }
-
-        auto begin() { return m_entries.begin(); }
-        auto end() { return m_entries.end(); }
-        auto begin() const { return m_entries.begin(); }
-        auto end() const { return m_entries.end(); }
-
-    private:
-        Vector<Entry, 2> m_entries;
-    };
-
     virtual OwnPtr<Node::RareData> create_rare_data() const override;
     RareData& ensure_element_rare_data() const;
     RareData* element_rare_data();
     RareData const* element_rare_data() const;
-    PseudoElementData* pseudo_element_data();
-    PseudoElementData const* pseudo_element_data() const;
 
     void apply_computed_style_to_layout_node_if_needed(Layout::BegunRead const& read, CSS::RequiredInvalidationAfterStyleChange const&);
     void apply_computed_pseudo_element_styles_to_layout_nodes_if_needed(Layout::BegunRead const& read, CSS::RequiredInvalidationAfterStyleChange const&);
@@ -791,49 +668,24 @@ private:
         RustFFI::ElementCore m_element_core;
     };
 
-    // A consumer handle mirroring StyleEngine's authoritative style-record column. C++ consumers
-    // borrow the record-owned computed-values view rather than retaining one complete style per
-    // element.
-    CSS::InstalledStyle m_installed_style;
-    u64 m_animation_subtree_style_generation { 0 };
-
     void note_style_moved_for_animations();
 
-    void register_element_reference_pseudo_element(CSS::PseudoElement type, GC::Ref<Element> element);
-    SyntheticPseudoElement& ensure_synthetic_pseudo_element(CSS::PseudoElement) const;
+    // The synthetic pseudo-elements of the element, as a bit for each type.
+    u32 synthetic_pseudo_elements() const;
+    // The style of a pseudo-element, or null if the element has no such pseudo-element.
+    CSS::InstalledStyle* pseudo_element_style(CSS::PseudoElement) const;
+    // NB: The style engine already knows of a style that it installed itself.
+    enum class TellStyleEngine {
+        No,
+        Yes,
+    };
+    void replace_synthetic_pseudo_element_style(Layout::BegunRead const&, CSS::PseudoElement, CSS::InstalledStyle, TellStyleEngine);
+    void clear_synthetic_pseudo_element_style(CSS::PseudoElement);
 
     friend class Attr;
     friend struct RustAttributeHooks;
     friend struct RustElementObjectHooks;
     friend class RustDOMHooks;
-
-    // Authoritative dependency marks left by this element's latest style computation.
-    bool m_style_uses_attr_css_function : 1 { false };
-    bool m_style_uses_if_css_function : 1 { false };
-    bool m_style_depends_on_viewport_metrics : 1 { false };
-    bool m_style_uses_custom_function : 1 { false };
-    bool m_style_depends_on_size_container_query : 1 { false };
-    bool m_style_depends_on_style_container_query : 1 { false };
-    bool m_is_style_query_container : 1 { false };
-    bool m_is_size_query_container : 1 { false };
-    bool m_style_uses_tree_counting_function : 1 { false };
-    bool m_has_name : 1 { false };
-
-    // https://dom.spec.whatwg.org/#concept-element-custom-element-state
-    CustomElementState m_custom_element_state { CustomElementState::Undefined };
-
-protected:
-    // The state of an HTML::HTMLElement that fits in bits, kept here, in a byte that is free, so that an HTML element
-    // is no larger than an element. The content editable state is in the low bits.
-    // NB: libweb_rust reads and writes this as ElementPrefix::html_element_state.
-    u8 m_html_element_state { RustFFI::HTML_ELEMENT_STATE_OF_NEW_ELEMENT };
-
-private:
-    // NB: This is declared next to the flags above, so that they pack without padding.
-    GC::Member<CSS::CSSStyleProperties> m_inline_style;
-
-    // NB: libweb_rust caches the element's language here, see Rust/src/dom/language.rs.
-    Optional<Utf16String> m_lang_value;
 };
 
 inline GC::Ptr<Element> Node::parent_element()

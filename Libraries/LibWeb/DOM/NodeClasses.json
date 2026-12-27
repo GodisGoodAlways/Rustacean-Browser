@@ -19,12 +19,8 @@
             },
             "DOM::Element": {
                 "HTML::HTMLElement": {
-                    "HTML::HTMLAnchorElement": [
-                        "shell"
-                    ],
-                    "HTML::HTMLAreaElement": [
-                        "shell"
-                    ],
+                    "HTML::HTMLAnchorElement": "shell",
+                    "HTML::HTMLAreaElement": "shell",
                     "HTML::HTMLBRElement": "shell",
                     "HTML::HTMLBaseElement": [
                         "shell"
@@ -32,9 +28,7 @@
                     "HTML::HTMLBodyElement": [
                         "shell"
                     ],
-                    "HTML::HTMLButtonElement": [
-                        "shell"
-                    ],
+                    "HTML::HTMLButtonElement": "shell",
                     "HTML::HTMLCanvasElement": [
                         "shell",
                         "inlines"
@@ -145,9 +139,7 @@
                         "shell",
                         "adopting steps"
                     ],
-                    "HTML::HTMLSummaryElement": [
-                        "non-IDL shell"
-                    ],
+                    "HTML::HTMLSummaryElement": "non-IDL shell",
                     "HTML::HTMLTableCaptionElement": "shell",
                     "HTML::HTMLTableCellElement": "shell",
                     "HTML::HTMLTableColElement": "shell",
@@ -173,9 +165,7 @@
                             "shell",
                             "adopting steps"
                         ],
-                        "HTML::HTMLFrameElement": [
-                            "shell"
-                        ],
+                        "HTML::HTMLFrameElement": "shell",
                         "HTML::HTMLIFrameElement": [
                             "shell",
                             "inlines"
@@ -187,26 +177,16 @@
                     }
                 },
                 "MathML::MathMLElement": {
-                    "MathML::MathMLAnchorElement": [
-                        "shell"
-                    ],
+                    "MathML::MathMLAnchorElement": "shell",
                     "MathML::MathMLMiElement": "non-IDL shell",
                     "MathML::MathMLMspaceElement": "non-IDL shell"
                 },
                 "SVG::SVGElement": {
                     "SVG::SVGAnimationElement": {
-                        "SVG::SVGAnimateElement": [
-                            "shell"
-                        ],
-                        "SVG::SVGAnimateMotionElement": [
-                            "shell"
-                        ],
-                        "SVG::SVGAnimateTransformElement": [
-                            "shell"
-                        ],
-                        "SVG::SVGSetElement": [
-                            "shell"
-                        ]
+                        "SVG::SVGAnimateElement": "shell",
+                        "SVG::SVGAnimateMotionElement": "shell",
+                        "SVG::SVGAnimateTransformElement": "shell",
+                        "SVG::SVGSetElement": "shell"
                     },
                     "SVG::SVGComponentTransferFunctionElement": {
                         "SVG::SVGFEFuncAElement": "shell",
@@ -226,10 +206,7 @@
                     "SVG::SVGFEDropShadowElement": "shell",
                     "SVG::SVGFEFloodElement": "shell",
                     "SVG::SVGFEGaussianBlurElement": "shell",
-                    "SVG::SVGFEImageElement": [
-                        "shell",
-                        "adopting steps"
-                    ],
+                    "SVG::SVGFEImageElement": "shell",
                     "SVG::SVGFEMergeElement": "shell",
                     "SVG::SVGFEMergeNodeElement": "shell",
                     "SVG::SVGFEMorphologyElement": "shell",
@@ -260,15 +237,9 @@
                             "SVG::SVGPolylineElement": "shell",
                             "SVG::SVGRectElement": "shell"
                         },
-                        "SVG::SVGImageElement": [
-                            "shell",
-                            "adopting steps"
-                        ],
+                        "SVG::SVGImageElement": "shell",
                         "SVG::SVGMaskElement": "shell",
-                        "SVG::SVGSVGElement": [
-                            "shell",
-                            "adopting steps"
-                        ],
+                        "SVG::SVGSVGElement": "shell",
                         "SVG::SVGSwitchElement": "shell",
                         "SVG::SVGSymbolElement": "shell",
                         "SVG::SVGTextContentElement": {
@@ -278,32 +249,19 @@
                                 "SVG::SVGTextElement": "shell"
                             }
                         },
-                        "SVG::SVGUseElement": [
-                            "shell",
-                            "adopting steps"
-                        ],
+                        "SVG::SVGUseElement": "shell",
                         "SVG::SVGViewElement": "shell"
                     },
-                    "SVG::SVGMPathElement": [
-                        "shell"
-                    ],
+                    "SVG::SVGMPathElement": "shell",
                     "SVG::SVGMarkerElement": "shell",
                     "SVG::SVGMetadataElement": "shell",
-                    "SVG::SVGPatternElement": [
-                        "shell"
-                    ],
+                    "SVG::SVGPatternElement": "shell",
                     "SVG::SVGScriptElement": [
-                        "shell",
-                        "adopting steps"
+                        "shell"
                     ],
                     "SVG::SVGStopElement": "shell",
-                    "SVG::SVGStyleElement": [
-                        "shell",
-                        "adopting steps"
-                    ],
-                    "SVG::SVGTitleElement": [
-                        "shell"
-                    ]
+                    "SVG::SVGStyleElement": "shell",
+                    "SVG::SVGTitleElement": "shell"
                 }
             }
         }

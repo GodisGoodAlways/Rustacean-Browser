@@ -73,6 +73,10 @@ pub use super::document::CreateElementError;
 pub use super::document::ImportNodeError;
 use super::element;
 pub use super::element::CustomElementState;
+pub use super::element::{
+    note_intersection_observer_root, registered_intersection_observers, registered_resize_observers,
+    set_registered_intersection_observers, set_registered_resize_observers,
+};
 use super::element_factory::create_element_in_html_namespace;
 use super::element_factory::with_qualified_name;
 pub use super::element_interface::valid_local_names_for_given_html_element_interface;
@@ -260,6 +264,7 @@ pub use crate::html::html_element::HTMLElementStringMember;
 pub use crate::html::html_element::Hidden;
 pub use crate::html::html_element::HiddenValue;
 pub use crate::html::html_element::InvalidContentEditableValue;
+use crate::html::html_or_svg_element;
 use crate::html::html_text_area_element;
 use crate::html::html_track_element;
 pub use crate::html::html_track_element::TrackElementAttribute;
@@ -479,7 +484,7 @@ pub unsafe fn node_class_id_of_wrappable(wrappable: NonNull<c_void>) -> NodeClas
 pub unsafe fn element_of_wrappable_is_custom(wrappable: NonNull<c_void>) -> bool {
     // SAFETY: Guaranteed by the caller.
     let element = unsafe { prefix_of::<ElementPrefix, _>(wrappable.as_ptr()) };
-    element.custom_element_state.get() == CUSTOM_ELEMENT_STATE_CUSTOM
+    element.core.custom_element_state() == CUSTOM_ELEMENT_STATE_CUSTOM
 }
 
 /// Whether the C++ object that a wrapper wraps is an event target.
@@ -2622,6 +2627,16 @@ pub fn select_options_remove(cx: impl OnMainThread, this: &NodeCell, index: i32)
     options_collection::remove_an_option(&mut main_thread, select, index);
 }
 
+/// https://html.spec.whatwg.org/multipage/forms.html#dom-lfe-labels
+pub fn labels(
+    cx: impl OnMainThread,
+    this: &NodeCell,
+    make: impl FnOnce(CollectionRecipe) -> NonNull<c_void>,
+) -> Option<NonNull<c_void>> {
+    let (mut main_thread, element) = main_thread_and_node(cx, this);
+    label::labels(&mut main_thread, element, |recipe| make(recipe).cast()).map(NonNull::cast)
+}
+
 /// https://html.spec.whatwg.org/multipage/forms.html#dom-label-control
 ///
 /// # Safety
@@ -3118,6 +3133,31 @@ pub fn set_hyperlink_member(cx: impl OnMainThread, this: &NodeCell, member: Hype
 pub fn hyperlink_element_rel_list(cx: impl OnMainThread, this: &NodeCell) -> NonNull<c_void> {
     let (mut main_thread, element) = main_thread_and_node(cx, this);
     hyperlink::rel_list(&mut main_thread, element)
+}
+
+/// https://dom.spec.whatwg.org/#dom-element-classlist
+#[inline(always)]
+pub fn class_list(cx: impl OnMainThread, this: &NodeCell) -> NonNull<c_void> {
+    let (mut main_thread, element) = main_thread_and_node(cx, this);
+    element::class_list(&mut main_thread, element)
+}
+
+/// https://drafts.csswg.org/cssom/#dom-elementcssinlinestyle-style
+#[inline(always)]
+pub fn style(cx: impl OnMainThread, this: &NodeCell) -> NonNull<c_void> {
+    let (mut main_thread, element) = main_thread_and_node(cx, this);
+    // NB: Script cannot reach the elements of a user agent shadow tree, which are exempt from the check.
+    element::check_awaiting_style_attribute(&mut main_thread, element);
+    element::style(&mut main_thread, element)
+}
+
+/// https://drafts.css-houdini.org/css-typed-om-1/#dom-elementcssinlinestyle-attributestylemap
+#[inline(always)]
+pub fn attribute_style_map(cx: impl OnMainThread, this: &NodeCell) -> NonNull<c_void> {
+    let (mut main_thread, element) = main_thread_and_node(cx, this);
+    // NB: See style().
+    element::check_awaiting_style_attribute(&mut main_thread, element);
+    element::attribute_style_map(&mut main_thread, element)
 }
 
 /// The DOMTokenList of the reflected IDL attribute of `this` that reflects `attribute`, as the start of its cell.
@@ -3940,6 +3980,17 @@ pub fn insert_adjacent_text(
         &BorrowedString::of(where_),
         BorrowedString::of(data),
     )
+}
+
+/// https://html.spec.whatwg.org/multipage/urls-and-fetching.html#dom-noncedelement-nonce
+pub fn nonce(cx: impl OnMainThread, this: &NodeCell) -> ak::Utf16String {
+    html_or_svg_element::nonce(node(cx, this))
+}
+
+/// https://html.spec.whatwg.org/multipage/urls-and-fetching.html#dom-noncedelement-nonce
+pub fn set_nonce(cx: impl OnMainThread, this: &NodeCell, value: ak::Utf16String) {
+    let (mut main_thread, element) = main_thread_and_node(cx, this);
+    html_or_svg_element::set_nonce(&mut main_thread, element, value);
 }
 
 /// https://html.spec.whatwg.org/multipage/interaction.html#dom-tabindex

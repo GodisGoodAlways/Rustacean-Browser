@@ -33,6 +33,8 @@ use core::ffi::c_void;
 use libgc_api::Trace;
 use libgc_api::member::store_member;
 
+use super::element_core::ElementRareCore;
+use super::element_core::RARE_DATA_ELEMENT_CORE_OFFSET;
 use super::hooks;
 use super::node::NodeCell;
 use super::node::heap_region_base;
@@ -373,7 +375,7 @@ impl RareDataField {
 
     /// Whether the node has no rare data.
     #[inline(always)]
-    pub(super) fn is_null(&self) -> bool {
+    pub(crate) fn is_null(&self) -> bool {
         self.0.get().is_null()
     }
 
@@ -409,6 +411,22 @@ impl RareDataField {
         }
         // SAFETY: Node::RareData keeps the member at the offset, which Node.cpp asserts, and lives as long as its node.
         Some(unsafe { &*rare_data.add(offset).cast() })
+    }
+
+    /// The core of the rare data of an element, or none where it has no rare data.
+    ///
+    /// # Safety
+    ///
+    /// The field must be that of an element.
+    #[inline(always)]
+    pub(super) unsafe fn element_rare_core<'a>(&self) -> Option<&'a ElementRareCore> {
+        let rare_data = self.0.get();
+        if rare_data.is_null() {
+            return None;
+        }
+        // SAFETY: Element::RareData keeps the core at the offset, which Element.cpp asserts, and lives as long as its
+        //         element.
+        Some(unsafe { &*rare_data.add(RARE_DATA_ELEMENT_CORE_OFFSET).cast() })
     }
 
     /// Points the field at `rare_data`, for a test tree, which owns it.

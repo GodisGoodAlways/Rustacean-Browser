@@ -745,10 +745,8 @@ fn handle_attribute_changes_of(
     let has_own_steps = class_has_steps && has_own_cxx_attribute_change_steps(element, parts);
     let is_html_element = element.class_id().is_a(NodeClassId::HTMLElement);
     // NB: The classes whose attribute change steps are still C++'s run them through the hook: the ones with steps of
-    //     their own in C++, and the HTML element steps, which HTMLElement::attribute_changed() still holds until the
-    //     HTMLElement port moves them here.
-    let run_cxx_steps =
-        has_own_steps || (!has_namespace && is_html_element && name_facts & LOCAL_NAME_HAS_HTML_ELEMENT_STEPS != 0);
+    //     their own in C++. The HTML element steps now run in Rust, in html_element::attribute_change_steps().
+    let run_cxx_steps = has_own_steps;
     // SAFETY: The caller holds a reference to the old value.
     let borrowed_old_value = old_value.map(|old_value| unsafe { BorrowedString::from_raw(old_value) });
     // SAFETY: The caller holds a reference to the new value.
@@ -1092,8 +1090,7 @@ fn has_own_cxx_attribute_change_steps(element: NodeRef, name: &QualifiedNameImpl
     }
     // OPTIMIZATION: A class that lists the local names its steps act on has the subtree name filter bits of those
     //               names, so a change to an attribute whose bit it lacks skips the steps of the class, which do
-    //               nothing for it. Those of every element and every HTML element still run for it where they act on
-    //               it.
+    //               nothing for it. Those of every element still run for it where they act on it.
     let mask = class_id.cxx_attribute_change_name_mask();
     if mask & name.local_name_filter_bit() == 0 {
         return false;
@@ -1104,7 +1101,7 @@ fn has_own_cxx_attribute_change_steps(element: NodeRef, name: &QualifiedNameImpl
     !(mask != u64::MAX && name.local_name_facts() & (LOCAL_NAME_IS_ID | LOCAL_NAME_IS_CLASS) != 0)
 }
 
-/// Whether the attribute change steps of every element do something for a change to an attribute without a
+/// Whether the attribute change steps of every element do something in C++ for a change to an attribute without a
 /// namespace whose name has the LOCAL_NAME_* facts `name_facts`, which changes its value where `value_changed` says so.
 #[inline(always)]
 fn has_base_attribute_change_steps(name_facts: u16, value_changed: bool) -> bool {
@@ -2021,23 +2018,6 @@ pub unsafe extern "C" fn rust_dom_element_set_inline_declarations(
         .data();
     // SAFETY: Guaranteed by the caller.
     unsafe { data.set_inline_declarations(declarations, are_shareable) };
-}
-
-/// Takes the declarations of `element`'s style attribute out of its data, and gives them back, whose ownership passes
-/// to the caller, or null where it has none. Elements that share the data keep theirs.
-///
-/// # Safety
-///
-/// The element must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_element_take_inline_declarations(element: &NodeCell) -> *mut DeclarationBlock {
-    // SAFETY: Guaranteed by the caller.
-    let (_, element) = unsafe { main_thread_and_node(element) };
-    element
-        .element_core()
-        .expect("only an element has a style attribute")
-        .data()
-        .take_inline_declarations()
 }
 
 /// Replaces what the declarations of `element`'s style attribute hold with what `source` holds, where the element has

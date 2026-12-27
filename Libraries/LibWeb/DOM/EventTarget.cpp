@@ -109,13 +109,6 @@ void EventTarget::erase_all_event_listeners_and_handlers()
     RustFFI::rust_dom_erase_all_event_listeners_and_handlers(this);
 }
 
-// https://html.spec.whatwg.org/multipage/webappapis.html#event-handler-attributes:concept-element-attributes-change-ext
-void EventTarget::element_event_handler_attribute_changed(Utf16FlyString const& local_name, Optional<Utf16String> const& value)
-{
-    // NB: libweb_rust runs the steps, see Rust/src/dom/event_handlers.rs.
-    RustFFI::rust_dom_element_event_handler_attribute_changed(&as<Node>(*this), local_name.raw_identity(), value.has_value() ? value->raw_identity() : 0, value.has_value());
-}
-
 bool EventTarget::dispatch_event(Event& event)
 {
     return web_dom_event_target_dispatch_event(this, &event);

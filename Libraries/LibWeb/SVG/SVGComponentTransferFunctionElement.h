@@ -14,11 +14,14 @@ namespace Web::SVG {
 // NB: The members of the interface are implemented in Bindings/Rust/src/svg/svg_component_transfer_function_element.rs.
 class SVGComponentTransferFunctionElement : public SVGElement {
     WEB_WRAPPABLE(SVGComponentTransferFunctionElement, SVGElement);
-
-public:
-    virtual ~SVGComponentTransferFunctionElement() override = default;
+    friend struct DOM::RustElementObjectHooks;
 
 protected:
+    virtual ~SVGComponentTransferFunctionElement() override = default;
+    explicit SVGComponentTransferFunctionElement(DOM::VtableProbe probe)
+        : SVGElement(probe)
+    {
+    }
     explicit SVGComponentTransferFunctionElement(DOM::RustMadePrefix prefix)
         : SVGElement(prefix)
     {

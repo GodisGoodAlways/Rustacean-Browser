@@ -377,34 +377,6 @@ GC::Ptr<DOM::Position> FormAssociatedTextControlElement::cursor_position() const
     return DOM::Position::create(const_cast<DOM::Text&>(*node), m_text_control_core.selection_start, selection_end_affinity());
 }
 
-void set_associated_shadow_host_pseudo_element(DOM::Node* element, DOM::RustFFI::ShadowHostPseudoElement pseudo_element)
-{
-    auto pseudo = [&] {
-        switch (pseudo_element) {
-        case DOM::RustFFI::ShadowHostPseudoElement::Placeholder:
-            return CSS::PseudoElement::Placeholder;
-        case DOM::RustFFI::ShadowHostPseudoElement::WebkitSearchCancelButton:
-            return CSS::PseudoElement::WebkitSearchCancelButton;
-        case DOM::RustFFI::ShadowHostPseudoElement::WebkitColorSwatchWrapper:
-            return CSS::PseudoElement::WebkitColorSwatchWrapper;
-        case DOM::RustFFI::ShadowHostPseudoElement::ColorSwatch:
-            return CSS::PseudoElement::ColorSwatch;
-        case DOM::RustFFI::ShadowHostPseudoElement::SliderTrack:
-            return CSS::PseudoElement::SliderTrack;
-        case DOM::RustFFI::ShadowHostPseudoElement::SliderFill:
-            return CSS::PseudoElement::SliderFill;
-        case DOM::RustFFI::ShadowHostPseudoElement::SliderThumb:
-            return CSS::PseudoElement::SliderThumb;
-        case DOM::RustFFI::ShadowHostPseudoElement::FileSelectorButton:
-            return CSS::PseudoElement::FileSelectorButton;
-        case DOM::RustFFI::ShadowHostPseudoElement::DetailsContent:
-            return CSS::PseudoElement::DetailsContent;
-        }
-        VERIFY_NOT_REACHED();
-    }();
-    as<DOM::Element>(*element).set_associated_shadow_host_pseudo_element(pseudo);
-}
-
 }
 
 namespace Web::DOM {

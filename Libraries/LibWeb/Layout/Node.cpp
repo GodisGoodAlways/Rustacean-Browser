@@ -42,8 +42,12 @@ u8 Node::dom_paint_facts_of(DOM::Node const* node)
         facts |= static_cast<u8>(RustFFI::DomPaintFact::InsideBlockingWheelEventHandler);
     if (auto const* navigable_container = as_if<HTML::NavigableContainer>(*node); navigable_container && navigable_container->content_navigable())
         facts |= static_cast<u8>(RustFFI::DomPaintFact::NestedNavigableContainer);
-    if (auto const* html_element = as_if<HTML::HTMLElement>(*node); html_element && html_element->is_devolvable_widget())
-        facts |= static_cast<u8>(RustFFI::DomPaintFact::DevolvableWidget);
+    if (auto const* html_element = as_if<HTML::HTMLElement>(*node)) {
+        if (HTML::is_devolvable_widget(*html_element))
+            facts |= static_cast<u8>(RustFFI::DomPaintFact::DevolvableWidget);
+        if (html_element->associated_shadow_host_pseudo_element() == CSS::PseudoElement::Placeholder)
+            facts |= static_cast<u8>(RustFFI::DomPaintFact::Placeholder);
+    }
     return facts;
 }
 
@@ -282,25 +286,12 @@ void NodeWithStyle::refresh_style_from_arena(CSS::StyleRecordID record, CSS::Com
         attach_style_resources();
 }
 
-void NodeWithStyle::set_computed_values(Layout::BegunRead const& read, NonnullRefPtr<CSS::ComputedValues const> computed_values)
-{
-    CSS::StyleRecordID record;
-    if (is_generated_for_pseudo_element())
-        record = document().style_computer().intern_computed_style_inputs(read, { *pseudo_element_generator(), generated_for_pseudo_element() }, *computed_values);
-    else if (auto* element = as_if<DOM::Element>(dom_node()))
-        record = document().style_computer().intern_computed_style_inputs(read, { *element }, *computed_values);
-    else
-        record = document().style_computer().intern_anonymous_layout_style(read, *computed_values);
-    RustFFI::render_state_adopt_derived_node_style(document_host(), slot_id(this), record.value());
-    m_has_layout_derived_style = true;
-}
-
 static bool uses_button_layout(Node const& node)
 {
     if (node.is_generated_for_pseudo_element())
         return false;
     auto const* html_element = as_if<HTML::HTMLElement>(node.dom_node());
-    return html_element && html_element->uses_button_layout();
+    return html_element && HTML::uses_button_layout(*html_element);
 }
 
 void NodeWithStyle::set_style_record_identity(CSS::InstalledStyle const& style)
@@ -388,7 +379,7 @@ void NodeWithStyle::adopt_style_record_installed_by_render_state(CSS::InstalledS
 void NodeWithStyle::did_update_style_record()
 {
     auto const* element = as_if<DOM::Element>(dom_node());
-    if (element && (element->has_style(CSS::PseudoElement::Selection) || element->has_style(CSS::PseudoElement::SearchText) || element->has_style(CSS::PseudoElement::SearchTextCurrent) || element->has_style(CSS::PseudoElement::SpellingError) || element->custom_highlight_styles()))
+    if (element && (element->has_style(CSS::PseudoElement::Selection) || element->has_style(CSS::PseudoElement::SearchText) || element->has_style(CSS::PseudoElement::SearchTextCurrent) || element->has_style(CSS::PseudoElement::SpellingError) || element->has_custom_highlight_styles()))
         Painting::push_highlight_pseudo_styles(*element);
 
     if (style_group<CSS::ComputedValues::MiscInteractionValues>().scroll_snap_strictness_value() != CSS::ScrollSnapStrictness::None)
@@ -489,7 +480,7 @@ void Node::dom_node_style_node_changed(DOM::Node& dom_node, CSS::StyleNodeID old
     // keyed by the identity alone.
     Vector<u8, 4> generated_for;
     if (auto* element = as_if<DOM::Element>(dom_node); element && old_style_node != 0 && new_style_node != 0) {
-        element->for_each_synthetic_pseudo_element([&](CSS::PseudoElement pseudo_element, DOM::SyntheticPseudoElement const&) {
+        element->for_each_synthetic_pseudo_element([&](CSS::PseudoElement pseudo_element) {
             generated_for.append(encode_generated_for(pseudo_element));
         });
     }

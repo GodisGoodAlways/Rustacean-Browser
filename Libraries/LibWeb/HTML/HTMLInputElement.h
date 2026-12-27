@@ -192,7 +192,6 @@ private:
 
     void update_radio_button_group_registration();
     void show_picker_of_supported_type();
-    virtual void computed_properties_changed() override;
     bool installed_style_needs_shadow_tree() const;
 
     // ^DOM::EventTarget

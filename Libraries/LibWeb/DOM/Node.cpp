@@ -377,14 +377,6 @@ bool Node::is_tracked_by_style_engine() const
     return is_connected() && document().style_engine_tracks_tree();
 }
 
-// https://html.spec.whatwg.org/multipage/infrastructure.html#browsing-context-connected
-bool Node::is_browsing_context_connected() const
-{
-    // A node is browsing-context connected when it is connected and its shadow-including root's browsing context is non-null.
-    // NB: A connected node's shadow-including root is its node document.
-    return is_connected() && document().browsing_context();
-}
-
 // NB: Rust lays out the slot, and C++ alone makes and destroys the exception in its storage.
 static_assert(sizeof(WebIDL::Exception) <= sizeof(RustFFI::HookException::storage));
 static_assert(alignof(WebIDL::Exception) <= alignof(RustFFI::HookException));
@@ -537,6 +529,11 @@ void RustFFI::web_dom_element_cxx_insertion_steps(Node* node)
     node->run_cxx_insertion_steps();
 }
 
+void RustFFI::web_dom_node_recompute_editable_subtree_flags_and_repaint(Node* node)
+{
+    RustFFI::rust_dom_recompute_editable_subtree_flags_and_repaint(node);
+}
+
 // NB: Runs the removing steps that HTML, SVG and MathML elements still have in C++, after those in Rust, see
 //     element_steps::run_removing_steps() in Rust/src/dom/element_steps.rs.
 void RustFFI::web_dom_element_cxx_removing_steps(Node* node, bool is_subtree_root, Node* old_ancestor, Node* old_root)
@@ -646,8 +643,8 @@ void Node::set_needs_layout_tree_update(bool value, SetNeedsLayoutTreeUpdateReas
 
         // A <mask>, <clipPath>, or <pattern> is laid out as a resource box under each element that references it,
         // not at its own DOM position. So a layout tree change inside one must rebuild those referencing subtrees.
-        for (auto* node = is_svg_element() ? this : parent(); node && node->is_svg_element(); node = node->parent())
-            static_cast<SVG::SVGElement&>(*node).mark_resource_box_referencing_elements_for_content_change();
+        if (auto* node = is_svg_element() ? this : parent(); node && node->is_svg_element())
+            RustFFI::rust_svg_rebuild_resource_boxes(node);
 
         // If this is an element with display: contents, we need to propagate the layout tree update to the parent.
         if (auto* element = as_if<Element>(*this)) {
@@ -1045,21 +1042,7 @@ bool Node::is_default_namespace(Optional<Utf16View> namespace_) const
 
 bool Node::is_inert() const
 {
-    if (auto* html_element = as_if<HTML::HTMLElement>(*this))
-        return html_element->is_inert();
-
-    // NB: Inertness passes down the flat tree, so a node that a slot shows takes the inertness of the slot.
-    for (auto const* parent = flat_tree_parent(); parent; parent = parent->flat_tree_parent()) {
-        if (auto const* html_element = as_if<HTML::HTMLElement>(*parent))
-            return html_element->is_inert();
-        // NB: A node connected to a document blocked by a modal dialog is inert, whether or not an HTML element is above
-        //     it, as in a document whose document element is an svg element.
-        if (auto const* document = as_if<Document>(*parent))
-            return HTML::HTMLElement::blocking_modal_dialog(*document);
-    }
-
-    // NB: The flat tree of a slottable that no slot shows ends short of the document, which a modal dialog still blocks.
-    return parent() && is_connected() && HTML::HTMLElement::blocking_modal_dialog(document());
+    return RustFFI::rust_html_is_inert(this);
 }
 
 // https://dom.spec.whatwg.org/#in-a-document-tree
@@ -1185,8 +1168,16 @@ void RustFFI::web_dom_set_needs_layout_update(Node* node, LayoutUpdateReason rea
             return SetNeedsLayoutReason::HTMLCanvasElementWidthOrHeightChange;
         case LayoutUpdateReason::DefaultPreferredSizeAttributeChange:
             return SetNeedsLayoutReason::DefaultPreferredSizeAttributeChange;
+        case LayoutUpdateReason::HTMLVideoElementNaturalDimensionsChange:
+            return SetNeedsLayoutReason::HTMLVideoElementNaturalDimensionsChanged;
+        case LayoutUpdateReason::ImplicitAnchorChange:
+            return SetNeedsLayoutReason::ImplicitAnchorChange;
         case LayoutUpdateReason::MathMLAttributeChange:
             return SetNeedsLayoutReason::MathMLAttributeChange;
+        case LayoutUpdateReason::SVGResourceElementAttributeChange:
+            return SetNeedsLayoutReason::SVGResourceElementAttributeChange;
+        case LayoutUpdateReason::SVGViewBoxChange:
+            return SetNeedsLayoutReason::SVGViewBoxChange;
         }
         VERIFY_NOT_REACHED();
     }());
@@ -1251,6 +1242,26 @@ void RustFFI::web_dom_set_subtree_needs_repaint(Node* node, RepaintBackdrop back
     marks.repaint_subtree = true;
     marks.repaint_backdrop = backdrop == RepaintBackdrop::Yes;
     node->mark_box(marks);
+}
+
+void RustFFI::web_svg_request_layout_tree_rebuild(Node* element, LayoutTreeRebuild reason)
+{
+    switch (reason) {
+    case LayoutTreeRebuild::UseElementShadowTree:
+        return element->set_needs_layout_tree_update(true, SetNeedsLayoutTreeUpdateReason::SVGUseElementShadowTreeRebuild);
+    case LayoutTreeRebuild::ResourceContentChange:
+        return element->set_needs_layout_tree_update(true, SetNeedsLayoutTreeUpdateReason::SVGResourceContentChange);
+    case LayoutTreeRebuild::ConditionalProcessingAttributeChange:
+        return element->set_needs_layout_tree_update(true, SetNeedsLayoutTreeUpdateReason::StyleChange);
+    case LayoutTreeRebuild::ResourceElementRemoved:
+        return element->set_needs_layout_tree_update(true, SetNeedsLayoutTreeUpdateReason::SVGResourceElementRemoved);
+    }
+    VERIFY_NOT_REACHED();
+}
+
+void RustFFI::web_svg_request_layout_update(Node* element)
+{
+    element->set_needs_layout_update(SetNeedsLayoutReason::StyleChange);
 }
 
 void Node::set_needs_layout_update(SetNeedsLayoutReason reason)
@@ -1394,21 +1405,6 @@ public:
             page.client().page_did_mutate_dom(type, *target, NodeList::create_static(added_nodes), NodeList::create_static(removed_nodes), previous_sibling, next_sibling, attribute_name);
     }
 
-    static bool is_presentational_hint(Node* element, size_t name)
-    {
-        return as<Element>(*element).is_presentational_hint(Utf16FlyString::from_raw(name));
-    }
-
-    static void apply_presentational_hints(Node* element, void* list)
-    {
-        Vector<CSS::StyleProperty> properties;
-        as<Element>(*element).apply_presentational_hints(properties);
-        auto& hints = *static_cast<Vector<CSS::PresentationalHint>*>(list);
-        hints.ensure_capacity(hints.size() + properties.size());
-        for (auto const& property : properties)
-            hints.unchecked_append({ property.property_id, CSS::RustStyleValueHandle::retained(property.value->rust_style_value_data()) });
-    }
-
     static u8 box_kind(Node* element)
     {
         return to_underlying(as<Element>(*element).box_kind());
@@ -1522,7 +1518,13 @@ public:
 
     static void disabled_state_may_have_changed(Node* element)
     {
-        as<HTML::HTMLElement>(*element).disabled_state_may_have_changed();
+        auto& html_element = as<HTML::HTMLElement>(*element);
+        if (auto* input = as_if<HTML::HTMLInputElement>(html_element))
+            Painting::push_form_control_paint_facts(*input);
+        html_element.set_needs_repaint();
+        // NB: A disabled control is barred from constraint validation.
+        if (HTML::is_form_associated_element(html_element))
+            CSS::StyleEngineFFI::style_engine_invalidate_after_validity_change(&html_element);
     }
 
     static void set_link_color(Node* document, RustFFI::LinkColor kind, bool has_color, u32 color)
@@ -1584,11 +1586,9 @@ public:
         as<Element>(*element).download_the_hyperlink(move(suffix), static_cast<HTML::UserNavigationInvolvement>(user_involvement));
     }
 
-    static void area_shape_changed(Node* area)
+    static void repaint_images_associated_with_area(Node* area)
     {
-        auto& area_element = as<HTML::HTMLElement>(*area);
-        if (area_element.is_focused())
-            HTML::repaint_images_associated_with_area(area_element);
+        HTML::repaint_images_associated_with_area(as<HTML::HTMLElement>(*area));
     }
 
     static bool is_fully_active(Node* document)
@@ -1630,7 +1630,7 @@ public:
             return form.dispatch_event(*submit_event);
         }
         case RustFFI::FormStep::ShowValidationMessage:
-            return as<HTML::HTMLElement>(*target).show_validation_message();
+            return HTML::show_validation_message(as<HTML::HTMLElement>(*target));
         case RustFFI::FormStep::IsSandboxedForms:
             return has_flag(as<Document>(*target).active_sandboxing_flag_set(), HTML::SandboxingFlagSet::SandboxedForms);
         case RustFFI::FormStep::IsCompletelyLoaded:
@@ -1683,16 +1683,6 @@ public:
         auto& source_element = as<Element>(*source);
         auto event = HTML::create_command_event(HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(source_element)), HTML::EventNames::command, { .cancelable = true }, source_element, command);
         return target->dispatch_event(event);
-    }
-
-    static Node* popover_step(Node* node, RustFFI::PopoverStep step, Node* argument)
-    {
-        switch (step) {
-        case RustFFI::PopoverStep::SetImplicitAnchorElement:
-            as<Element>(*node).set_implicit_anchor_element(as_if<Element>(argument));
-            return nullptr;
-        }
-        VERIFY_NOT_REACHED();
     }
 
     static bool top_layer_step(Node* node, RustFFI::TopLayerStep step)
@@ -1750,11 +1740,6 @@ public:
     {
         auto reason = read == RustFFI::LayoutRead::CaretGeometry ? UpdateLayoutReason::CursorLineNavigation : UpdateLayoutReason::NavigableSelectedText;
         node->document().update_layout_if_needed_for_node(*node, reason);
-    }
-
-    static void const* inline_style_declarations(Node* element)
-    {
-        return as<Element>(*element).inline_style_declarations();
     }
 
     // The top-level traversable whose currently focused area the focus algorithms compare against.
@@ -1993,7 +1978,7 @@ public:
         switch (step) {
         case RustFFI::DetailsStep::DefaultSummaryMayBeNeeded:
             // NB: An element that has not arrived in the style engine yet is prepared for style computation as it
-            //     arrives, see HTMLElement::prepare_for_style_computation().
+            //     arrives, see StyleComputer::prepare_elements_for_style_computation().
             if (element.is_connected() && element.style_node_id() != 0)
                 document.style_computer().style_engine().note_element_awaiting_preparation_for_style_computation(element);
             return;
@@ -2077,7 +2062,8 @@ public:
             return false;
         }
         case RustFFI::SelectStep::ForgetTypeAhead:
-            HTML::forget_select_type_ahead(element);
+            if (type_ahead_search().select == element.unique_id())
+                type_ahead_search() = {};
             return false;
         case RustFFI::SelectStep::TypeAheadIsSearching:
             return type_ahead_search().select == element.unique_id() && type_ahead_search().search.is_searching();
@@ -2267,6 +2253,14 @@ void* web_dom_token_list_create_reflected(Node* element, RustFFI::TokenListAttri
 void web_dom_token_list_attribute_changed(void* list);
 }
 
+// Defined in Bindings/Rust/src/css.
+extern "C" {
+void* web_css_style_properties_create(Node* element, CSS::Parser::ValueParserFFI::DeclarationBlock*);
+CSS::Parser::ValueParserFFI::DeclarationBlock* web_css_style_properties_declarations(void* properties);
+bool web_css_style_properties_is_updating(void* properties);
+void* web_style_property_map_create(void* properties);
+}
+
 // NB: What the Rust bindings do for the scrolls of libweb_rust, which it calls through its DOM hooks. Defined in
 //     Libraries/LibWeb/Bindings/Rust/src.
 extern "C" {
@@ -2319,11 +2313,7 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
     .window_inner_height = Selection::RustSelectionHooks::window_inner_height,
     .style_engine_staged_first_input = RustDOMHooks::style_engine_staged_first_input,
     .drop_hook_exception = [](RustFFI::HookException* exception) { WebIDL::discard_exception(take_hook_exception(*exception)); },
-    .presentational_hints = {
-        .is_presentational_hint = RustDOMHooks::is_presentational_hint,
-        .apply_presentational_hints = RustDOMHooks::apply_presentational_hints,
-        .append_presentational_hints = RustDOMHooks::append_presentational_hints,
-    },
+    .append_presentational_hints = RustDOMHooks::append_presentational_hints,
     .box_kind = RustDOMHooks::box_kind,
     .element_steps = {
         .document_title_changed = RustDOMHooks::document_title_changed,
@@ -2331,6 +2321,10 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .click_labeled_control = RustDOMHooks::click_labeled_control,
         .create_dom_token_list = web_dom_token_list_create_reflected,
         .dom_token_list_attribute_changed = web_dom_token_list_attribute_changed,
+        .create_css_style_properties = web_css_style_properties_create,
+        .css_style_properties_declarations = web_css_style_properties_declarations,
+        .css_style_properties_is_updating = web_css_style_properties_is_updating,
+        .create_style_property_map = web_style_property_map_create,
         .keyboard_scroll_dom_tree_changed = RustDOMHooks::keyboard_scroll_dom_tree_changed,
         .note_element_assigned_slot_changed = RustDOMHooks::note_element_assigned_slot_changed,
         .obtain_theme_color = RustDOMHooks::obtain_theme_color,
@@ -2348,9 +2342,10 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .hyperlink_activation_facts = RustDOMHooks::hyperlink_activation_facts,
         .follow_the_hyperlink = RustDOMHooks::follow_the_hyperlink,
         .download_the_hyperlink = RustDOMHooks::download_the_hyperlink,
-        .area_shape_changed = RustDOMHooks::area_shape_changed,
+        .repaint_images_associated_with_area = RustDOMHooks::repaint_images_associated_with_area,
+        .invalidate_style_after_validity_change = [](Node* element) { CSS::StyleEngineFFI::style_engine_invalidate_after_validity_change(element); },
+        .invalidate_style_after_form_control_left = [](Node* parent) { CSS::StyleEngineFFI::style_engine_invalidate_after_form_control_left(parent); },
         .is_fully_active = RustDOMHooks::is_fully_active,
-        .set_associated_shadow_host_pseudo_element = HTML::set_associated_shadow_host_pseudo_element,
         .input_step = RustDOMHooks::input_step,
         .input_type_changed = RustDOMHooks::input_type_changed,
         .format_date_time_parts = HTML::HTMLInputElement::format_date_time_parts,
@@ -2365,19 +2360,17 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .choose_a_navigable_for_form = RustDOMHooks::choose_a_navigable_for_form,
         .plan_form_navigation = RustDOMHooks::plan_form_navigation,
         .fire_command_event = RustDOMHooks::fire_command_event,
-        .popover_step = RustDOMHooks::popover_step,
         .fire_beforetoggle_event = RustDOMHooks::fire_beforetoggle_event,
         .close_watcher_manager = RustDOMHooks::close_watcher_manager,
         .window_step = RustDOMHooks::window_step,
         .update_layout_if_needed_for_node = RustDOMHooks::update_layout_if_needed_for_node,
-        .inline_style_declarations = RustDOMHooks::inline_style_declarations,
         .fire_a_synthetic_pointer_event = UIEvents::web_ui_events_fire_a_synthetic_pointer_event,
         .focus_step = RustDOMHooks::focus_step,
         .focus_action = RustDOMHooks::focus_action,
         .fullscreen_step = RustDOMHooks::fullscreen_step,
         .fullscreen_node = RustDOMHooks::fullscreen_node,
         .dialog_step = RustDOMHooks::dialog_step,
-        .inertness_step = HTML::HTMLElement::rust_inertness_step,
+        .inertness_step = HTML::run_inertness_step,
         .top_layer_step = RustDOMHooks::top_layer_step,
         .details_step = RustDOMHooks::details_step,
         .marquee_step = RustDOMHooks::marquee_step,
@@ -2400,8 +2393,8 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .create_image_client_set = web_rust_css_image_resources_create_client_set,
         .drop_image_client_set = web_rust_css_image_resources_drop_client_set,
         .issue_speculative_fetch = web_html_issue_speculative_fetch,
-        .rendered_text_box = HTML::HTMLElement::rust_rendered_text_box,
-        .offset_parent_step = HTML::HTMLElement::rust_offset_parent_step,
+        .rendered_text_box = HTML::read_rendered_text_box,
+        .offset_parent_step = HTML::run_offset_parent_step,
         .prepare_geometry_read = Element::rust_prepare_geometry_read,
         .intersection_observation_facts = IntersectionObserver::intersection_observation_facts,
         .does_not_snap = Element::rust_does_not_snap,
@@ -2479,16 +2472,6 @@ static struct RustDOMHooksRegistration {
         HTML::web_html_register_entry_list_ops();
     }
 } s_rust_dom_hooks_registration;
-
-}
-
-namespace Web::HTML {
-
-void forget_select_type_ahead(HTMLSelectElement const& select)
-{
-    if (DOM::type_ahead_search().select == select.unique_id())
-        DOM::type_ahead_search() = {};
-}
 
 }
 

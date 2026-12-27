@@ -44,6 +44,7 @@
 #include <LibWeb/Layout/Node.h>
 #include <LibWeb/Layout/RenderDocument.h>
 #include <LibWeb/MathML/TagNames.h>
+#include <LibWeb/Namespace.h>
 #include <LibWeb/Painting/BoxViews.h>
 #include <LibWeb/SVG/SVGClipPathElement.h>
 #include <LibWeb/SVG/SVGImageElement.h>
@@ -137,19 +138,6 @@ bool StyleEngineFFI::web_css_is_in_style_stabilization_epoch(DOM::Node const* do
     return as<DOM::Document>(*document).is_in_style_stabilization_epoch();
 }
 
-// The element-backed pseudo-element an element in its host's shadow tree stands for, as one plus
-// its kind, or zero.
-static u8 associated_pseudo_kind_plus_one(DOM::Element const& element)
-{
-    auto pseudo_element = element.associated_shadow_host_pseudo_element();
-    return pseudo_element.has_value() ? static_cast<u8>(to_underlying(*pseudo_element) + 1) : 0;
-}
-
-u8 StyleEngineFFI::web_css_associated_pseudo_kind_plus_one(DOM::Node const* element)
-{
-    return associated_pseudo_kind_plus_one(as<DOM::Element>(*element));
-}
-
 // An element's hints move when something beside its own attributes that they are mapped from
 // moves: the table a cell is under, the <source> an image takes its dimensions from, the body's
 // link colours for a link, an input entering or leaving the Image Button state. Publish them again.
@@ -172,7 +160,7 @@ void StyleEngineFFI::web_css_republish_active_link_color_hint(DOM::Node const* e
 // Whether the element has hints to publish that come from beside its own presentational attributes.
 static bool element_has_presentational_hints_from_context(DOM::Element const& element, bool is_link)
 {
-    if (element.publishes_presentational_hints_on_arrival())
+    if (element.is_svg_element())
         return true;
     // A table cell can take hints from its table's border and cellpadding, and an image from its
     // <picture>'s <source>, without a presentational attribute of its own.
@@ -333,7 +321,7 @@ void publish_withheld_element_features(StyleEngine& style_engine, StyleComputer&
         if (now_read.local_link_state && element.matches_local_link_pseudo_class())
             StyleEngineFFI::style_engine_record_element_state_changed(&element, StyleEngineFFI::FfiStateFact::LocalLink, true);
         auto const* html_element = as_if<HTML::HTMLElement>(element);
-        if (now_read.validity_state && html_element && (html_element->is_form_associated_element() || is<HTML::HTMLFormElement>(element) || is<HTML::HTMLFieldSetElement>(element)))
+        if (now_read.validity_state && html_element && (HTML::is_form_associated_element(*html_element) || is<HTML::HTMLFormElement>(element) || is<HTML::HTMLFieldSetElement>(element)))
             Invalidation::record_validity_states(element);
         for (auto const& [name, atom] : names_now_read) {
             if (auto value = element.get_attribute_ns(name.namespace_uri, name.local_name); value.has_value()) {
@@ -368,16 +356,9 @@ void StyleEngineFFI::web_css_text_style_node_cleared(DOM::Node const* text, u32 
     Layout::Node::dom_node_style_node_changed(const_cast<DOM::Node&>(*text), StyleNodeID { old_style_node });
 }
 
-u8 StyleEngineFFI::web_css_set_element_style_node_id(DOM::Node const* node, u32 style_node)
+void StyleEngineFFI::web_css_set_element_style_node_id(DOM::Node const* node, u32 style_node)
 {
-    auto& element = const_cast<DOM::Element&>(as<DOM::Element>(*node));
-    element.set_style_node_id(StyleNodeID { style_node });
-    u8 facts = 0;
-    if (element.is_size_query_container())
-        facts |= SIZE_CONTAINER_IS_QUERIED;
-    if (element.style_depends_on_size_container_query())
-        facts |= SIZE_CONTAINER_DEPENDENT;
-    return facts;
+    const_cast<DOM::Element&>(as<DOM::Element>(*node)).set_style_node_id(StyleNodeID { style_node });
 }
 
 DOM::Node const* StyleEngineFFI::web_css_hovered_element(DOM::Node const* document)
@@ -414,7 +395,6 @@ void StyleEngineFFI::web_css_element_arrival_facts(DOM::Node const* element_node
             set(fact, web_css_element_matches_state_fact(&element, to_underlying(fact)));
     }
 
-    facts->associated_pseudo_kind_plus_one = associated_pseudo_kind_plus_one(element);
     // NB: Whether scripting is enabled is asked here, as the facts are, rather than across the boundary once more.
     if (element.local_name() == HTML::TagNames::noscript && element.document().is_scripting_enabled())
         facts->answers |= ARRIVAL_ANSWERS_NOSCRIPT_WITHOUT_BOX;
@@ -509,7 +489,7 @@ void StyleEngineFFI::web_css_mark_boxes_after_language_change(DOM::Node const* n
     }
     auto const& element = as<DOM::Element>(*node);
     auto const* arena = element.document().layout_node_arena_if_created();
-    element.for_each_synthetic_pseudo_element([&](PseudoElement pseudo_element, DOM::SyntheticPseudoElement const&) {
+    element.for_each_synthetic_pseudo_element([&](PseudoElement pseudo_element) {
         Layout::RustFFI::render_state_mark_pseudo_element_box(arena->host(), element.style_node_id().value(), Layout::Node::encode_generated_for(pseudo_element), marks);
     });
 }

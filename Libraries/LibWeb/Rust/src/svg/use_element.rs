@@ -392,16 +392,7 @@ fn instance_root(use_element: NodeRef) -> Option<NodeRef> {
         .find(|child| child.class_id().is_a(NodeClassId::SVGElement))
 }
 
-/// The steps that run once a new use element is made.
-///
-/// # Safety
-///
-/// The use element must be new and live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_svg_use_element_initialize(use_element: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, use_element) = unsafe { main_thread_and_node(use_element) };
-    let main_thread = &mut main_thread;
+pub(crate) fn creation_steps(main_thread: &mut MainThread<'_>, use_element: NodeRef) {
     ensure_svg_use(main_thread, use_element, || {
         SvgUse::UseElement(UseElementState {
             links: InstanceLinks::default(),
@@ -641,7 +632,7 @@ fn references(use_element: NodeRef, svg_element: NodeRef) -> bool {
     referenced_element(use_element).is_some_and(|to_clone| to_clone.is_inclusive_ancestor_of(svg_element))
 }
 
-fn svg_element_changed(main_thread: &mut MainThread<'_>, use_element: NodeRef, svg_element: NodeRef) {
+fn referenced_svg_element_changed(main_thread: &mut MainThread<'_>, use_element: NodeRef, svg_element: NodeRef) {
     if !use_state(use_element).reclone_pending.get() && references(use_element, svg_element) {
         request_reclone(main_thread, use_element);
     }
@@ -1091,7 +1082,7 @@ fn update_use_elements_that_reference(main_thread: &mut MainThread<'_>, element:
         if is_loading {
             svg_element_changed_before_parsing_complete(use_element, element);
         } else {
-            svg_element_changed(main_thread, use_element, element);
+            referenced_svg_element_changed(main_thread, use_element, element);
         }
     });
 }
@@ -1108,63 +1099,27 @@ fn remove_from_use_elements_that_reference(main_thread: &mut MainThread<'_>, ele
     });
 }
 
-/// Has the element instances of `element`, an SVG element whose children changed, and the use elements that reference
-/// it, follow the change.
-pub(crate) fn children_changed_steps(main_thread: &mut MainThread<'_>, element: NodeRef) {
-    invalidate_element_instances(main_thread, element, ElementInstancesToInvalidate::All);
-    update_use_elements_that_reference(main_thread, element);
-
-    unsafe extern "C" {
-        fn web_svg_element_note_paint_resource_description_may_have_changed(element: RawNodeRef);
-    }
-    // SAFETY: The element is live.
-    unsafe { web_svg_element_note_paint_resource_description_may_have_changed(element) }
-}
-
 /// Has the element instances of `element`, an SVG element that changed, and the use elements that reference it, follow
 /// the change.
-///
-/// # Safety
-///
-/// The element must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_svg_element_changed(element: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { main_thread_and_node(element) };
-    children_changed_steps(&mut main_thread, element);
+pub(super) fn svg_element_changed(main_thread: &mut MainThread<'_>, element: NodeRef) {
+    invalidate_element_instances(main_thread, element, ElementInstancesToInvalidate::All);
+    update_use_elements_that_reference(main_thread, element);
 }
 
 /// Has the use elements that reference `element`, an SVG element that was inserted, follow the insertion.
-///
-/// # Safety
-///
-/// The element must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_svg_element_inserted(element: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { main_thread_and_node(element) };
-    update_use_elements_that_reference(&mut main_thread, element);
+pub(super) fn svg_element_inserted(main_thread: &mut MainThread<'_>, element: NodeRef) {
+    update_use_elements_that_reference(main_thread, element);
 }
 
 /// Runs the removing steps of `element`, an SVG element that was removed from the tree whose root is `old_root`, for
-/// the markers it names, its element instances and the use elements that reference it. Answers whether the element was referenceable, rather
-/// than in or under the shadow tree of a use element.
-///
-/// # Safety
-///
-/// The nodes must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_svg_element_removed(element: &NodeCell, old_root: &NodeCell) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { main_thread_and_node(element) };
-    // SAFETY: The old root is live.
-    let old_root = unsafe { NodeRef::from_cell(old_root, &main_thread) };
-    set_referenced_resource_ids(
-        &mut main_thread,
-        element,
-        ReferencingStyle::Element,
-        ResourceIds::default(),
-    );
+/// the markers it names, its element instances and the use elements that reference it. Answers whether the element was
+/// referenceable, rather than in or under the shadow tree of a use element.
+pub(super) fn svg_element_removed_from_tree(
+    main_thread: &mut MainThread<'_>,
+    element: NodeRef,
+    old_root: NodeRef,
+) -> bool {
+    set_referenced_resource_ids(main_thread, element, ReferencingStyle::Element, ResourceIds::default());
 
     let root = element.root();
     if let Some(links) = links(element)
@@ -1189,8 +1144,8 @@ pub unsafe extern "C" fn rust_svg_element_removed(element: &NodeCell, old_root: 
     }
 
     if !root.is_shadow_root() {
-        remove_from_use_elements_that_reference(&mut main_thread, element, old_root);
+        remove_from_use_elements_that_reference(main_thread, element, old_root);
     }
-    invalidate_element_instances(&mut main_thread, element, ElementInstancesToInvalidate::InDocument);
+    invalidate_element_instances(main_thread, element, ElementInstancesToInvalidate::InDocument);
     true
 }

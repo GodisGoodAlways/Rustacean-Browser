@@ -13,7 +13,8 @@ use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::strings::BorrowedString;
-use crate::html::focus::{is_html_element_focusable, meets_focusable_area_rendering_requirements};
+use crate::html::focus::is_html_element_focusable;
+use crate::html::focus::meets_focusable_area_rendering_requirements;
 use crate::stage::MainThread;
 
 crate::stage::main_thread_ffi_entries!(without_host);

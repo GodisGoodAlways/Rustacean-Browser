@@ -133,11 +133,7 @@ struct VtableProbe { };
 // layout class lays out, and C++ constructs the members that come after that, its payload, in place. The constructors
 // of the classes of the prefix leave what libweb_rust owns as it is, and give C++'s own members in the prefix the
 // values libweb_rust gave them.
-struct RustMadePrefix {
-    // The custom element state that libweb_rust gave the element, a DOM::CustomElementState, which the constructor of
-    // DOM::Element gives it again.
-    u8 custom_element_state { 0 };
-};
+struct RustMadePrefix { };
 
 // The C++ half of the elements whose objects libweb_rust defines (see DOM/ElementObjects.cpp), which the shells of
 // their classes befriend.
@@ -354,8 +350,6 @@ public:
     bool has_assigned_slot() const { return m_core.cpp_flags.has_assigned_slot; }
 
     bool inside_blocking_wheel_event_handler() const { return m_core.cpp_flags.inside_blocking_wheel_event_handler; }
-
-    [[nodiscard]] bool is_browsing_context_connected() const;
 
     Node* parent_node() { return parent(); }
     Node const* parent_node() const { return parent(); }
@@ -665,12 +659,10 @@ struct CellConstructionHook<T> {
         using namespace Web::DOM::RustFFI;
         using DOM::Node;
         using IsSubtreeRoot = Node::IsSubtreeRoot;
-        // NB: libweb_rust adds the steps of a form-associated element, which HTML::HTMLElement runs, to those of each
-        //     form-associated class.
+        // NB: libweb_rust adds the steps of a form-associated element to those of each form-associated class.
         u16 steps = 0;
         // NB: The insertion and removing steps of HTML, SVG and MathML elements are still C++'s, in overrides of
-        //     run_cxx_insertion_steps() and run_cxx_removing_steps() in their classes, until the HTMLElement port
-        //     moves them to Rust.
+        //     run_cxx_insertion_steps() and run_cxx_removing_steps() in their classes.
         if (!IsOneOf<decltype(&T::run_cxx_insertion_steps), void (Node::*)(), void (HTML::HTMLElement::*)()>)
             steps |= NODE_CLASS_HAS_INSERTION_STEPS;
         if (!IsOneOf<decltype(&T::run_cxx_removing_steps), void (Node::*)(IsSubtreeRoot, Node*, Node&), void (HTML::HTMLElement::*)(IsSubtreeRoot, Node*, Node&)>)
@@ -679,18 +671,10 @@ struct CellConstructionHook<T> {
             steps |= NODE_CLASS_HAS_MOVING_STEPS;
         if constexpr (IsBaseOf<DOM::Element, T>) {
             using AttributeChanged = void (DOM::Element::*)(Utf16FlyString const&, Optional<Utf16String> const&, Optional<Utf16String> const&, Optional<Utf16FlyString> const&);
-            using HTMLElementAttributeChanged = void (HTML::HTMLElement::*)(Utf16FlyString const&, Optional<Utf16String> const&, Optional<Utf16String> const&, Optional<Utf16FlyString> const&);
-            if (!IsOneOf<decltype(&T::attribute_changed), AttributeChanged, HTMLElementAttributeChanged>)
+            if (!IsSame<decltype(&T::attribute_changed), AttributeChanged>)
                 steps |= NODE_CLASS_HAS_ATTRIBUTE_CHANGE_STEPS;
-            if (!IsSame<decltype(&T::is_presentational_hint), bool (DOM::Element::*)(Utf16FlyString const&) const>
-                || !IsSame<decltype(&T::apply_presentational_hints), void (DOM::Element::*)(Vector<CSS::StyleProperty>&) const>)
-                steps |= NODE_CLASS_HAS_PRESENTATIONAL_HINTS;
             if (!IsSame<decltype(&T::box_kind), CSS::ElementBoxKind (DOM::Element::*)() const>)
                 steps |= NODE_CLASS_HAS_BOX_KIND;
-        }
-        if constexpr (IsBaseOf<HTML::HTMLElement, T>) {
-            if (!IsSame<decltype(&T::is_mutable), bool (HTML::HTMLElement::*)() const>)
-                steps |= NODE_CLASS_HAS_MUTABILITY;
         }
         if (!IsSame<decltype(&T::adopted_from), void (Node::*)(DOM::Document&)>)
             steps |= NODE_CLASS_HAS_ADOPTING_STEPS;
@@ -698,7 +682,7 @@ struct CellConstructionHook<T> {
     }
 
     // The subtree name filter bits (see DOM::Element::name_filter_bit()) of the local names that the attribute change
-    // steps of T act on for an attribute without a namespace, beyond those of every element and every HTML element.
+    // steps of T act on for an attribute without a namespace, beyond those of every element.
     // libweb_rust runs the steps of T in C++ only for a name whose bit is set, see Rust/src/dom/attributes.rs. A class
     // whose override of attribute_changed() acts on a few names lists all of them in its public
     // own_attribute_change_step_names, next to the override. Every other class has all the bits, so its steps run for
@@ -708,13 +692,12 @@ struct CellConstructionHook<T> {
         using namespace Web;
         if constexpr (requires { T::own_attribute_change_step_names; }) {
             using AttributeChanged = void (DOM::Element::*)(Utf16FlyString const&, Optional<Utf16String> const&, Optional<Utf16String> const&, Optional<Utf16FlyString> const&);
-            using HTMLElementAttributeChanged = void (HTML::HTMLElement::*)(Utf16FlyString const&, Optional<Utf16String> const&, Optional<Utf16String> const&, Optional<Utf16FlyString> const&);
             using OwnAttributeChanged = void (T::*)(Utf16FlyString const&, Optional<Utf16String> const&, Optional<Utf16String> const&, Optional<Utf16FlyString> const&);
             // NB: The list holds the names of the override of T alone, so a class that inherits the list cannot use it,
             //     and the override's base class must have no attribute change steps whose names the list leaves out.
             static_assert(IsSame<decltype(&T::attribute_changed), OwnAttributeChanged>,
                 "Only a class that overrides attribute_changed() can list the names its attribute change steps act on");
-            static_assert(IsOneOf<decltype(&T::Base::attribute_changed), AttributeChanged, HTMLElementAttributeChanged>,
+            static_assert(IsSame<decltype(&T::Base::attribute_changed), AttributeChanged>,
                 "Only a class whose base class has no attribute change steps of its own can list the names its own act on");
             constexpr auto names = T::own_attribute_change_step_names;
             u64 mask = 0;

@@ -20,8 +20,10 @@ use crate::dom::shadow_root::remove_shadow_root;
 use ak::Utf16StringUnits;
 use std::collections::HashMap;
 
+use crate::css::css_enums;
 use crate::css::style::bridge::FfiStateFact;
 use crate::css::style::dom_inputs::record_element_state_changed;
+use crate::dom::element::as_element;
 use crate::dom::element_factory;
 use crate::dom::element_factory::CreatedElementName;
 use crate::dom::element_steps::ChildrenChangeKind;
@@ -291,8 +293,21 @@ pub(crate) fn clone_selected_option_into_select_button(main_thread: &mut MainThr
     });
 }
 
+/// https://html.spec.whatwg.org/multipage/interaction.html#the-tabindex-attribute:the-select-element
+/// https://html.spec.whatwg.org/multipage/semantics-other.html#concept-element-disabled
+pub(crate) fn is_focusable(main_thread: &mut MainThread<'_>, select: NodeRef) -> bool {
+    !is_disabled_form_control(main_thread, select) && meets_focusable_area_rendering_requirements(main_thread, select)
+}
+
+pub(crate) fn focus_change_steps(main_thread: &mut MainThread<'_>, select: NodeRef, has_focus: bool) {
+    if has_focus {
+        hooks::select_step(main_thread, select, SelectStep::ForgetTypeAhead, None);
+    }
+    editing_host_focus_changed(main_thread, select, has_focus);
+}
+
 /// Has the button of `select` show its chevron icon, or hide it where the appearance of `select` is now none.
-fn appearance_changed(main_thread: &mut MainThread<'_>, select: NodeRef, appearance_is_none: bool) {
+pub(crate) fn computed_properties_changed(main_thread: &mut MainThread<'_>, select: NodeRef) {
     let core = select_core(&select);
     let (Some(chevron_icon), Some(inner_text)) = (
         element_of(&core.chevron_icon_element),
@@ -300,6 +315,13 @@ fn appearance_changed(main_thread: &mut MainThread<'_>, select: NodeRef, appeara
     ) else {
         return;
     };
+
+    let appearance_is_none = as_element(main_thread, select)
+        .installed_style()
+        .expect("the element has computed properties")
+        .computed_values()
+        .appearance()
+        == css_enums::appearance::NONE;
 
     // NB: This runs while the style engine's records are applied, and rewriting the shadow tree's declarations then
     //     makes the records of its elements stale. So they are only written when appearance flips.
@@ -779,19 +801,6 @@ pub(crate) fn removing_steps(
 pub struct ShowPickerException {
     pub name: &'static str,
     pub message: &'static str,
-}
-
-/// https://html.spec.whatwg.org/multipage/interaction.html#the-tabindex-attribute:the-select-element
-/// https://html.spec.whatwg.org/multipage/semantics-other.html#concept-element-disabled
-pub(crate) fn is_focusable(main_thread: &mut MainThread<'_>, select: NodeRef) -> bool {
-    !is_disabled_form_control(main_thread, select) && meets_focusable_area_rendering_requirements(main_thread, select)
-}
-
-pub(crate) fn focus_change_steps(main_thread: &mut MainThread<'_>, select: NodeRef, has_focus: bool) {
-    if has_focus {
-        hooks::select_step(main_thread, select, SelectStep::ForgetTypeAhead, None);
-    }
-    editing_host_focus_changed(main_thread, select, has_focus);
 }
 
 /// https://html.spec.whatwg.org/multipage/input.html#dom-select-showpicker
@@ -1332,18 +1341,6 @@ pub unsafe extern "C" fn rust_html_select_did_select_item(select: &NodeCell, has
     // SAFETY: Guaranteed by the caller.
     let (mut main_thread, select) = unsafe { main_thread_and_node(select) };
     did_select_item(&mut main_thread, select, has_id.then_some(id));
-}
-
-/// Has the button of `select` show or hide its chevron icon, as its computed appearance is none or not.
-///
-/// # Safety
-///
-/// The element must be a live select element, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_select_appearance_changed(select: &NodeCell, appearance_is_none: bool) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, select) = unsafe { main_thread_and_node(select) };
-    appearance_changed(&mut main_thread, select, appearance_is_none);
 }
 
 /// The children changed steps of select elements.

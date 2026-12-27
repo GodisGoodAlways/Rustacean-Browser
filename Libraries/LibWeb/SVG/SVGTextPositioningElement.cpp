@@ -10,6 +10,11 @@
 
 namespace Web::SVG {
 
+SVGTextPositioningElement::SVGTextPositioningElement(DOM::VtableProbe probe)
+    : SVGTextContentElement(probe)
+{
+}
+
 SVGTextPositioningElement::SVGTextPositioningElement(DOM::RustMadePrefix prefix)
     : SVGTextContentElement(prefix)
 {

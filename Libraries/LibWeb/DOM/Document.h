@@ -377,7 +377,6 @@ public:
     void request_frame_for_pending_repaint();
 
     // NB: libweb_rust finds what the highlights affect the style of, see Rust/src/dom/highlight_styles.rs.
-    void set_needs_highlight_style_update(u16 flag) { m_document_core.highlight_flags |= flag; }
     [[nodiscard]] bool needs_highlight_style_update() const { return highlight_styles_may_need_update() && RustFFI::rust_dom_needs_highlight_style_update(this); }
     void update_highlight_style_observability()
     {
@@ -387,7 +386,6 @@ public:
 
     bool has_spelling_markers() const { return m_document_core.style_flags & RustFFI::DOCUMENT_STYLE_HAS_SPELLING_MARKERS; }
     bool editing_follows_caret() const { return m_document_core.style_flags & RustFFI::DOCUMENT_STYLE_EDITING_FOLLOWS_CARET; }
-    bool has_custom_highlights() const { return m_document_core.highlight_flags & RustFFI::DOCUMENT_HIGHLIGHT_HAS_CUSTOM_HIGHLIGHTS; }
 
     WebIDL::ExceptionOr<Utf16String> cookie();
     WebIDL::ExceptionOr<void> set_cookie(Utf16View);
@@ -953,7 +951,7 @@ public:
     void settle_elements_whose_assigned_slot_changed(AssignedSlotChanges, Layout::BegunRead const&, Function<void(Element&)> const& compose_element);
     void set_has_completed_style_update() { m_has_completed_style_update = true; }
     void mark_style_attribute_dirty(Element&);
-    void mark_svg_presentation_attribute_style_dirty(SVG::SVGElement&);
+    void mark_svg_presentation_attribute_style_dirty(Element&);
     void flush_dirty_svg_presentation_attribute_styles();
     void synchronize_dirty_style_attributes();
     void flush_deferred_style_change_event();
@@ -1253,6 +1251,7 @@ public:
         Structure,
     };
     void note_svg_paint_resources_changed();
+    void svg_resource_element_removed();
     // Whether the DOM's SVG paint resources are as the frame being painted saw them: as they were when its layout flew,
     // for a frame that flew.
     bool svg_paint_resources_are_as_painted_frame_saw_them() const;
@@ -1300,17 +1299,7 @@ public:
     void for_each_shadow_root(Function<void(ShadowRoot&)> const& callback) const;
 
     // https://drafts.csswg.org/css-position-4/#document-top-layer
-    // NB: libweb_rust keeps the top layer, see Rust/src/dom/top_layer.rs. Its members are elements, which the caller
-    //     reads while the top layer does not change.
-    ReadonlySpan<GC::Member<Node>> top_layer_elements() const
-    {
-        if (!has_top_layer_elements())
-            return {};
-        size_t count = 0;
-        auto const* elements = RustFFI::rust_dom_top_layer_elements(this, &count);
-        return { elements, count };
-    }
-
+    // NB: libweb_rust keeps the top layer, see Rust/src/dom/top_layer.rs.
     bool has_top_layer_elements() const { return m_document_core.style_flags & RustFFI::DOCUMENT_STYLE_HAS_TOP_LAYER_ELEMENTS; }
     // NB: The removal of a node of the document then tells its event handler, see EventHandler::did_remove_nodes_from().
 
@@ -1787,7 +1776,7 @@ private:
     // NB: Declared beside the flags above, so that they pack without padding.
     bool m_suppresses_attribute_style_invalidation { false };
     GC::WeakHashSet<Element> m_elements_with_dirty_style_attributes;
-    GC::WeakHashSet<SVG::SVGElement> m_elements_with_dirty_svg_presentation_attribute_style;
+    GC::WeakHashSet<Element> m_elements_with_dirty_svg_presentation_attribute_style;
     // Elements whose style attribute a style update left out of sync with their inline style, as nothing of the style
     // engine read it then.
     GC::WeakHashSet<Element> m_elements_with_unreported_style_attributes;

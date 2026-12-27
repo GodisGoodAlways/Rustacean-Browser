@@ -26,7 +26,11 @@ use crate::css::css_tokenizer::TokenizerInput;
 use crate::css::declaration_block::prefetch;
 use crate::css::element_states;
 use crate::css::ffi_support::{FfiUtf16View, ascii_lowercase};
-use crate::dom::element_core::{ELEMENT_EXTRA_IN_TOP_LAYER, ELEMENT_INITIAL_STYLE_FEATURES_PENDING};
+use crate::dom::element;
+use crate::dom::element_core::{
+    ELEMENT_EXTRA_IN_TOP_LAYER, ELEMENT_INITIAL_STYLE_FEATURES_PENDING, ELEMENT_STYLE_DEPENDS_ON_SIZE_CONTAINER_QUERY,
+    ELEMENT_STYLE_IS_SIZE_QUERY_CONTAINER, ElementCore,
+};
 use crate::dom::hooks::DIRECTIONALITY_RTL;
 use crate::dom::language;
 use crate::dom::node::NodeCell;
@@ -49,9 +53,8 @@ use crate::stage::MainThread;
 unsafe extern "C" {
     /// Answers the element the hover is on or inside of, or null.
     fn web_css_begin_subtree_arrivals(document: &NodeCell) -> *const NodeCell;
-    /// Gives `element` the style node identity `style_node`, or none where it is zero, and answers its
-    /// `SIZE_CONTAINER_*` facts.
-    fn web_css_set_element_style_node_id(element: &NodeCell, style_node: u32) -> u8;
+    /// Gives `element` the style node identity `style_node`, or none where it is zero.
+    fn web_css_set_element_style_node_id(element: &NodeCell, style_node: u32);
     /// Tells the layout that `text`, a Text node, no longer has the style node identity `old_style_node`.
     fn web_css_text_style_node_cleared(text: &NodeCell, old_style_node: u32);
     /// Answers the facts of `element` that live in its C++ state, as `asks` asks for them, adding the states C++ keeps the
@@ -65,9 +68,6 @@ unsafe extern "C" {
     /// Marks each of `roots` for the layout tree build.
     fn web_css_finish_subtree_arrivals(roots: *const NodeRef, root_count: usize);
 }
-
-pub const SIZE_CONTAINER_IS_QUERIED: u8 = 1 << 0;
-pub const SIZE_CONTAINER_DEPENDENT: u8 = 1 << 1;
 
 pub const ARRIVAL_ASKS_SYNCHRONIZE_ATTRIBUTES: u8 = 1 << 0;
 pub const ARRIVAL_ASKS_LOCAL_LINK: u8 = 1 << 1;
@@ -88,7 +88,6 @@ pub const BESIDE_ROW_PARTS_AND_INLINE_STYLE: u8 = 1 << 2;
 #[derive(Default)]
 pub struct FfiElementArrivalFacts {
     pub states: u64,
-    pub associated_pseudo_kind_plus_one: u8,
     pub answers: u16,
 }
 
@@ -159,16 +158,20 @@ fn mint_elements(host: &DocumentHost, count: usize) -> MintedElements {
     nodes
 }
 
-fn set_element_style_node_id(element: NodeRef, style_node: StyleNodeID) -> u8 {
+fn set_element_style_node_id(main_thread: &mut MainThread<'_>, element: NodeRef, style_node: Option<StyleNodeID>) {
+    let old_style_node = element.style_node_id();
+    if old_style_node == style_node {
+        return;
+    }
     // SAFETY: The element is live.
-    unsafe { web_css_set_element_style_node_id(element.cell(), style_node.raw()) }
+    unsafe { web_css_set_element_style_node_id(element.cell(), style_node.map_or(0, StyleNodeID::raw)) };
+    element::style_node_changed(main_thread, element, old_style_node);
 }
 
 /// Takes the identity off `node`, an element or text node that held one.
-pub(super) fn clear_style_node_id(node: NodeRef) {
+pub(super) fn clear_style_node_id(main_thread: &mut MainThread<'_>, node: NodeRef) {
     if node.is_element() {
-        // SAFETY: The element is live.
-        unsafe { web_css_set_element_style_node_id(node.cell(), 0) };
+        set_element_style_node_id(main_thread, node, None);
         return;
     }
     let Some(old_style_node) = node.style_node_id() else {
@@ -569,8 +572,9 @@ impl<'r, 'a, 'b, 'c> ElementPublication<'r, 'a, 'b, 'c> {
         } else {
             crate::dom::element_steps::element_box_kind(main_thread, element)
         };
+        let associated_pseudo_kind_plus_one = element_facts::associated_pseudo_kind_plus_one(element);
         let adjustment_facts =
-            element_facts::open_style_adjustment_facts(main_thread, element, facts.associated_pseudo_kind_plus_one);
+            element_facts::open_style_adjustment_facts(main_thread, element, associated_pseudo_kind_plus_one);
         let construction_facts = element_facts::open_construction_facts(main_thread, element);
 
         let mut beside_row = 0;
@@ -606,7 +610,7 @@ impl<'r, 'a, 'b, 'c> ElementPublication<'r, 'a, 'b, 'c> {
                 custom_state_count: self.custom_states.len() as u32,
                 heading_level,
                 is_slot: element.class_id().is_a(NodeClassId::HTMLSlotElement),
-                associated_pseudo_kind_plus_one: facts.associated_pseudo_kind_plus_one,
+                associated_pseudo_kind_plus_one,
                 box_kind,
                 adjustment_facts,
                 construction_facts,
@@ -943,7 +947,7 @@ fn record_subtree_arrivals_with(
                             // Clear every cached language before publishing the first arrival. Its parent
                             // may arrive later with a language cached from where the subtree stood.
                             language::invalidate(main_thread, node);
-                            let size_container_facts = set_element_style_node_id(node, style_node);
+                            set_element_style_node_id(main_thread, node, Some(style_node));
                             register(host, style_node, node);
                             let class = node.class_id();
                             if class.is_a(NodeClassId::HTMLTableCellElement)
@@ -954,14 +958,17 @@ fn record_subtree_arrivals_with(
                             if class.is_a(NodeClassId::HTMLFrameSetElement) {
                                 frameset::publish_layout_data(main_thread, node);
                             }
-                            if size_container_facts != 0 {
+                            let style_flags = node.element_core().map_or(0, ElementCore::style_flags);
+                            let is_queried_container = style_flags & ELEMENT_STYLE_IS_SIZE_QUERY_CONTAINER != 0;
+                            let depends_on_container = style_flags & ELEMENT_STYLE_DEPENDS_ON_SIZE_CONTAINER_QUERY != 0;
+                            if is_queried_container || depends_on_container {
                                 // SAFETY: The values are plain.
                                 unsafe {
                                     boundary::set_element_size_container_query_facts(
                                         host,
                                         style_node.raw(),
-                                        size_container_facts & SIZE_CONTAINER_IS_QUERIED != 0,
-                                        size_container_facts & SIZE_CONTAINER_DEPENDENT != 0,
+                                        is_queried_container,
+                                        depends_on_container,
                                     );
                                 }
                             }

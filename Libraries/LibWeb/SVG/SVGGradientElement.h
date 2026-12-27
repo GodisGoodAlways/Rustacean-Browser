@@ -15,11 +15,14 @@ namespace Web::SVG {
 //     server that a gradient describes in Rust/src/svg/paint_servers.rs.
 class SVGGradientElement : public SVGElement {
     WEB_WRAPPABLE(SVGGradientElement, SVGElement);
-
-public:
-    virtual ~SVGGradientElement() override = default;
+    friend struct DOM::RustElementObjectHooks;
 
 protected:
+    virtual ~SVGGradientElement() override = default;
+    explicit SVGGradientElement(DOM::VtableProbe probe)
+        : SVGElement(probe)
+    {
+    }
     explicit SVGGradientElement(DOM::RustMadePrefix prefix)
         : SVGElement(prefix)
     {

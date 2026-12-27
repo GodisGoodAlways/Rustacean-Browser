@@ -238,8 +238,9 @@ pub struct DomHooks {
     pub style_engine_staged_first_input: unsafe extern "C" fn(document: RawNodeRef),
     /// Destroys the exception that the slot holds, which nothing rethrew. Runs no script.
     pub drop_hook_exception: unsafe extern "C" fn(exception: &mut HookException),
-    /// See [`PresentationalHintHooks`].
-    pub presentational_hints: PresentationalHintHooks,
+    /// Appends `hints`, whose references to their values pass to C++, to `list`. Runs no script.
+    pub append_presentational_hints:
+        unsafe extern "C" fn(list: *mut c_void, hints: ak::Span<'_, FfiPresentationalHint>),
     /// See [`box_kind`].
     pub box_kind: unsafe extern "C" fn(element: RawNodeRef) -> u8,
     /// See [`ElementStepHooks`].
@@ -427,6 +428,16 @@ pub struct ElementStepHooks {
         unsafe extern "C" fn(element: RawNodeRef, attribute: TokenListAttribute) -> NonNull<c_void>,
     /// See [`dom_token_list_attribute_changed`].
     pub dom_token_list_attribute_changed: unsafe extern "C" fn(list: NonNull<c_void>),
+    /// See [`create_css_style_properties`].
+    pub create_css_style_properties:
+        unsafe extern "C" fn(element: RawNodeRef, declarations: NonNull<DeclarationBlock>) -> NonNull<c_void>,
+    /// See [`css_style_properties_declarations`].
+    pub css_style_properties_declarations:
+        unsafe extern "C" fn(properties: NonNull<c_void>) -> NonNull<DeclarationBlock>,
+    /// See [`css_style_properties_is_updating`].
+    pub css_style_properties_is_updating: unsafe extern "C" fn(properties: NonNull<c_void>) -> bool,
+    /// See [`create_style_property_map`].
+    pub create_style_property_map: unsafe extern "C" fn(properties: NonNull<c_void>) -> NonNull<c_void>,
     /// See [`keyboard_scroll_dom_tree_changed`].
     pub keyboard_scroll_dom_tree_changed: unsafe extern "C" fn(node: RawNodeRef),
     /// See [`note_element_assigned_slot_changed`].
@@ -473,13 +484,14 @@ pub struct ElementStepHooks {
     /// See [`download_the_hyperlink`].
     pub download_the_hyperlink:
         unsafe extern "C" fn(element: RawNodeRef, hyperlink_suffix: usize, user_involvement: UserNavigationInvolvement),
-    /// See [`area_shape_changed`].
-    pub area_shape_changed: unsafe extern "C" fn(area: RawNodeRef),
+    /// See [`repaint_images_associated_with_area`].
+    pub repaint_images_associated_with_area: unsafe extern "C" fn(area: RawNodeRef),
+    /// See [`invalidate_style_after_validity_change`].
+    pub invalidate_style_after_validity_change: unsafe extern "C" fn(element: RawNodeRef),
+    /// See [`invalidate_style_after_form_control_left`].
+    pub invalidate_style_after_form_control_left: unsafe extern "C" fn(old_parent: RawNodeRef),
     /// See [`is_fully_active`].
     pub is_fully_active: unsafe extern "C" fn(document: RawNodeRef) -> bool,
-    /// See [`set_associated_shadow_host_pseudo_element`].
-    pub set_associated_shadow_host_pseudo_element:
-        unsafe extern "C" fn(element: RawNodeRef, pseudo_element: ShadowHostPseudoElement),
     /// See [`input_step`].
     pub input_step:
         unsafe extern "C" fn(input: RawNodeRef, step: InputStep, flag: bool, other: RawNullableNodeRef) -> bool,
@@ -526,9 +538,6 @@ pub struct ElementStepHooks {
         unsafe extern "C" fn(form: RawNodeRef, navigation: &FormNavigation, submitter: RawNodeRef) -> u64,
     /// See [`fire_command_event`].
     pub fire_command_event: unsafe extern "C" fn(target: RawNodeRef, source: RawNodeRef, raw_command: usize) -> bool,
-    /// See [`popover_step`].
-    pub popover_step:
-        unsafe extern "C" fn(element: RawNodeRef, step: PopoverStep, node: RawNullableNodeRef) -> RawNullableNodeRef,
     /// See [`fire_beforetoggle_event`].
     pub fire_beforetoggle_event: unsafe extern "C" fn(
         element: RawNodeRef,
@@ -542,8 +551,6 @@ pub struct ElementStepHooks {
     pub window_step: unsafe extern "C" fn(window: RawEventTargetRef, step: WindowStep) -> bool,
     /// See [`update_layout_if_needed_for_node`].
     pub update_layout_if_needed_for_node: unsafe extern "C" fn(node: RawNodeRef, read: LayoutRead),
-    /// See [`inline_style_declarations`].
-    pub inline_style_declarations: unsafe extern "C" fn(element: RawNodeRef) -> *const c_void,
     /// See [`fire_a_synthetic_pointer_event`]. C++ registers the function of the bindings itself, so that the call goes from
     /// Rust to Rust.
     pub fire_a_synthetic_pointer_event:
@@ -708,21 +715,6 @@ pub struct ElementStepHooks {
     pub canvas_dimensions_changed: unsafe extern "C" fn(canvas: RawNodeRef),
     /// See [`finalize_canvas`].
     pub finalize_canvas: unsafe extern "C" fn(canvas: RawNodeRef),
-}
-
-/// The callbacks through which the presentational hints of elements reach C++: the steps of the C++ classes that have
-/// them, see element_steps.rs, and the list of hints that C++ collects.
-#[repr(C)]
-pub struct PresentationalHintHooks {
-    /// Whether an attribute of the element whose qualified name is the string whose raw word is `name` is a
-    /// presentational hint for it, as its C++ class says. Runs no script.
-    pub is_presentational_hint: unsafe extern "C" fn(element: RawNodeRef, name: usize) -> bool,
-    /// Appends the presentational hints that the C++ class of the element maps its attributes to, to `list`. Runs no
-    /// script.
-    pub apply_presentational_hints: unsafe extern "C" fn(element: RawNodeRef, list: *mut c_void),
-    /// Appends `hints`, whose references to their values pass to C++, to `list`. Runs no script.
-    pub append_presentational_hints:
-        unsafe extern "C" fn(list: *mut c_void, hints: ak::Span<'_, FfiPresentationalHint>),
 }
 
 // The steps of handling attribute changes that the attribute_changed hook runs, a bit each in its steps byte, and what
@@ -1002,6 +994,28 @@ pub(crate) fn click_labeled_control(
     unsafe { (hooks(main_thread).element_steps.click_labeled_control)(label, event, control) }
 }
 
+/// Has the style engine restyle `element`, whose validity may have changed, and the elements whose style depends on it.
+///
+/// Allocates. Runs no script, and leaves the tree as it is.
+#[inline]
+pub(crate) fn invalidate_style_after_validity_change(main_thread: &mut MainThread<'_>, element: NodeRef) {
+    // SAFETY: The callback is called on the main thread with a live element.
+    unsafe { (hooks(main_thread).element_steps.invalidate_style_after_validity_change)(element) };
+}
+
+/// Record validity changes for forms and fieldsets at and above `old_parent` after a control left.
+///
+/// Allocates. Runs no script, and leaves the tree as it is.
+#[inline]
+pub(crate) fn invalidate_style_after_form_control_left(main_thread: &mut MainThread<'_>, old_parent: NodeRef) {
+    // SAFETY: The callback is called on the main thread with a live node.
+    unsafe {
+        (hooks(main_thread)
+            .element_steps
+            .invalidate_style_after_form_control_left)(old_parent)
+    };
+}
+
 /// Whether `document` is fully active.
 /// https://html.spec.whatwg.org/multipage/document-sequences.html#fully-active
 ///
@@ -1010,40 +1024,6 @@ pub(crate) fn click_labeled_control(
 pub(crate) fn is_fully_active(main_thread: &mut MainThread<'_>, document: NodeRef) -> bool {
     // SAFETY: The callback is called on the main thread with a live document.
     unsafe { (hooks(main_thread).element_steps.is_fully_active)(document) }
-}
-
-/// A pseudo-element of a shadow host that an element of its internal shadow tree can be, see
-/// [`set_associated_shadow_host_pseudo_element`].
-#[repr(u8)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ShadowHostPseudoElement {
-    Placeholder,
-    WebkitSearchCancelButton,
-    WebkitColorSwatchWrapper,
-    ColorSwatch,
-    SliderTrack,
-    SliderFill,
-    SliderThumb,
-    FileSelectorButton,
-    DetailsContent,
-}
-
-/// Makes `element`, an element of the internal shadow tree of its shadow host, the element of `pseudo_element` of that
-/// host.
-///
-/// Runs no script, and leaves the tree as it is.
-#[inline]
-pub(crate) fn set_associated_shadow_host_pseudo_element(
-    main_thread: &mut MainThread<'_>,
-    element: NodeRef,
-    pseudo_element: ShadowHostPseudoElement,
-) {
-    // SAFETY: The callback is called on the main thread with a live element.
-    unsafe {
-        (hooks(main_thread)
-            .element_steps
-            .set_associated_shadow_host_pseudo_element)(element, pseudo_element);
-    }
 }
 
 /// A step that C++ takes for an input element, whose user interface, selected files and radio button group C++ keeps,
@@ -1484,29 +1464,6 @@ pub(crate) fn fire_command_event(
     unsafe { (hooks(main_thread).element_steps.fire_command_event)(target, source, command.clone().into_raw()) }
 }
 
-/// A step that C++ takes for the popover algorithms in Rust, see [`popover_step`].
-#[repr(u8)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PopoverStep {
-    /// Sets the implicit anchor element of the element to the node, or to null.
-    SetImplicitAnchorElement,
-}
-
-/// Runs `step` for `element`, with `node`, and answers what the step answers, or none.
-///
-/// Can run script, allocate and change the tree where the step runs the focusing steps. The other steps run no script
-/// and leave the tree as it is.
-#[inline]
-pub(crate) fn popover_step(
-    main_thread: &mut MainThread<'_>,
-    element: NodeRef,
-    step: PopoverStep,
-    node: Option<NodeRef>,
-) -> Option<NodeRef> {
-    // SAFETY: The callback is called on the main thread with live nodes.
-    unsafe { (hooks(main_thread).element_steps.popover_step)(element, step, node.into()) }.into()
-}
-
 /// Fires an event named beforetoggle at `element`, using ToggleEvent, with the cancelable attribute initialized to
 /// `cancelable`, the oldState attribute initialized to "open" where `old_state_is_open` says so and to "closed"
 /// otherwise, the newState attribute initialized to the other of the two, and the source attribute initialized to
@@ -1588,20 +1545,6 @@ pub enum LayoutRead {
 pub(crate) fn update_layout_if_needed_for_node(main_thread: &mut MainThread<'_>, node: NodeRef, read: LayoutRead) {
     // SAFETY: The callback is called on the main thread with a live node.
     unsafe { (hooks(main_thread).element_steps.update_layout_if_needed_for_node)(node, read) }
-}
-
-/// The declarations of the style attribute of `element`, or none where it has none.
-///
-/// Runs no script, and leaves the tree as it is.
-#[inline]
-pub(crate) fn inline_style_declarations(
-    main_thread: &mut MainThread<'_>,
-    element: NodeRef,
-) -> Option<SharedDeclarationBlock> {
-    // SAFETY: The callback is called on the main thread with a live element.
-    let block = unsafe { (hooks(main_thread).element_steps.inline_style_declarations)(element) };
-    // SAFETY: A block that is not null is the live block of the element, which nothing changes during this call.
-    (!block.is_null()).then(|| unsafe { &*block.cast::<DeclarationBlock>() }.data())
 }
 
 /// What the editing algorithms ask of the resolved value of the 'display' of an element, or none where it has none.
@@ -2731,6 +2674,7 @@ pub enum TokenListAttribute {
     Blocking,
     Sandbox,
     Part,
+    Class,
 }
 
 impl TokenListAttribute {
@@ -2744,6 +2688,7 @@ impl TokenListAttribute {
             Self::Blocking => "blocking",
             Self::Sandbox => "sandbox",
             Self::Part => "part",
+            Self::Class => "class",
         }
     }
 }
@@ -2769,6 +2714,59 @@ pub(crate) fn create_dom_token_list(
 pub(crate) fn dom_token_list_attribute_changed(main_thread: &mut MainThread<'_>, list: NonNull<c_void>) {
     // SAFETY: The callback is called on the main thread with a live DOMTokenList.
     unsafe { (hooks(main_thread).element_steps.dom_token_list_attribute_changed)(list) };
+}
+
+/// A new CSSStyleProperties of the declarations of the style attribute of `element`, as the start of its cell.
+///
+/// Allocates from the heap. Runs no script, and leaves the tree as it is.
+///
+/// # Safety
+///
+/// `declarations` must come from a Box, whose ownership passes to the object.
+#[inline]
+pub(crate) unsafe fn create_css_style_properties(
+    main_thread: &mut MainThread<'_>,
+    element: NodeRef,
+    declarations: NonNull<DeclarationBlock>,
+) -> NonNull<c_void> {
+    // SAFETY: Guaranteed by the caller.
+    unsafe { (hooks(main_thread).element_steps.create_css_style_properties)(element, declarations) }
+}
+
+/// The declarations of the CSSStyleProperties whose cell starts at `properties`.
+///
+/// Runs no script, and leaves the tree as it is.
+#[inline]
+pub(crate) fn css_style_properties_declarations(
+    main_thread: &mut MainThread<'_>,
+    properties: NonNull<c_void>,
+) -> SharedDeclarationBlock {
+    // SAFETY: The callback is called on the main thread with a live CSSStyleProperties, whose live block nothing
+    //         changes during this call.
+    unsafe { (hooks(main_thread).element_steps.css_style_properties_declarations)(properties).as_ref() }.data()
+}
+
+/// Whether the updating flag of the CSSStyleProperties whose cell starts at `properties` is set.
+/// https://drafts.csswg.org/cssom/#cssstyledeclaration-updating-flag
+///
+/// Runs no script, and leaves the tree as it is.
+#[inline]
+pub(crate) fn css_style_properties_is_updating(main_thread: &mut MainThread<'_>, properties: NonNull<c_void>) -> bool {
+    // SAFETY: The callback is called on the main thread with a live CSSStyleProperties.
+    unsafe { (hooks(main_thread).element_steps.css_style_properties_is_updating)(properties) }
+}
+
+/// A new StylePropertyMap of the declarations of the CSSStyleProperties whose cell starts at `properties`, as the start
+/// of its cell.
+///
+/// Allocates from the heap. Runs no script, and leaves the tree as it is.
+#[inline]
+pub(crate) fn create_style_property_map(
+    main_thread: &mut MainThread<'_>,
+    properties: NonNull<c_void>,
+) -> NonNull<c_void> {
+    // SAFETY: The callback is called on the main thread with a live CSSStyleProperties.
+    unsafe { (hooks(main_thread).element_steps.create_style_property_map)(properties) }
 }
 
 /// Has the style of `element`, an element that creates hyperlinks, follow its hyperlink state, which changed.
@@ -2866,13 +2864,12 @@ pub(crate) fn download_the_hyperlink(
     }
 }
 
-/// Has the images that use the image map of `area`, an area element whose shape changed, repaint the focus outline of
-/// the area, where it is focused.
+/// Has the images that use the image map of `area`, an area element, repaint the focus outline of the area.
 ///
 /// Runs no script, and leaves the tree as it is.
-pub(crate) fn area_shape_changed(main_thread: &mut MainThread<'_>, area: NodeRef) {
+pub(crate) fn repaint_images_associated_with_area(main_thread: &mut MainThread<'_>, area: NodeRef) {
     // SAFETY: The callback is called on the main thread with a live area element.
-    unsafe { (hooks(main_thread).element_steps.area_shape_changed)(area) }
+    unsafe { (hooks(main_thread).element_steps.repaint_images_associated_with_area)(area) }
 }
 
 /// The container of the node navigable of the node document of `node`, if it has one.
@@ -3369,26 +3366,6 @@ pub(crate) fn style_engine_staged_first_input(main_thread: &mut MainThread<'_>, 
     unsafe { (hooks(main_thread).style_engine_staged_first_input)(document) }
 }
 
-/// Whether an attribute of `element` whose qualified name is the string whose raw word is `name` is a presentational
-/// hint for it, as its C++ class says.
-///
-/// Runs no script, and leaves the tree as it is.
-#[inline]
-pub(crate) fn is_presentational_hint(main_thread: &mut MainThread<'_>, element: NodeRef, name: usize) -> bool {
-    // SAFETY: The callback is called on the main thread with a live element, and the caller holds the string.
-    unsafe { (hooks(main_thread).presentational_hints.is_presentational_hint)(element, name) }
-}
-
-/// Appends the presentational hints that the C++ class of `element` maps its attributes to, to the C++ list `list`.
-///
-/// Runs no script, and leaves the tree as it is.
-#[inline]
-pub(crate) fn apply_presentational_hints(main_thread: &mut MainThread<'_>, element: NodeRef, list: *mut c_void) {
-    // SAFETY: The callback is called on the main thread with a live element, and the caller passes on the list C++
-    //         gave it.
-    unsafe { (hooks(main_thread).presentational_hints.apply_presentational_hints)(element, list) }
-}
-
 /// Appends `hints` to the C++ list `list`, which takes the references to their values.
 ///
 /// Runs no script, and leaves the tree as it is.
@@ -3399,7 +3376,7 @@ pub(crate) fn append_presentational_hints(
     hints: &[FfiPresentationalHint],
 ) {
     // SAFETY: The callback is called on the main thread, and the caller passes on the list C++ gave it.
-    unsafe { (hooks(main_thread).presentational_hints.append_presentational_hints)(list, ak::Span::new(hints)) }
+    unsafe { (hooks(main_thread).append_presentational_hints)(list, ak::Span::new(hints)) }
 }
 
 /// Which principal box `element` asks for, before its computed style has a say, as its C++ class works it out, as a

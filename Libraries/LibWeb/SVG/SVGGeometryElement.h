@@ -14,11 +14,14 @@ namespace Web::SVG {
 // NB: The members of the interface are implemented in Bindings/Rust/src/svg/svg_geometry_element.rs.
 class SVGGeometryElement : public SVGGraphicsElement {
     WEB_WRAPPABLE(SVGGeometryElement, SVGGraphicsElement);
-
-public:
-    virtual ~SVGGeometryElement() override = default;
+    friend struct DOM::RustElementObjectHooks;
 
 protected:
+    virtual ~SVGGeometryElement() override = default;
+    explicit SVGGeometryElement(DOM::VtableProbe probe)
+        : SVGGraphicsElement(probe)
+    {
+    }
     explicit SVGGeometryElement(DOM::RustMadePrefix prefix)
         : SVGGraphicsElement(prefix)
     {

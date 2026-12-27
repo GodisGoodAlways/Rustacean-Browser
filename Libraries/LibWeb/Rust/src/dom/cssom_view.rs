@@ -1622,21 +1622,29 @@ fn store_element_scroll_offset(main_thread: &mut MainThread<'_>, element: NodeRe
 
 /// Publishes what `element` has scrolled to to the layout of its document, which holds it against the element's
 /// identity for the rows a build stamps for it.
-fn publish_element_scroll_offset(main_thread: &MainThread<'_>, element: NodeRef) {
+pub(super) fn publish_element_scroll_offset(main_thread: &MainThread<'_>, element: NodeRef) {
     let Some(style_node_id) = element.read(main_thread).core().style_node_id() else {
         return;
     };
     let offset = element_scroll_offset(element);
-    let host = match host_of(main_thread, element) {
-        Some(host) if host.host_tables().has_layout_arena() => host,
+    if let Some(host) = scroll_offset_host(main_thread, element, offset) {
+        set_element_scroll_offset(host, style_node_id, offset);
+    }
+}
+
+/// The host to publish `offset` to, which `element` or a pseudo-element of it has scrolled to, or none if nothing needs
+/// it.
+pub(super) fn scroll_offset_host<'a>(
+    main_thread: &'a MainThread<'_>,
+    element: NodeRef,
+    offset: CssPixelPoint,
+) -> Option<&'a DocumentHost> {
+    match host_of(main_thread, element) {
+        Some(host) if host.host_tables().has_layout_arena() => Some(host),
         // Nothing has scrolled anything before a layout tree exists, so there is no offset to forget.
-        _ if offset.is_zero() => return,
-        _ => match layout_node_arena_host(element.document(), true) {
-            Some(host) => host,
-            None => return,
-        },
-    };
-    set_element_scroll_offset(host, style_node_id, offset);
+        _ if offset.is_zero() => None,
+        _ => layout_node_arena_host(element.document(), true),
+    }
 }
 
 /// Stores what `element` has scrolled to, for C++. Returns whether that changed it.
@@ -1664,23 +1672,6 @@ pub unsafe extern "C" fn rust_dom_element_scroll_offset(element: &NodeCell, offs
     // SAFETY: Guaranteed by the caller.
     let element = crate::dom::bindings::node(unsafe { crate::dom::bindings::OnMainThreadByContract::new() }, element);
     *offset = element_scroll_offset(element).into();
-}
-
-/// Publishes what `element` has scrolled to, if anything, as it is given a new identity, for C++.
-///
-/// # Safety
-///
-/// The element must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_element_publish_scroll_offset(element: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    let (main_thread, element) = crate::dom::bindings::main_thread_and_node(
-        unsafe { crate::dom::bindings::OnMainThreadByContract::new() },
-        element,
-    );
-    if !element_scroll_offset(element).is_zero() {
-        publish_element_scroll_offset(&main_thread, element);
-    }
 }
 
 /// The type of a pending scroll event.

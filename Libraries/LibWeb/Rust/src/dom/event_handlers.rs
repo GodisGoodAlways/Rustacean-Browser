@@ -26,10 +26,12 @@ use core::ptr::NonNull;
 
 use ak::Utf16FlyString;
 use ak::Utf16String;
+use ak::Utf16StringUnits;
 use ak::fly_string_raw;
 use libgc_api::Trace;
 use smallvec::SmallVec;
 
+use super::attributes::changed_attribute_value;
 use super::dispatch;
 use super::event_listeners::EventListenerMember;
 use super::event_listeners::remove_an_event_listener;
@@ -37,6 +39,7 @@ use super::event_target::EventTargetRef;
 use super::node::heap_region_base;
 use super::node_class::NodeClassId;
 use super::node_ref::NodeRef;
+use super::qualified_name::QualifiedNameImpl;
 use super::trace::member_cell_address;
 use crate::stage::MainThread;
 
@@ -803,6 +806,27 @@ pub fn is_event_handler_content_attribute(local_name: &Utf16FlyString) -> bool {
     .is_some()
 }
 
+/// The attribute change steps for the event handler content attributes that every element supports.
+pub(crate) fn global_event_handler_attribute_change_steps(
+    main_thread: &mut MainThread<'_>,
+    element: NodeRef,
+    name: &QualifiedNameImpl,
+) {
+    if name.namespace().is_some()
+        || !matches!(name.local_name().units(), Utf16StringUnits::Ascii(units) if units.starts_with(b"on"))
+    {
+        return;
+    }
+    let value = changed_attribute_value(main_thread, element, name, |value| value.raw());
+    element_event_handler_attribute_changed(
+        main_thread,
+        element,
+        EventHandlerContentAttributes::Global,
+        name.local_name().raw_identity(),
+        value,
+    );
+}
+
 /// https://html.spec.whatwg.org/multipage/webappapis.html#event-handler-attributes:concept-element-attributes-change-ext
 pub(crate) fn element_event_handler_attribute_changed(
     main_thread: &mut MainThread<'_>,
@@ -986,33 +1010,6 @@ pub unsafe fn set_uncompiled_event_handler_value(handler: &UncompiledEventHandle
     if event_handler.is_uncompiled() {
         event_handler.set_value(EventHandlerValue::Callback(CellMember::new(value)));
     }
-}
-
-/// The attribute change steps of the event handler content attributes of GlobalEventHandlers of `element`, given the
-/// attribute without a namespace whose local name is the string whose raw word is `local_name`, whose value is now the
-/// string whose raw word is `value`, or none, for C++.
-/// https://html.spec.whatwg.org/multipage/webappapis.html#event-handler-attributes:concept-element-attributes-change-ext
-///
-/// # Safety
-///
-/// The element must be live, the caller must hold references to the strings, and the call must be made on the main
-/// thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_element_event_handler_attribute_changed(
-    element: &super::node::NodeCell,
-    local_name: usize,
-    value: usize,
-    has_value: bool,
-) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { main_thread_and_node(element) };
-    element_event_handler_attribute_changed(
-        &mut main_thread,
-        element,
-        EventHandlerContentAttributes::Global,
-        local_name,
-        has_value.then_some(value),
-    );
 }
 
 /// Erases all event listeners and handlers of `event_target`, for C++.

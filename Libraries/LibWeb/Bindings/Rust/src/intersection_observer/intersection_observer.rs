@@ -207,6 +207,9 @@ impl IntersectionObserver {
             Some(root) => unsafe { CppDocument::from_raw(node_document(root, on_main_thread(vm))) },
             None => implicit_root_document,
         };
+        if let Some(root) = &root {
+            dom_bindings::note_intersection_observer_root(on_main_thread(vm), element_node_cell(root));
+        }
         let observer = allocate(vm, |_| Self {
             callback,
             root,
@@ -350,16 +353,16 @@ impl IntersectionObserver {
     }
 
     // https://w3c.github.io/IntersectionObserver/#dom-intersectionobserver-unobserve
-    pub(crate) fn unobserve(this: &Ref<Self>, _: &BrandedCallContext<'_>, target: CppInterface) -> WebIdlResult<()> {
-        Self::unobserve_element(this, &element_of(target));
+    pub(crate) fn unobserve(this: &Ref<Self>, cx: &BrandedCallContext<'_>, target: CppInterface) -> WebIdlResult<()> {
+        Self::unobserve_element(this, cx.vm(), &element_of(target));
         Ok(())
     }
 
-    pub(crate) fn unobserve_element(this: &Ref<Self>, target: &CppCell) {
+    pub(crate) fn unobserve_element(this: &Ref<Self>, vm: &Vm, target: &CppCell) {
         // Run the unobserve a target Element algorithm, providing this and target.
         // https://www.w3.org/TR/intersection-observer/#unobserve-a-target-element
         // 1. Remove the IntersectionObserverRegistration record whose observer property is equal to this from target’s internal [[RegisteredIntersectionObservers]] slot, if present.
-        element_registrations::unregister_intersection_observer(target, *this);
+        element_registrations::unregister_intersection_observer(vm, target, *this);
 
         // 2. Remove target from this’s internal [[ObservationTargets]] slot, if present
         let mut observation_targets = this.observation_targets.borrow_mut();
@@ -372,7 +375,7 @@ impl IntersectionObserver {
     }
 
     // https://w3c.github.io/IntersectionObserver/#dom-intersectionobserver-disconnect
-    pub(crate) fn disconnect(this: &Ref<Self>, _: &BrandedCallContext<'_>) -> WebIdlResult<()> {
+    pub(crate) fn disconnect(this: &Ref<Self>, cx: &BrandedCallContext<'_>) -> WebIdlResult<()> {
         // For each target in this’s internal [[ObservationTargets]] slot:
         // 1. Remove the IntersectionObserverRegistration record whose observer property is equal to this from target’s internal
         //    [[RegisteredIntersectionObservers]] slot.
@@ -380,7 +383,7 @@ impl IntersectionObserver {
         let observation_targets = core::mem::take(&mut *this.observation_targets.borrow_mut());
         for observed_target in &observation_targets {
             if let Some(target) = observed_target.target.get() {
-                element_registrations::unregister_intersection_observer(&target, *this);
+                element_registrations::unregister_intersection_observer(cx.vm(), &target, *this);
             }
         }
         Ok(())

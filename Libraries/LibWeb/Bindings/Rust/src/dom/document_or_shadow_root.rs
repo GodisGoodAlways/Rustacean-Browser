@@ -35,20 +35,11 @@ use crate::html::custom_state_set::CustomStateSet;
 #[repr(u8)]
 pub(crate) enum NodeObject {
     CustomElementRegistry = 0,
-    Labels = 1,
 }
 
 unsafe extern "C" {
     fn web_dom_active_element(document_or_shadow_root: *mut c_void) -> *mut c_void;
     pub(crate) fn web_dom_node_object(node: *mut c_void, which: NodeObject) -> *mut c_void;
-}
-
-/// The object of the node, which LibWeb keeps, if it has one. `T` must be the interface of the object.
-pub(crate) fn node_object<T: Interface>(this: &DomNode, which: NodeObject) -> Option<Ref<T>> {
-    // SAFETY: The node is live and has the object.
-    let object = unsafe { web_dom_node_object(this.as_ptr(), which) };
-    // SAFETY: LibWeb returns null or the live cell of an object of the interface.
-    (!object.is_null()).then(|| unsafe { cell_from_abi(object) })
 }
 
 /// The collection `which` of the node, which the node keeps. `T` must be the interface of the collection.

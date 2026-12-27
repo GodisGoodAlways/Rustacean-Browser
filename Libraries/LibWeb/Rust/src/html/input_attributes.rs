@@ -29,6 +29,7 @@ use crate::dom::element_core::INPUT_TYPE_STATE_TEXT;
 use crate::dom::hooks;
 use crate::dom::hooks::InputStep;
 use crate::dom::node_ref::NodeRef;
+use crate::dom::pseudo_element::clear_element_reference_pseudo_elements;
 use crate::dom::qualified_name::QualifiedNameImpl;
 use crate::dom::strings::BorrowedString;
 use crate::dom::strings::StringField;
@@ -465,6 +466,7 @@ fn type_attribute_changed(main_thread: &mut MainThread<'_>, input: NodeRef, old_
 
     // NB: C++ sets the state, as it reads what the element matched in the old state first.
     let should_materialize_shadow_tree = hooks::input_type_changed(main_thread, input, new_state);
+    clear_element_reference_pseudo_elements(input);
     input_shadow_tree::type_changed(main_thread, input, old_state, should_materialize_shadow_tree);
 
     // 5. Signal a type change for the element. (The Radio Button state uses this, in particular.)

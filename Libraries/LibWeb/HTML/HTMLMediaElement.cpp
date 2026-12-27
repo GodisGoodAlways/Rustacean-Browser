@@ -33,6 +33,7 @@
 #include <LibWeb/HTML/AutoplaySettings.h>
 #include <LibWeb/HTML/CORSSettingAttribute.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
+#include <LibWeb/HTML/EventNames.h>
 #include <LibWeb/HTML/HTMLAudioElement.h>
 #include <LibWeb/HTML/HTMLMediaElement.h>
 #include <LibWeb/HTML/HTMLSourceElement.h>
@@ -478,9 +479,9 @@ WebIDL::ExceptionOr<void> HTMLMediaElement::set_src_object(MediaProvider src_obj
 }
 
 // https://html.spec.whatwg.org/multipage/media.html#playing-the-media-resource:media-element-83
-void HTMLMediaElement::run_cxx_removing_steps(IsSubtreeRoot is_subtree_root, DOM::Node* old_ancestor, DOM::Node& old_root)
+void HTMLMediaElement::run_cxx_removing_steps(IsSubtreeRoot, DOM::Node*, DOM::Node&)
 {
-    HTMLElement::run_cxx_removing_steps(is_subtree_root, old_ancestor, old_root);
+    // NB: The HTML element removing steps run in Rust, see Rust/src/html/html_element.rs.
 
     // When a media element is removed from a Document, the user agent must run the following steps:
 

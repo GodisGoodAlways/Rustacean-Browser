@@ -23,9 +23,6 @@ inline DOM::RustFFI::SelectCore const& select_core(HTMLSelectElement const& sele
     return *reinterpret_cast<DOM::RustFFI::SelectCore const*>(reinterpret_cast<u8 const*>(&select) + sizeof(DOM::RustFFI::HTMLElementPrefix));
 }
 
-// Forgets the keys typed into the type-ahead search of the select element, as it loses focus.
-void forget_select_type_ahead(HTMLSelectElement const&);
-
 // https://html.spec.whatwg.org/multipage/form-elements.html#dom-select-item
 // NB: The bindings of the indexed properties of a select element call this, see Rust/src/html/options_collection.rs.
 inline HTMLOptionElement* select_item(HTMLSelectElement const& select, WebIDL::UnsignedLong index)

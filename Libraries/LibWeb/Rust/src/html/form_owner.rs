@@ -704,6 +704,28 @@ pub unsafe extern "C" fn rust_html_submit_button_state_changed(element: &NodeCel
     submit_button_state_changed(&mut main_thread, element);
 }
 
+pub(crate) fn form_associated_element_was_inserted(main_thread: &mut MainThread<'_>, element: NodeRef) {
+    let document = element.document();
+    let subtree_insertion = parent_of_inserted_subtree(document).map(|parent| SubtreeInsertion {
+        parent,
+        nearest_inclusive_form_ancestor_of_parent: nearest_inclusive_form_ancestor_of_parent_of_inserted_subtree(
+            document,
+        ),
+    });
+    insertion_steps(main_thread, element, subtree_insertion);
+    update_face_disabled_state(main_thread, element);
+}
+
+pub(crate) fn form_associated_element_was_removed(main_thread: &mut MainThread<'_>, element: NodeRef) {
+    removing_steps(main_thread, element);
+    update_face_disabled_state(main_thread, element);
+}
+
+pub(crate) fn form_associated_element_was_moved(main_thread: &mut MainThread<'_>, element: NodeRef) {
+    moving_steps(main_thread, element);
+    update_face_disabled_state(main_thread, element);
+}
+
 /// Runs the insertion steps of `element`, a form-associated element, for C++, then has it follow its disabled state.
 ///
 /// # Safety
@@ -713,15 +735,7 @@ pub unsafe extern "C" fn rust_html_submit_button_state_changed(element: &NodeCel
 pub unsafe extern "C" fn rust_html_form_associated_element_was_inserted(element: &NodeCell) {
     // SAFETY: Guaranteed by the caller.
     let (mut main_thread, element) = unsafe { main_thread_and_node(element) };
-    let document = element.document();
-    let subtree_insertion = parent_of_inserted_subtree(document).map(|parent| SubtreeInsertion {
-        parent,
-        nearest_inclusive_form_ancestor_of_parent: nearest_inclusive_form_ancestor_of_parent_of_inserted_subtree(
-            document,
-        ),
-    });
-    insertion_steps(&mut main_thread, element, subtree_insertion);
-    update_face_disabled_state(&mut main_thread, element);
+    form_associated_element_was_inserted(&mut main_thread, element);
 }
 
 /// Runs the removing steps of `element`, a form-associated element, for C++, then has it follow its disabled state.
@@ -733,8 +747,7 @@ pub unsafe extern "C" fn rust_html_form_associated_element_was_inserted(element:
 pub unsafe extern "C" fn rust_html_form_associated_element_was_removed(element: &NodeCell) {
     // SAFETY: Guaranteed by the caller.
     let (mut main_thread, element) = unsafe { main_thread_and_node(element) };
-    removing_steps(&mut main_thread, element);
-    update_face_disabled_state(&mut main_thread, element);
+    form_associated_element_was_removed(&mut main_thread, element);
 }
 
 /// Runs the moving steps of `element`, a form-associated element, for C++, then has it follow its disabled state.
@@ -746,8 +759,7 @@ pub unsafe extern "C" fn rust_html_form_associated_element_was_removed(element: 
 pub unsafe extern "C" fn rust_html_form_associated_element_was_moved(element: &NodeCell) {
     // SAFETY: Guaranteed by the caller.
     let (mut main_thread, element) = unsafe { main_thread_and_node(element) };
-    moving_steps(&mut main_thread, element);
-    update_face_disabled_state(&mut main_thread, element);
+    form_associated_element_was_moved(&mut main_thread, element);
 }
 
 /// Runs the steps for the form content attribute of `element`, a form-associated element, which was set, changed or
