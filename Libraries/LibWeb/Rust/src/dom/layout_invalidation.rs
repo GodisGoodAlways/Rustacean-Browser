@@ -48,6 +48,15 @@ pub enum RepaintBackdrop {
     Yes,
 }
 
+/// The reasons of C++'s SetNeedsLayoutTreeUpdateReason that Rust uses.
+#[repr(u8)]
+#[derive(Clone, Copy)]
+pub enum LayoutTreeUpdateReason {
+    CharacterDataReplaceData,
+    StyleChange,
+    WhitespaceTextBoxChange,
+}
+
 unsafe extern "C" {
     fn web_dom_set_needs_layout_update(node: RawNodeRef, reason: LayoutUpdateReason);
     fn web_dom_set_needs_layout_tree_update(node: RawNodeRef, reason: LayoutTreeUpdateReason);
@@ -56,6 +65,7 @@ unsafe extern "C" {
         is_editing_host: bool,
         produces_line_box_fragment_when_empty: bool,
     );
+    fn web_dom_mark_box_of_changed_text(text: RawNodeRef);
     fn web_dom_set_needs_repaint(node: RawNodeRef);
     fn web_dom_document_set_needs_to_record_display_list_and_hit_test(document: RawNodeRef);
     fn web_dom_set_needs_repaint_and_hit_test(node: RawNodeRef);
@@ -102,6 +112,12 @@ pub(crate) fn set_needs_layout_tree_update(_: &mut MainThread<'_>, node: NodeRef
     }
     // SAFETY: The node is live.
     unsafe { web_dom_set_needs_layout_tree_update(node, reason) };
+}
+
+/// Marks the box of `text`, a Text node, for its new data.
+pub(crate) fn mark_box_of_changed_text(_: &mut MainThread<'_>, text: NodeRef) {
+    // SAFETY: The node is live.
+    unsafe { web_dom_mark_box_of_changed_text(text) };
 }
 
 /// Has the box of `node`, where it has one, take the facts that editing decides without a rebuild.

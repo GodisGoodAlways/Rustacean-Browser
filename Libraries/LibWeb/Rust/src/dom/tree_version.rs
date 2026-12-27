@@ -242,7 +242,7 @@ pub(crate) fn bump_dom_tree_version(main_thread: &mut MainThread<'_>, node: Node
 
 /// Moves the character data version of the tree `node` is in.
 #[inline(always)]
-fn bump_character_data_version(main_thread: &mut MainThread<'_>, node: NodeRef) {
+pub(super) fn bump_character_data_version(main_thread: &mut MainThread<'_>, node: NodeRef) {
     bump_tree_version(main_thread, node, TreeVersions::set_character_data_version);
 }
 
@@ -280,18 +280,6 @@ pub unsafe extern "C" fn rust_dom_character_data_version(node: &NodeCell) -> u64
     // SAFETY: Guaranteed by the caller.
     let (_, node) = unsafe { main_thread_and_node(node) };
     character_data_version(node)
-}
-
-/// Moves the character data version of the tree `node` is in, for DOM::Node.
-///
-/// # Safety
-///
-/// The node must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_bump_character_data_version(node: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, node) = unsafe { main_thread_and_node(node) };
-    bump_character_data_version(&mut main_thread, node);
 }
 
 /// Starts both version counters of the tree `shadow_root` heads over, with a stamp no tree has had, as it leaves the

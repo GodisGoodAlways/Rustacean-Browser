@@ -222,10 +222,6 @@ pub struct DomHooks {
         value: usize,
         verified_value: &mut usize,
     ) -> bool,
-    /// Runs what replacing `count` code units from `offset` of the data of a CharacterData node with data
-    /// `data_length` code units long does beyond the data and the live ranges, which `steps` names (see
-    /// CHARACTER_DATA_*). `old_data` is the raw word of the data before. Can run script.
-    pub character_data_replaced: unsafe extern "C" fn(node: RawNodeRef, old_data: usize, steps: u8),
     /// See [`selection_range_changed`].
     pub selection_range_changed: unsafe extern "C" fn(
         document: RawNodeRef,
@@ -728,15 +724,6 @@ pub struct PresentationalHintHooks {
     pub append_presentational_hints:
         unsafe extern "C" fn(list: *mut c_void, hints: ak::Span<'_, FfiPresentationalHint>),
 }
-
-// What the character_data_replaced hook runs, a bit each in its steps byte.
-
-/// Run the children changed steps for the node's parent.
-/// The data is not what it was, so its style, its layout and its version move.
-pub const CHARACTER_DATA_DATA_CHANGED: u8 = 1 << 2;
-/// The writing suggestion of the document showed in the node, so queue the check whether the caret is still at it, see
-/// editing/writing_suggestions.rs.
-pub const CHARACTER_DATA_WRITING_SUGGESTION_SELECTION_CHECK: u8 = 1 << 3;
 
 // The steps of handling attribute changes that the attribute_changed hook runs, a bit each in its steps byte, and what
 // the values it is given are.
@@ -3361,14 +3348,6 @@ pub(crate) fn trusted_types_compliant_attribute_value(
     };
     // SAFETY: The callback passes a reference to the verified value where it did not throw.
     ok.then(|| unsafe { ak::Utf16String::from_raw_owned(verified_value) })
-}
-
-/// Runs the C++ steps of replacing the data of a CharacterData node, see DomHooks::character_data_replaced. The
-/// callback can run script.
-#[inline]
-pub(crate) fn character_data_replaced(main_thread: &mut MainThread<'_>, node: NodeRef, old_data: usize, steps: u8) {
-    // SAFETY: The callback is called on the main thread with a live node, whose old data the caller holds.
-    unsafe { (hooks(main_thread).character_data_replaced)(node, old_data, steps) }
 }
 
 /// Has the style engine that tracks the tree of `document` request a frame, as the input the DOM algorithms just staged

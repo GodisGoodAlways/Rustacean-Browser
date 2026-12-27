@@ -332,11 +332,6 @@ void Node::bump_dom_tree_version()
     RustFFI::rust_dom_bump_dom_tree_version(this);
 }
 
-void Node::bump_character_data_version()
-{
-    RustFFI::rust_dom_bump_character_data_version(this);
-}
-
 // https://dom.spec.whatwg.org/#dom-node-nodevalue
 Optional<Utf16String> Node::node_value() const
 {
@@ -1233,6 +1228,13 @@ void RustFFI::web_dom_mark_box_editing_facts(Node* node, bool is_editing_host, b
     marks.is_editing_host = is_editing_host;
     marks.produces_line_box_fragment_when_empty = produces_line_box_fragment_when_empty;
     node->mark_box(marks);
+}
+
+void RustFFI::web_dom_mark_box_of_changed_text(Node* text)
+{
+    Layout::RustFFI::FfiBoxMarks marks {};
+    marks.text_data_changed = true;
+    text->mark_box(marks);
 }
 
 void RustFFI::web_dom_set_needs_repaint(Node* node)
@@ -2346,7 +2348,6 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
     .synchronize_style_attribute = RustAttributeHooks::synchronize_style_attribute,
     .ensure_attribute_map = [](Node* element) { (void)static_cast<Element&>(*element).attributes(); },
     .trusted_types_compliant_attribute_value = RustAttributeHooks::trusted_types_compliant_attribute_value,
-    .character_data_replaced = RustCharacterDataHooks::character_data_replaced,
     .selection_range_changed = Selection::RustSelectionHooks::selection_range_changed,
     .selection_moved_by_user = Selection::RustSelectionHooks::selection_moved_by_user,
     .window_inner_height = Selection::RustSelectionHooks::window_inner_height,
