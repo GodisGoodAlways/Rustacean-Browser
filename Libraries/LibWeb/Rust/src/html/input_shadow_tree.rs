@@ -41,7 +41,6 @@ use crate::dom::element_factory;
 use crate::dom::element_factory::CreatedElementName;
 use crate::dom::hooks;
 use crate::dom::hooks::InputStep;
-use crate::dom::hooks::InputString;
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::NodeMember;
@@ -59,6 +58,7 @@ use crate::dom::strings::StringField;
 use crate::dom::strings::units_equal;
 use crate::dom::strings::units_equal_ascii;
 use crate::html::date_time_fields;
+use crate::html::file_input;
 use crate::html::focus::focused_area;
 use crate::html::form_controls::is_disabled_form_control;
 use crate::html::html_element::remove_attribute;
@@ -135,7 +135,6 @@ pub enum InputShadowTreeStep {
     CreateIfNeeded,
     ComputedPropertiesChanged,
     EnsureTextNode,
-    UpdateFileInputShadowTree,
 }
 
 /// The pointer to an allocation of C++ at `offset` in `input`, or none while it is null.
@@ -1335,14 +1334,9 @@ pub(crate) fn update_file_input_shadow_tree(main_thread: &mut MainThread<'_>, in
         &ak::Utf16String::from_ascii(format!("Select {files_label}...").as_bytes()),
     );
 
-    let selected_file_count = hooks::selected_file_count(main_thread, input);
-    let label_text = match selected_file_count {
+    let label_text = match file_input::selected_file_count(input) {
         0 => ak::Utf16String::from_ascii(format!("No {files_label} selected.").as_bytes()),
-        1 => file_name_for_label(hooks::input_string(
-            main_thread,
-            input,
-            InputString::FirstSelectedFileName,
-        )),
+        1 => file_name_for_label(file_input::first_selected_file_name(input).unwrap_or_default()),
         count => ak::Utf16String::from_ascii(format!("{count} files selected.").as_bytes()),
     };
     replace_all_text(main_thread, label, &label_text);
@@ -1382,7 +1376,6 @@ pub unsafe extern "C" fn rust_html_input_shadow_tree_step(
             update_shadow_tree(&mut main_thread, input);
         }
         InputShadowTreeStep::EnsureTextNode => return ensure_text_node(&mut main_thread, input).is_some(),
-        InputShadowTreeStep::UpdateFileInputShadowTree => update_file_input_shadow_tree(&mut main_thread, input),
     }
     false
 }
