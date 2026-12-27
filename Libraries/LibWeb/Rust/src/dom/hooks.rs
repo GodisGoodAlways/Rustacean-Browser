@@ -668,9 +668,6 @@ pub struct ElementStepHooks {
     pub scripting_is_disabled: unsafe extern "C" fn(node: RawNodeRef) -> bool,
     /// See [`directionality_step`].
     pub directionality_step: unsafe extern "C" fn(node: RawNodeRef, step: DirectionalityStep) -> u8,
-    /// See [`cached_text_segmenter`].
-    pub cached_text_segmenter:
-        unsafe extern "C" fn(text: RawNodeRef, granularity: TextSegmenterGranularity) -> NonNull<c_void>,
     // NB: C++ registers the functions of the bindings below themselves, so that the calls go from Rust to Rust.
     /// See [`clear_adopted_style_sheets`].
     pub clear_adopted_style_sheets: extern "C" fn(adopted_style_sheets: NonNull<c_void>),
@@ -4086,31 +4083,17 @@ pub(crate) fn materialized_legacy_font_color(
     materializes.then(|| unsafe { ak::Utf16String::from_raw_owned(color) })
 }
 
-/// The units into which a text node's cached segmenter splits its data.
-#[repr(u8)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum TextSegmenterGranularity {
-    Grapheme,
-    Word,
+/// What handles the input events of the navigable whose active document is `document`, or null if none has it. Runs no
+/// script.
+pub(crate) fn event_handler_of_document(main_thread: &mut MainThread<'_>, document: NodeRef) -> EventHandlerRef {
+    (hooks(main_thread).key_input.event_handler_of_document)(document)
 }
 
-/// The Unicode::Segmenter of `granularity` that the CharacterData node `text` keeps of its data, which it makes the
-/// first time it is asked for, see DOM::CharacterData::grapheme_segmenter(). The node segments its new data with it
-/// whenever its data changes, and keeps it until it dies.
-///
-/// Allocates. Runs no script, and leaves the tree as it is.
-#[inline]
-pub(crate) fn cached_text_segmenter(
+/// The active document of the navigable of the event handler `handler`. Runs no script.
+pub(crate) fn active_document_of_event_handler(
     main_thread: &mut MainThread<'_>,
-    text: NodeRef,
-    granularity: TextSegmenterGranularity,
-) -> NonNull<c_void> {
-    // SAFETY: The callback is called on the main thread with a live CharacterData node.
-    unsafe { (hooks(main_thread).element_steps.cached_text_segmenter)(text, granularity) }
-}
-
-/// Fills `state` with what the event handler `handler` sees now. Runs no script.
-pub(crate) fn key_input_state(main_thread: &mut MainThread<'_>, handler: EventHandlerRef, state: &mut KeyInputState) {
+    handler: EventHandlerRef,
+) -> Option<NodeRef> {
     // SAFETY: The callback is called on the main thread with a live event handler.
     unsafe { (hooks(main_thread).key_input.state)(handler, state) }
 }

@@ -9,18 +9,22 @@
 //! keeps (see collection.rs), the state of forms and form-associated elements (see html/form_owner.rs), the custom
 //! element registry, definition and is value of elements (see html/custom_element_registry.rs) and their custom element
 //! reaction queues (see html/custom_element_reactions.rs), and behind one more pointer, the state
-//! that even fewer nodes keep: the url of the SVG and MathML a elements (see html/hyperlink.rs), attr-elements and the
-//! internal content attribute map of elements (see html/attr_associated.rs), the state of popovers and the popover lists of documents
-//! (see html/popover.rs), the open dialogs lists of documents (see html/dialog.rs), the top layers of documents (see
-//! top_layer.rs), the lists of pending fullscreen events of documents (see fullscreen.rs), and the constraint
-//! validation state of submittable elements (see html/constraint_validation.rs), the submission value and the state of
-//! form-associated custom elements (see html/form_associated_custom_element.rs), the attached internals of custom
-//! elements, the DOMTokenLists of the reflected IDL attributes of elements (see html/reflected_token_lists.rs) and the
-//! objects that nodes keep once they made them, such as those of [SameObject] attributes (see
-//! svg/reflected_objects.rs), the state of SVG script elements and the scripts that documents are going to execute (see
-//! html/script.rs), the lists of speculative fetch URLs of documents (see html/speculative_html_parser.rs), and the
-//! state of navigable containers (see html/navigable_container.rs). Most nodes have none of these, so a node spends no
-//! more than the one pointer of its rare data on them.
+//! that even fewer nodes keep: the url of the SVG and MathML a elements (see html/hyperlink.rs), the explicitly set
+//! attr-elements and the internal content attribute map of elements (see html/attr_associated.rs), the state of
+//! popovers and the popover lists of documents (see html/popover.rs), the open dialogs lists of documents (see
+//! html/dialog.rs), the top layers of documents (see top_layer.rs), the lists of pending fullscreen events of
+//! documents (see fullscreen.rs), and the constraint validation state of submittable elements (see
+//! html/constraint_validation.rs), the submission value and the state of form-associated custom elements (see
+//! html/form_associated_custom_element.rs), the attached internals of custom elements, the DOMTokenLists of the
+//! reflected IDL attributes of elements (see html/reflected_token_lists.rs) and the objects that nodes keep once
+//! they made them, such as those of [SameObject] attributes (see svg/reflected_objects.rs), the scripts that
+//! documents are going to execute (see html/script.rs), the lists of speculative fetch URLs of documents (see
+//! html/speculative_html_parser.rs), the state of navigable containers (see html/navigable_container.rs), the
+//! nonces of elements (see html/html_or_svg_element.rs), and the segmenters of Text nodes (see character_data.rs). Most
+//! nodes have none of these, so a node spends no more than the one pointer of its rare data on them.
+//!
+//! SVG elements and documents keep SvgExtras instead: the state of use and animation elements (see svg/use_element.rs
+//! and svg/animation.rs) and of SVG script elements (see html/script.rs), and a pointer to the extras above.
 //!
 //! Only Rust reads and writes the extras, and frees them as C++ destroys the rare data, which happens as the node is
 //! destroyed, never in a finalizer.
@@ -31,6 +35,7 @@ use core::ffi::c_void;
 
 use libgc_api::Trace;
 
+use super::character_data::SegmentersField;
 use super::collection::CachedCollections;
 use super::collection::CollectionsByTagName;
 use super::cssom_view::ElementScrollState;
@@ -169,6 +174,8 @@ pub(crate) struct RarerExtras {
     pub(crate) document_translator: DocumentTranslatorField,
     /// The content navigable of a navigable container, and what it keeps about it.
     pub(crate) navigable_container: NavigableContainerField,
+    /// The segmenters of the data of a Text node, or those a document clones for its Text nodes.
+    pub(super) segmenters: SegmentersField,
 }
 
 impl RareExtras {

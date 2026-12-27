@@ -24,13 +24,14 @@ use std::collections::VecDeque;
 use ak::{Utf16String, Utf16StringUnits};
 use libgc_api::{Trace, Visitor};
 
+use crate::dom::character_data::word_segmenter;
 use crate::dom::cssom_view::{next_after_subtree, next_in_pre_order};
 use crate::dom::document_highlights::spelling_markers_changed;
 use crate::dom::editability;
 use crate::dom::element_core::{
     INPUT_TYPE_STATE_EMAIL, INPUT_TYPE_STATE_SEARCH, INPUT_TYPE_STATE_TEXT, INPUT_TYPE_STATE_URL,
 };
-use crate::dom::hooks::{self, TextSegmenterGranularity};
+use crate::dom::hooks;
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::DOCUMENT_STYLE_HAS_SPELLING_MARKERS;
@@ -53,7 +54,6 @@ use crate::html::focus::focused_area;
 use crate::html::html_element;
 use crate::html::input_state;
 use crate::html::text_control;
-use crate::selection::caret_navigation::CachedSegmenter;
 use crate::stage::MainThread;
 
 crate::stage::main_thread_ffi_entries!(without_host);
@@ -382,9 +382,7 @@ fn is_separator(code_unit: u16) -> bool {
 
 /// The start and end of the word-like segment of the data of `text` containing offset, or ending or starting at it.
 fn word_touching(main_thread: &mut MainThread<'_>, text: NodeRef, offset: usize) -> Option<(usize, usize)> {
-    let segmenter = hooks::cached_text_segmenter(main_thread, text, TextSegmenterGranularity::Word);
-    // SAFETY: The segmenter is the one the text node keeps, which is live.
-    let segmenter = unsafe { CachedSegmenter::new(segmenter, main_thread) };
+    let segmenter = word_segmenter(main_thread, text);
     for start in [
         segmenter.previous_boundary(offset, true),
         segmenter.previous_boundary(offset, false),

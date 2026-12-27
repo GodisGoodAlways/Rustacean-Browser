@@ -325,7 +325,7 @@ pub struct TextCore {
 pub const TEXT_NO_MAX_LENGTH: u32 = u32::MAX;
 
 /// Where DOM::Text::RareData keeps its TextCore, in bytes from its start, which Text.cpp asserts.
-pub const TEXT_RARE_DATA_CORE_OFFSET: usize = 80;
+pub const TEXT_RARE_DATA_CORE_OFFSET: usize = 48;
 
 impl TextCore {
     /// https://dom.spec.whatwg.org/#slotable-assigned-slot
