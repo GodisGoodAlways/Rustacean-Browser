@@ -55,7 +55,7 @@
 #include <LibWeb/DOM/Range.h>
 #include <LibWeb/DOM/RootedNodeList.h>
 #include <LibWeb/DOM/ShadowRoot.h>
-#include <LibWeb/DOM/Slottable.h>
+#include <LibWeb/DOM/SubtreeInsertionScope.h>
 #include <LibWeb/DOM/Text.h>
 #include <LibWeb/Editing/EditingHistory.h>
 #include <LibWeb/Editing/TextReplacement.h>
@@ -1335,18 +1335,6 @@ public:
         return true;
     }
 
-    // https://dom.spec.whatwg.org/#slotable-assigned-slot
-    static void assigned_slot_changed(Node* slottable, Node* old_slot, Node* new_slot)
-    {
-        auto* new_slot_element = static_cast<HTML::HTMLSlotElement*>(new_slot);
-        if (auto* element = as_if<Element>(*slottable)) {
-            SlottableMixin::set_assigned_slot(*element, new_slot_element);
-            CSS::record_element_assigned_slot_changed(*element, static_cast<Element*>(old_slot));
-        } else {
-            SlottableMixin::set_assigned_slot(*slottable, new_slot_element);
-        }
-    }
-
     static void slot_assignment_changed(Node* slot)
     {
         auto& slot_element = static_cast<HTML::HTMLSlotElement&>(*slot);
@@ -2225,16 +2213,6 @@ public:
         return as<Document>(*document).appropriate_template_contents_owner_document().ptr();
     }
 
-    static Node* manual_slot_assignment(Node* slottable)
-    {
-        return SlottableMixin::manual_slot_assignment(*slottable).ptr();
-    }
-
-    static void set_manual_slot_assignment(Node* slottable, Node* slot)
-    {
-        SlottableMixin::set_manual_slot_assignment(*slottable, slot ? &as<HTML::HTMLSlotElement>(*slot) : nullptr);
-    }
-
     static bool click_labeled_control(Node* label, Event* event, Node* control)
     {
         auto& document = label->document();
@@ -2352,7 +2330,6 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .throw_not_supported_error = RustDOMHooks::throw_not_supported_error,
     },
     .slots = {
-        .assigned_slot_changed = RustDOMHooks::assigned_slot_changed,
         .signal_a_slot_change = web_mutation_observer_signal_a_slot_change,
         .slot_assignment_changed = RustDOMHooks::slot_assignment_changed,
     },
@@ -2397,8 +2374,6 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .first_base_elements_changed = RustDOMHooks::first_base_elements_changed,
         .navigable_container = RustDOMHooks::navigable_container,
         .appropriate_template_contents_owner_document = RustDOMHooks::appropriate_template_contents_owner_document,
-        .manual_slot_assignment = RustDOMHooks::manual_slot_assignment,
-        .set_manual_slot_assignment = RustDOMHooks::set_manual_slot_assignment,
         .accessibility_tree_changed = RustDOMHooks::accessibility_tree_changed,
         .update_known_stale_layout = RustDOMHooks::update_known_stale_layout,
         .set_link_color = RustDOMHooks::set_link_color,

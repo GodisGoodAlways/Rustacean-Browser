@@ -30,14 +30,6 @@ use crate::dom::node_list::NodeList;
 use crate::html::custom_element_registry::CustomElementRegistry;
 use crate::html::custom_state_set::CustomStateSet;
 
-/// The elements of a node that web_dom_node_element() reads.
-#[derive(Clone, Copy)]
-#[repr(u8)]
-enum NodeElement {
-    Active = 0,
-    AssignedSlot = 1,
-}
-
 /// The objects of a node that web_dom_node_object() reads.
 #[derive(Clone, Copy)]
 #[repr(u8)]
@@ -47,21 +39,8 @@ pub(crate) enum NodeObject {
 }
 
 unsafe extern "C" {
-    fn web_dom_node_element(node: *mut c_void, which: NodeElement) -> *mut c_void;
+    fn web_dom_active_element(document_or_shadow_root: *mut c_void) -> *mut c_void;
     pub(crate) fn web_dom_node_object(node: *mut c_void, which: NodeObject) -> *mut c_void;
-}
-
-fn node_element(this: &DomNode, which: NodeElement) -> WebIdlResult<Option<DomNode>> {
-    // SAFETY: The node is a live document or shadow root, and LibWeb returns null or a live element.
-    Ok(unsafe { DomNode::from_ptr(web_dom_node_element(this.as_ptr(), which)) })
-}
-
-/// The object of the node, which LibWeb keeps, if it has one. `T` must be the interface of the object.
-pub(crate) fn node_object<T: Interface>(this: &DomNode, which: NodeObject) -> Option<Ref<T>> {
-    // SAFETY: The node is live and has the object.
-    let object = unsafe { web_dom_node_object(this.as_ptr(), which) };
-    // SAFETY: LibWeb returns null or the live cell of an object of the interface.
-    (!object.is_null()).then(|| unsafe { cell_from_abi(object) })
 }
 
 /// The collection `which` of the node, which the node keeps. `T` must be the interface of the collection.
@@ -149,7 +128,8 @@ pub(crate) fn set_adopted_style_sheets<'w>(
 
 /// https://html.spec.whatwg.org/multipage/interaction.html#dom-documentorshadowroot-activeelement
 pub(crate) fn active_element(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Option<DomNode>> {
-    node_element(this, NodeElement::Active)
+    // SAFETY: The node is a live document or shadow root, and LibWeb returns null or a live element.
+    Ok(unsafe { DomNode::from_ptr(web_dom_active_element(this.as_ptr())) })
 }
 
 /// https://fullscreen.spec.whatwg.org/#dom-document-fullscreenelement
@@ -318,7 +298,7 @@ pub(crate) fn elements_from_point<'vm>(
     Ok(elements)
 }
 
-/// https://dom.spec.whatwg.org/#dom-slottable-assignedslot
-pub(crate) fn assigned_slot(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Option<DomNode>> {
-    node_element(this, NodeElement::AssignedSlot)
+/// https://dom.spec.whatwg.org/#dom-slotable-assignedslot
+pub(crate) fn assigned_slot(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<Option<DomNode>> {
+    Ok(dom_bindings::assigned_slot(cx, this.cell()).map(node_of))
 }

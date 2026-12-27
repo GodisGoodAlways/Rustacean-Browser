@@ -124,7 +124,6 @@ set(SOURCES
     DOM/Range.cpp
     DOM/RootedNodeList.cpp
     DOM/ShadowRoot.cpp
-    DOM/Slottable.cpp
     DOM/StaticRange.cpp
     DOM/Text.cpp
     DOM/Utils.cpp

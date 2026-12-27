@@ -368,7 +368,6 @@ class ProcessingInstruction;
 class PseudoElement;
 class Range;
 class ShadowRoot;
-class SlottableMixin;
 class StaticRange;
 class SyntheticPseudoElement;
 class Text;

@@ -24,7 +24,8 @@
 //! nodes have none of these, so a node spends no more than the one pointer of its rare data on them.
 //!
 //! SVG elements and documents keep SvgExtras instead: the state of use and animation elements (see svg/use_element.rs
-//! and svg/animation.rs) and of SVG script elements (see html/script.rs), and a pointer to the extras above.
+//! and svg/animation.rs) and of SVG script elements (see html/script.rs), and a pointer to the extras above. Text nodes
+//! keep TextExtras, which start with their TextCore.
 //!
 //! Only Rust reads and writes the extras, and frees them as C++ destroys the rare data, which happens as the node is
 //! destroyed, never in a finalizer.
@@ -41,6 +42,9 @@ use super::collection::CollectionsByTagName;
 use super::cssom_view::ElementScrollState;
 use super::fullscreen::PendingFullscreenEventsField;
 use super::hooks;
+use super::node_class::NodeClassId;
+use super::node_core::ElementMember;
+use super::node_core::TextCore;
 use super::node_ref::NodeRef;
 use super::top_layer::TopLayerField;
 use super::trace::WrappableMember;
@@ -82,10 +86,24 @@ pub const RARE_DATA_EXTRAS_OFFSET: usize = 24;
 /// A field of Node::RareData that points at the extras of its node, or is null while the node keeps nothing in them.
 #[repr(C)]
 pub struct RareExtrasField {
+    /// The RareExtras of the node, or, with IS_TEXT_EXTRAS set, the TextExtras of a Text node.
     extras: Cell<*mut c_void>,
 }
 
+/// The bit of a pointer to extras, whose address leaves it zero, that tells TextExtras from RareExtras.
+const IS_TEXT_EXTRAS: usize = 1 << 1;
+
 const _: () = assert!(size_of::<RareExtrasField>() == 8 && align_of::<RareExtrasField>() == 8);
+
+/// What the extras of a Text node hold beside the extras that any node can have.
+// NB: A page can have many Text nodes that are assigned to a slot, and that need no other extras.
+#[derive(Default)]
+#[repr(align(8))]
+pub(super) struct TextExtras {
+    pub(super) core: TextCore,
+    /// The extras that any node can have, from the first time the node keeps something in them.
+    extras: OnceCell<Box<RareExtras>>,
+}
 
 /// The extras of a node.
 #[derive(Default)]
@@ -176,6 +194,9 @@ pub(crate) struct RarerExtras {
     pub(crate) navigable_container: NavigableContainerField,
     /// The segmenters of the data of a Text node, or those a document clones for its Text nodes.
     pub(super) segmenters: SegmentersField,
+    /// The manual slot assignment of a slottable.
+    /// https://dom.spec.whatwg.org/#slottable-manual-slot-assignment
+    pub(super) manual_slot_assignment: ElementMember,
 }
 
 impl RareExtras {
@@ -197,6 +218,9 @@ impl RareExtras {
 unsafe impl Trace for RareExtrasField {
     #[inline(always)]
     fn trace<'c>(&'c self, visitor: &mut libgc_api::Visitor<'c>) {
+        if let Some(text) = self.text() {
+            text.core.trace(visitor);
+        }
         if let Some(extras) = self.get() {
             extras.collections.trace(visitor);
             extras.form_lists.trace(visitor);
@@ -222,33 +246,76 @@ unsafe impl Trace for RareExtrasField {
                 rarer.document_scroll_state.trace(visitor);
                 rarer.document_translator.trace(visitor);
                 rarer.navigable_container.trace(visitor);
+                rarer.manual_slot_assignment.trace(visitor);
             }
         }
     }
 }
 
 impl RareExtrasField {
+    /// The extras of a Text node, if this is the field of one that keeps any.
+    #[inline(always)]
+    fn text<'a>(&self) -> Option<&'a TextExtras> {
+        let extras = self.extras.get();
+        if extras.addr() & IS_TEXT_EXTRAS == 0 {
+            return None;
+        }
+        // SAFETY: The bit tells that the field points at TextExtras, which only this module allocates and frees, and
+        //         that live as long as the rare data.
+        Some(unsafe {
+            &*extras
+                .map_addr(|address| address & !IS_TEXT_EXTRAS)
+                .cast::<TextExtras>()
+        })
+    }
+
     /// The extras, if the node keeps any.
     #[inline(always)]
     pub(crate) fn get<'a>(&self) -> Option<&'a RareExtras> {
-        // SAFETY: The field points at extras that only this module allocates and frees, and that live as long as the
-        //         rare data.
+        if let Some(text) = self.text() {
+            return text.extras.get().map(|extras| &**extras);
+        }
+        // SAFETY: Without the bit, the field is null or points at RareExtras, which only this module allocates and
+        //         frees, and that live as long as the rare data.
         unsafe { self.extras.get().cast::<RareExtras>().as_ref() }
     }
 
-    /// The extras, which are allocated if the node keeps none yet.
+    /// The extras that any node can have, which are allocated if the node keeps none yet.
     #[inline(always)]
-    pub(crate) fn ensure<'a>(&self) -> &'a RareExtras {
+    pub(crate) fn ensure<'a>(&self, node: NodeRef) -> &'a RareExtras {
         if self.extras.get().is_null() {
-            self.allocate();
+            self.allocate(node);
+        }
+        if let Some(text) = self.text() {
+            return text.extras.get_or_init(Box::default);
         }
         self.get().expect("the extras were allocated")
     }
 
     #[cold]
     #[inline(never)]
-    fn allocate(&self) {
-        self.extras.set(Box::into_raw(Box::new(RareExtras::default())).cast());
+    fn allocate(&self, node: NodeRef) {
+        self.extras.set(if node.class_id().is_a(NodeClassId::Text) {
+            Box::into_raw(Box::new(TextExtras::default()))
+                .cast::<c_void>()
+                .map_addr(|address| address | IS_TEXT_EXTRAS)
+        } else {
+            Box::into_raw(Box::new(RareExtras::default())).cast()
+        });
+    }
+}
+
+#[cfg(test)]
+impl RareExtrasField {
+    pub(super) fn ensure_text_extras_for_test<'a>(&self) -> &'a TextExtras {
+        if self.extras.get().is_null() {
+            self.extras.set(
+                Box::into_raw(Box::new(TextExtras::default()))
+                    .cast::<c_void>()
+                    .map_addr(|address| address | IS_TEXT_EXTRAS),
+            );
+        }
+        self.text().expect("the field is that of a Text node")
     }
 }
 
@@ -256,6 +323,12 @@ impl RareExtrasField {
 #[inline(always)]
 pub(crate) fn rare_extras<'a>(node: NodeRef) -> Option<&'a RareExtras> {
     node.rare_data().extras_field().and_then(RareExtrasField::get)
+}
+
+/// The extras of the Text node `node`, if it keeps any, or none for any other node.
+#[inline(always)]
+pub(super) fn text_extras<'a>(node: NodeRef) -> Option<&'a TextExtras> {
+    node.rare_data().extras_field().and_then(RareExtrasField::text)
 }
 
 /// The extras of `node`, which it is given rare data and extras for if it has none yet.
@@ -267,7 +340,23 @@ pub(crate) fn ensure_rare_extras<'a>(main_thread: &mut MainThread<'_>, node: Nod
     node.rare_data()
         .extras_field()
         .expect("a node has rare data once it was ensured")
-        .ensure()
+        .ensure(node)
+}
+
+/// The extras of the Text node `node`, which it is given if it has none yet.
+#[inline(always)]
+pub(super) fn ensure_text_extras<'a>(main_thread: &mut MainThread<'_>, node: NodeRef) -> &'a TextExtras {
+    if node.rare_data().is_null() {
+        hooks::ensure_rare_data(main_thread, node);
+    }
+    let field = node
+        .rare_data()
+        .extras_field()
+        .expect("a node has rare data once it was ensured");
+    if field.extras.get().is_null() {
+        field.allocate(node);
+    }
+    field.text().expect("only a Text node has text extras")
 }
 
 /// Frees the extras of `field`, for Node::RareData's destructor.
@@ -278,7 +367,12 @@ pub(crate) fn ensure_rare_extras<'a>(main_thread: &mut MainThread<'_>, node: Nod
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_dom_rare_extras_destroy(field: &RareExtrasField) {
     let extras = field.extras.replace(core::ptr::null_mut());
-    if !extras.is_null() {
+    if extras.addr() & IS_TEXT_EXTRAS != 0 {
+        let extras = extras.map_addr(|address| address & !IS_TEXT_EXTRAS);
+        // SAFETY: The bit tells that these are TextExtras, which were allocated as a Box, and nothing reads them
+        //         anymore.
+        drop(unsafe { Box::from_raw(extras.cast::<TextExtras>()) });
+    } else if !extras.is_null() {
         // SAFETY: The extras were allocated as a Box, and nothing reads them anymore.
         drop(unsafe { Box::from_raw(extras.cast::<RareExtras>()) });
     }

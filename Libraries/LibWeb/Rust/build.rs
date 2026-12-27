@@ -759,7 +759,6 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
         "ImageProviderCore".to_string(),
         "TreeVersions".to_string(),
         "CharacterDataCore".to_string(),
-        "TextCore".to_string(),
         "ProcessingInstructionCore".to_string(),
         "DocumentTypeCore".to_string(),
         "DocumentFragmentCore".to_string(),

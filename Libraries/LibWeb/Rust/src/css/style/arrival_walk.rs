@@ -1223,23 +1223,6 @@ fn record_node_moved_in_dom_order(main_thread: &MainThread<'_>, node: NodeRef, o
     dom_inputs::link_nodes_in_dom_order(host, main_thread, &[node]);
 }
 
-/// See [`record_element_assigned_slot_changed`].
-///
-/// # Safety
-///
-/// `element` must be a live element, and `old_slot` a live slot or null.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn style_engine_record_element_assigned_slot_changed(
-    element: &NodeCell,
-    old_slot: Option<&NodeCell>,
-) {
-    // SAFETY: Guaranteed by the caller.
-    let (main_thread, element) = unsafe { main_thread_and_node(element) };
-    // SAFETY: Guaranteed by the caller.
-    let old_slot = old_slot.map(|slot| unsafe { NodeRef::from_cell(slot, &main_thread) });
-    record_element_assigned_slot_changed(&main_thread, element, old_slot);
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
