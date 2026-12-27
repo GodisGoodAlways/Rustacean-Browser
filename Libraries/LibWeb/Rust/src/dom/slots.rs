@@ -35,6 +35,7 @@ use ak::Utf16StringUnits;
 use hashbrown::HashSet;
 use libgc_api::Trace;
 
+use super::anchor_name_map::AnchorNameMapField;
 use super::attributes::fly_string_of;
 use super::document_shadow_roots;
 use super::document_shadow_roots::ShadowRootLinks;
@@ -339,6 +340,8 @@ pub struct ShadowRootCore {
     /// See document_shadow_roots.rs.
     #[gc(untraced = "a document holds its shadow roots weakly")]
     document_links: ShadowRootLinks,
+    /// The anchor names of the shadow tree, see anchor_name_map.rs.
+    anchor_names: AnchorNameMapField,
 }
 
 impl ShadowRootCore {
@@ -357,6 +360,7 @@ impl ShadowRootCore {
             ids: IdMapField::empty(),
             style_scope: StyleScopeField::new(),
             document_links: ShadowRootLinks::new(),
+            anchor_names: AnchorNameMapField::empty(),
         }
     }
 
@@ -385,6 +389,10 @@ impl ShadowRootCore {
 
     pub(crate) fn style_scope_flags(&self) -> &Cell<u16> {
         &self.style_scope_flags
+    }
+
+    pub(super) fn anchor_names(&self) -> &AnchorNameMapField {
+        &self.anchor_names
     }
 
     pub(super) fn document_links(&self) -> &ShadowRootLinks {

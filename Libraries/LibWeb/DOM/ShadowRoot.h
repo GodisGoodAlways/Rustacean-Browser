@@ -10,7 +10,6 @@
 #include <AK/Utf16String.h>
 #include <LibWeb/Bindings/ShadowRoot.h>
 #include <LibWeb/CSS/StyleScope.h>
-#include <LibWeb/DOM/AnchorNameMap.h>
 #include <LibWeb/DOM/DocumentFragment.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/WebIDL/ExceptionOr.h>
@@ -48,9 +47,6 @@ public:
     [[nodiscard]] bool uses_document_style_sheets() const { return has_shadow_root_flag(RustFFI::SHADOW_ROOT_USES_DOCUMENT_STYLE_SHEETS); }
 
     GC::Ptr<Element> active_element();
-
-    AnchorNameMap& anchor_name_map() { return m_anchor_name_map; }
-    AnchorNameMap const& anchor_name_map() const { return m_anchor_name_map; }
 
     CSS::StyleScope style_scope() const { return CSS::StyleScope { const_cast<ShadowRoot&>(*this) }; }
 
@@ -110,8 +106,6 @@ private:
         else
             m_shadow_root_core.flags &= ~flag;
     }
-
-    AnchorNameMap m_anchor_name_map;
 
     mutable PartElementMap m_part_element_map;
     mutable Optional<u64> m_dom_tree_version_when_calculated_part_element_map;

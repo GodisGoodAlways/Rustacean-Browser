@@ -344,7 +344,6 @@ class AbortController;
 class AbortSignal;
 class AbstractElement;
 class AbstractRange;
-class AnchorNameMap;
 class Attr;
 class CDATASection;
 class CharacterData;
