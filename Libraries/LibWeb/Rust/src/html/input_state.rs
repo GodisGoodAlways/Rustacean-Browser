@@ -15,6 +15,8 @@
 use core::ptr::NonNull;
 
 use crate::css::state_invalidation::invalidate_after_validity_change;
+use crate::css::style::bridge::FfiStateFact;
+use crate::css::style::dom_inputs::record_element_state_changed;
 use crate::dom::clone::CloneError;
 use crate::dom::clone::Cloning;
 use crate::dom::element::{Element, as_element};
@@ -60,6 +62,7 @@ use crate::html::radio_button_group;
 use crate::html::text_control::INPUT_CHECKED;
 use crate::html::text_control::INPUT_DIRTY_CHECKEDNESS;
 use crate::html::text_control::INPUT_INDETERMINATE;
+use crate::html::text_control::INPUT_PICKER_IS_OPEN;
 use crate::html::text_control::TEXT_CONTROL_DIRTY_VALUE;
 use crate::html::text_control::TEXT_CONTROL_USER_VALIDITY;
 use crate::html::text_control::TEXT_CONTROL_VALUE_WAS_LAST_CHANGED_BY_USER_EDIT;
@@ -273,9 +276,25 @@ pub(crate) fn facts(type_state: u8) -> u32 {
 
 pub(crate) fn supports_a_picker(main_thread: &MainThread<'_>, input: NodeRef) -> bool {
     let facts = facts(type_state(input));
-    facts & INPUT_FACT_SUPPORTS_A_PICKER != 0
-        || (facts & INPUT_FACT_DATA_LIST_SUGGESTIONS != 0
-            && has_attribute(as_element(main_thread, input), ak::fly_string_raw!("list")))
+    facts & INPUT_FACT_SUPPORTS_A_PICKER != 0 || supports_data_list_suggestions(main_thread, input)
+}
+
+pub(crate) fn supports_data_list_suggestions(main_thread: &MainThread<'_>, input: NodeRef) -> bool {
+    facts(type_state(input)) & INPUT_FACT_DATA_LIST_SUGGESTIONS != 0
+        && has_attribute(as_element(main_thread, input), ak::fly_string_raw!("list"))
+}
+
+/// Whether the picker or the drop-down box of `input` is open.
+pub(crate) fn is_open(input: NodeRef) -> bool {
+    text_control_core(&input).has(INPUT_PICKER_IS_OPEN)
+}
+
+pub(crate) fn set_is_open(input: NodeRef, open: bool) {
+    if open == is_open(input) {
+        return;
+    }
+    text_control_core(&input).set(INPUT_PICKER_IS_OPEN, open);
+    record_element_state_changed(input, FfiStateFact::Open, open);
 }
 
 /// The value of the value content attribute of `input` in no namespace, or the empty string where it has none.
