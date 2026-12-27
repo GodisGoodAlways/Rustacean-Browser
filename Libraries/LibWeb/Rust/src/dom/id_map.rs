@@ -25,7 +25,6 @@ use hashbrown::HashTable;
 use libgc_api::WeakImpl;
 use smallvec::SmallVec;
 
-use super::character_data::units_of_view;
 use super::node::NodeCell;
 use super::node_core::NodeType;
 use super::node_ref::NodeRef;
@@ -35,6 +34,7 @@ use super::strings::FlyStringField;
 use super::strings::string_hash;
 use super::strings::units_equal;
 use super::strings::units_hash;
+use super::strings::units_of_view;
 use crate::stage::MainThread;
 
 crate::stage::main_thread_ffi_entries!(without_host);

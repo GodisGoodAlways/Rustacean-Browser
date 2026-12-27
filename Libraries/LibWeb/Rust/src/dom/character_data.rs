@@ -39,6 +39,7 @@ use super::strings::StringField;
 use super::strings::raw_strings_equal;
 use super::strings::units_are_ascii_whitespace;
 use super::strings::units_end_in_ascii_whitespace;
+use super::strings::units_of_view;
 use super::tree_version::bump_character_data_version;
 use crate::css::style::dom_inputs;
 use crate::css::style::language_inputs::invalidate_style_after_text_change_under;
@@ -347,32 +348,11 @@ fn update_segmenters(main_thread: &MainThread<'_>, text: NodeRef) {
     }
 }
 
-/// The code units of the view C++ passes for `latin1`, `utf16` and `length`: `length` Latin-1 code units at `latin1`
-/// where it is not null, and UTF-16 code units at `utf16` otherwise.
+/// https://dom.spec.whatwg.org/#dom-characterdata-data
 ///
 /// # Safety
 ///
-/// The code units must be live for the lifetime the caller picks.
-#[inline(always)]
-pub(crate) unsafe fn units_of_view<'a>(latin1: *const u8, utf16: *const u16, length: usize) -> Utf16StringUnits<'a> {
-    // SAFETY: Guaranteed by the caller.
-    unsafe {
-        match latin1.is_null() {
-            false => Utf16StringUnits::Latin1(ak::slice_from_raw_parts(latin1, length)),
-            true => Utf16StringUnits::Utf16(ak::slice_from_raw_parts(utf16, length)),
-        }
-    }
-}
-
-/// "Replace data" of the CharacterData node, with the data whose code units C++ passes as a view of `length` Latin-1
-/// code units at `latin1`, where it is not null, or UTF-16 code units at `utf16`, and that is the string whose raw word
-/// is `data_string`, where it is not 0. Answers false where it throws an "IndexSizeError" DOMException.
-/// https://dom.spec.whatwg.org/#concept-cd-replace
-///
-/// # Safety
-///
-/// The node must be a live CharacterData node, the code units live for the call, `data_string` the raw word of a live
-/// string with those code units or 0, and the call must be made on the main thread.
+/// `data` must be the raw word of a live string.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_dom_replace_data(
     node: &NodeCell,
@@ -393,6 +373,23 @@ pub unsafe extern "C" fn rust_dom_replace_data(
         )
     };
     replace_data(&mut main_thread, node, offset, count, data, data_string)
+}
+
+/// Sets the data of the CharacterData node `node` to the string whose raw word is `data`.
+///
+/// # Safety
+///
+/// `node` must be a live CharacterData node, `data` must be the raw word of a live string, and the call must be made
+/// on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_dom_set_data(node: &NodeCell, data: usize) {
+    // SAFETY: Guaranteed by the caller.
+    let (mut main_thread, node) = unsafe { main_thread_and_node(node) };
+    // SAFETY: Guaranteed by the caller.
+    let data = unsafe { BorrowedString::from_raw(data) };
+    // [The data] setter must replace data with node this, offset 0, count this's length, and data new value.
+    let length = length_of(&main_thread, node);
+    replace_data(&mut main_thread, node, 0, length, data.units(), Some(data));
 }
 
 /// "Substring data" of the CharacterData node with `offset` and `count`, or none where it throws an "IndexSizeError"

@@ -2783,7 +2783,7 @@ void ConnectionFromClient::get_dom_node_inner_html(Web::PageId page_id, Web::Uni
         html = element.inner_html().release_value();
     } else if (dom_node->is_text() || dom_node->is_comment()) {
         auto const& character_data = static_cast<Web::DOM::CharacterData const&>(*dom_node);
-        html = character_data.data();
+        html = Web::DOM::data_of(character_data);
     } else {
         return;
     }
@@ -2804,7 +2804,7 @@ void ConnectionFromClient::get_dom_node_outer_html(Web::PageId page_id, Web::Uni
         html = element.outer_html().release_value();
     } else if (dom_node->is_text() || dom_node->is_comment()) {
         auto const& character_data = static_cast<Web::DOM::CharacterData const&>(*dom_node);
-        html = character_data.data();
+        html = Web::DOM::data_of(character_data);
     } else {
         return;
     }
@@ -2826,7 +2826,7 @@ void ConnectionFromClient::set_dom_node_outer_html(Web::PageId page_id, Web::Uni
         VERIFY(completed_normally);
     } else if (dom_node->is_text() || dom_node->is_comment()) {
         auto& character_data = static_cast<Web::DOM::CharacterData&>(*dom_node);
-        character_data.set_data(Utf16String::from_utf8(html));
+        Web::DOM::set_data(character_data, Utf16String::from_utf8(html));
     } else {
         async_did_finish_editing_dom_node(page_id, {});
         return;
@@ -2844,7 +2844,7 @@ void ConnectionFromClient::set_dom_node_text(Web::PageId page_id, Web::UniqueNod
     }
 
     auto& character_data = static_cast<Web::DOM::CharacterData&>(*dom_node);
-    character_data.set_data(Utf16String::from_utf8(text));
+    Web::DOM::set_data(character_data, Utf16String::from_utf8(text));
 
     async_did_finish_editing_dom_node(page_id, character_data.unique_id());
 }
@@ -3595,7 +3595,7 @@ void ConnectionFromClient::update_input_method_state(Web::PageId page_id)
             // context is reported: Composition still works — but the input method just gets no surrounding text.
             if (auto selection = document->get_selection()) {
                 if (auto const* text_node = as_if<Web::DOM::Text>(selection->focus_node().ptr())) {
-                    auto const& data = text_node->data();
+                    auto const& data = Web::DOM::data_of(*text_node);
                     auto data_length = data.length_in_code_units();
                     auto cursor = min(static_cast<size_t>(selection->focus_offset()), data_length);
                     auto anchor = selection->anchor_node() == selection->focus_node()

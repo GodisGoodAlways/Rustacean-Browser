@@ -351,6 +351,28 @@ const fn type_info_of<T: NodeObject>() -> CellTypeInfo {
     }
 }
 
+/// The type info of the objects of `T`, a class of CharacterData nodes, as [`type_info_of`] makes it, whose size
+/// includes that of their data.
+const fn character_data_type_info_of<T: NodeObject>() -> CellTypeInfo {
+    /// # Safety
+    ///
+    /// Only LibGC calls it, with a live CharacterData node.
+    unsafe extern "C" fn external_memory_size_with_data(cell: *const c_void) -> usize {
+        // SAFETY: Guaranteed by the caller. Every CharacterData node starts with a CharacterDataPrefix.
+        unsafe {
+            let data_size = prefix_of::<CharacterDataPrefix, _>(cell)
+                .core
+                .data()
+                .external_memory_size();
+            external_memory_size(cell).saturating_add(data_size)
+        }
+    }
+    CellTypeInfo {
+        external_memory_size: Some(external_memory_size_with_data),
+        ..type_info_of::<T>()
+    }
+}
+
 /// Finalizes a node of a class whose objects Rust defines whole, which runs DOM::Node::finalize() where it has anything
 /// to do.
 ///
@@ -475,9 +497,9 @@ pub struct TextObject {
 
 node_object!(TextObject, "Text", text);
 
-static TEXT_TYPE_INFO: CellTypeInfo = type_info_of::<TextObject>();
+static TEXT_TYPE_INFO: CellTypeInfo = character_data_type_info_of::<TextObject>();
 
-// SAFETY: The object starts with its NodePrefix, and Text.cpp asserts its size and alignment.
+// SAFETY: The object starts with its NodePrefix, and NodeObjects.cpp asserts the size of its class.
 unsafe impl NodeObject for TextObject {
     const TYPE_INFO: &'static CellTypeInfo = &TEXT_TYPE_INFO;
 }
@@ -501,7 +523,7 @@ pub struct CDATASectionObject {
 
 node_object!(CDATASectionObject, "CDATASection", text);
 
-static CDATA_SECTION_TYPE_INFO: CellTypeInfo = type_info_of::<CDATASectionObject>();
+static CDATA_SECTION_TYPE_INFO: CellTypeInfo = character_data_type_info_of::<CDATASectionObject>();
 
 // SAFETY: The object starts with its NodePrefix, and CDATASection.cpp asserts its size and alignment.
 unsafe impl NodeObject for CDATASectionObject {
@@ -527,7 +549,7 @@ pub struct CommentObject {
 
 node_object!(CommentObject, "Comment", character_data);
 
-static COMMENT_TYPE_INFO: CellTypeInfo = type_info_of::<CommentObject>();
+static COMMENT_TYPE_INFO: CellTypeInfo = character_data_type_info_of::<CommentObject>();
 
 // SAFETY: The object starts with its NodePrefix, and Comment.cpp asserts its size and alignment.
 unsafe impl NodeObject for CommentObject {
@@ -559,7 +581,7 @@ node_object!(
     core
 );
 
-static PROCESSING_INSTRUCTION_TYPE_INFO: CellTypeInfo = type_info_of::<ProcessingInstructionObject>();
+static PROCESSING_INSTRUCTION_TYPE_INFO: CellTypeInfo = character_data_type_info_of::<ProcessingInstructionObject>();
 
 // SAFETY: The object starts with its NodePrefix, and ProcessingInstruction.cpp asserts its size and alignment.
 unsafe impl NodeObject for ProcessingInstructionObject {
@@ -1016,8 +1038,7 @@ unsafe fn create_document(
     object.cast()
 }
 
-/// A new Text node with the node document `document` and the data `data`, whose reference passes to it, for
-/// DOM::Text::create().
+/// A new Text node with the node document `document` and the data `data`, whose reference passes to it.
 ///
 /// # Safety
 ///

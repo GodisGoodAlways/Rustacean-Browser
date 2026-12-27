@@ -45,4 +45,11 @@ private:
     RustFFI::CharacterDataCore m_character_data_core;
 };
 
+WEB_API void set_data(CharacterData&, Utf16String const&);
+
+inline Utf16String const& data_of(CharacterData const& character_data)
+{
+    return character_data.data();
+}
+
 }
