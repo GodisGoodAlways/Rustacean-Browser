@@ -792,6 +792,12 @@ fn handle_attribute_changes_of(
     // NB: The C++ attribute change steps of the classes that still have them, see run_cxx_steps above.
     if run_cxx_steps {
         let mut cxx_steps = hooks::ATTRIBUTE_CHANGE_RUN_ATTRIBUTE_CHANGE_STEPS;
+        if old_value.is_none() {
+            cxx_steps |= hooks::ATTRIBUTE_CHANGE_OLD_VALUE_IS_NULL;
+        }
+        if new_value.is_none() {
+            cxx_steps |= hooks::ATTRIBUTE_CHANGE_NEW_VALUE_IS_NULL;
+        }
         if !value_changed {
             cxx_steps |= hooks::ATTRIBUTE_CHANGE_VALUE_IS_UNCHANGED;
         }
