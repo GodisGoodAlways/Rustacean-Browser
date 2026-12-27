@@ -29,11 +29,11 @@ class WEB_API AK_COMPACT_EMPTY_BASES CharacterData
     WEB_WRAPPABLE(CharacterData, Node);
 
 public:
-    Utf16String const& data() const { return m_character_data_core.data; }
+    Utf16String const& data() const;
     void set_data(Utf16View const&);
     void set_data(Utf16String const&);
 
-    unsigned length_in_utf16_code_units() const { return m_character_data_core.data.length_in_code_units(); }
+    unsigned length_in_utf16_code_units() const;
 
     WebIDL::ExceptionOr<void> append_data(Utf16View const&);
     WebIDL::ExceptionOr<void> replace_data(size_t offset_in_utf16_code_units, size_t count_in_utf16_code_units, Utf16View const&);

@@ -317,31 +317,14 @@ WebIDL::ExceptionOr<void> Node::set_text_content(Optional<Utf16String> const& ma
     return {};
 }
 
-// The version of the tree a node is in that version_of reads from its counters: those of its document while connected,
-// otherwise those of its root, where that is a DocumentFragment. The trees whose root is an element share the counters
-// their root's node document keeps for them, see Rust/src/dom/tree_version.rs. A lone node that cannot have children
-// heads a tree nothing can be cached on, so its tree has no versions.
-template<typename VersionOf>
-static u64 tree_version(Node const& node, VersionOf version_of)
-{
-    if (node.is_connected())
-        return version_of(node.document().tree_versions());
-    auto const& root = node.root();
-    if (auto const* fragment = as_if<DocumentFragment>(root))
-        return version_of(fragment->tree_versions());
-    if (is<Element>(root))
-        return version_of(*RustFFI::rust_dom_element_rooted_tree_versions(&root.document()));
-    return 0;
-}
-
 u64 Node::dom_tree_version() const
 {
-    return tree_version(*this, [](RustFFI::TreeVersions const& versions) { return versions.dom_tree_version; });
+    return RustFFI::rust_dom_dom_tree_version(this);
 }
 
 u64 Node::character_data_version() const
 {
-    return tree_version(*this, [](RustFFI::TreeVersions const& versions) { return versions.character_data_version; });
+    return RustFFI::rust_dom_character_data_version(this);
 }
 
 void Node::bump_dom_tree_version()
@@ -375,9 +358,9 @@ CSS::StyleScope Node::style_scope() const
 {
     auto& root = this->root();
     if (auto* shadow_root = as_if<ShadowRoot>(root)) {
-        if (shadow_root->uses_document_style_sheets())
+        if (shadow_root_core(*shadow_root).flags & RustFFI::SHADOW_ROOT_USES_DOCUMENT_STYLE_SHEETS)
             return document().style_scope();
-        return shadow_root->style_scope();
+        return CSS::StyleScope { const_cast<ShadowRoot&>(*shadow_root) };
     }
     return document().style_scope();
 }
@@ -661,8 +644,7 @@ void Node::set_needs_layout_tree_update(bool value, SetNeedsLayoutTreeUpdateReas
 
     // NOTE: If this is a shadow root, we need to propagate the layout tree update to the host.
     if (is_shadow_root()) {
-        auto& shadow_root = static_cast<ShadowRoot&>(*this);
-        if (auto host = shadow_root.host())
+        if (auto* host = host_of(static_cast<ShadowRoot&>(*this)))
             host->set_needs_layout_tree_update(value, reason);
     }
 
@@ -721,7 +703,7 @@ u8 Node::layout_tree_update_reuse_reason(SetNeedsLayoutTreeUpdateReason reason)
 ParentNode* Node::parent_or_shadow_host()
 {
     if (is<ShadowRoot>(*this))
-        return static_cast<ShadowRoot&>(*this).host();
+        return host_of(static_cast<ShadowRoot&>(*this));
     // OPTIMIZATION: A node's parent is always a ParentNode, an element, a document or a DocumentFragment, so it is cast
     //               without reading its class.
     return static_cast<ParentNode*>(parent());
@@ -730,13 +712,13 @@ ParentNode* Node::parent_or_shadow_host()
 Element* Node::parent_or_shadow_host_element()
 {
     if (is<ShadowRoot>(*this))
-        return static_cast<ShadowRoot&>(*this).host();
+        return host_of(static_cast<ShadowRoot&>(*this));
     if (!parent())
         return nullptr;
     if (is<Element>(*parent()))
         return static_cast<Element*>(parent());
     if (is<ShadowRoot>(*parent()))
-        return static_cast<ShadowRoot&>(*parent()).host();
+        return host_of(static_cast<ShadowRoot&>(*parent()));
     return nullptr;
 }
 
@@ -750,7 +732,7 @@ ParentNode* Node::flat_tree_parent()
     //         host, as its shadow-including parent. Scrolling a text fragment inside a shadow tree into view relies on
     //         this, which the spec leaves open: https://github.com/WICG/scroll-to-text-fragment/issues/190
     if (auto* shadow_root = as_if<ShadowRoot>(*this))
-        return shadow_root->host();
+        return host_of(*shadow_root);
 
     // pending node is a slot
     //     Find slottables for pending node, and append them to pending nodes, with pending node as their associated
@@ -768,7 +750,7 @@ ParentNode* Node::flat_tree_parent()
     //     Append the child nodes of the shadow root of the shadow tree it hosts to pending nodes, with pending node as
     //     their associated parent.
     if (auto* shadow_root = as_if<ShadowRoot>(parent))
-        return shadow_root->host();
+        return host_of(*shadow_root);
 
     // NB: Only the first matching step applies, so a shadow host does not append its own children: a child of one that
     //     no slot found above is not part of the flat tree.
@@ -793,7 +775,7 @@ Element* Node::flat_tree_parent_element()
 Node const* Node::parent_or_shadow_host_node() const
 {
     if (is<ShadowRoot>(*this))
-        return static_cast<ShadowRoot const&>(*this).host();
+        return host_of(static_cast<ShadowRoot const&>(*this));
     return parent();
 }
 
@@ -930,7 +912,7 @@ void Node::serialize_tree_as_json(JsonObjectSerializer<Utf16StringBuilder>& obje
         MUST(object.add("data"sv, static_cast<DOM::Comment const&>(*this).data().utf16_view()));
     } else if (is_shadow_root()) {
         MUST(object.add("type"sv, "shadow-root"));
-        MUST(object.add("mode"sv, static_cast<DOM::ShadowRoot const&>(*this).mode() == ShadowRootMode::Open ? "open"sv : "closed"sv));
+        MUST(object.add("mode"sv, m_core.flags & RustFFI::NODE_IS_CLOSED_SHADOW_ROOT ? "closed"sv : "open"sv));
     }
 
     MUST((object.add("visible"sv, box != nullptr)));
@@ -1384,11 +1366,6 @@ public:
     static void style_engine_staged_first_input(Node* document)
     {
         static_cast<Document&>(*document).style_computer().style_engine().note_staged_first_input();
-    }
-
-    static void construct_shadow_root(Node* shadow_root)
-    {
-        (void)GC::CellConstructionHook<ShadowRoot>::construct_payload(*shadow_root);
     }
 
     static Utf16FlyString const& mutation_record_type(RustFFI::MutationRecordType type)
@@ -2409,7 +2386,6 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
     .selection_moved_by_user = Selection::RustSelectionHooks::selection_moved_by_user,
     .window_inner_height = Selection::RustSelectionHooks::window_inner_height,
     .style_engine_staged_first_input = RustDOMHooks::style_engine_staged_first_input,
-    .construct_shadow_root = RustDOMHooks::construct_shadow_root,
     .drop_hook_exception = [](RustFFI::HookException* exception) { WebIDL::discard_exception(take_hook_exception(*exception)); },
     .presentational_hints = {
         .is_presentational_hint = RustDOMHooks::is_presentational_hint,

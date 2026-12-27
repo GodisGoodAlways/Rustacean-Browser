@@ -78,6 +78,7 @@ pub struct NodeObjectHooks {
     pub document_type_vtable: *const c_void,
     pub attr_vtable: *const c_void,
     pub document_fragment_vtable: *const c_void,
+    pub shadow_root_vtable: *const c_void,
     /// Visits the cells the members in the opaque slots of `node` hold. Runs on the main thread, while the collector
     /// marks or gathers a graph of the heap.
     pub visit_slot_edges: unsafe extern "C" fn(node: &NodeCell, visitor: *mut GCVisitor),
@@ -181,20 +182,19 @@ pub unsafe extern "C" fn rust_dom_register_node_objects(hooks: &'static NodeObje
             document_type: allocator_of::<DocumentTypeObject>(),
             attr: allocator_of::<AttrObject>(),
             document_fragment: allocator_of::<DocumentFragmentObject>(),
-            shadow_root: payload_allocator_of::<ShadowRootObject>(0),
-            document: payload_allocator_of::<DocumentObject>(1),
-            html_document: payload_allocator_of::<DocumentObject>(2),
-            xml_document: payload_allocator_of::<DocumentObject>(3),
+            shadow_root: allocator_of::<ShadowRootObject>(),
+            document: payload_allocator_of::<DocumentObject>(0),
+            html_document: payload_allocator_of::<DocumentObject>(1),
+            xml_document: payload_allocator_of::<DocumentObject>(2),
         });
     }
 }
 
 /// The classes of nodes whose objects Rust lays out as the prefix of the class followed by a payload, which C++
 /// constructs over the prefix Rust made (see DOM::RustMadePrefix), destroys, and visits, finalizes and measures through
-/// the functions of the class: shadow roots and documents. Each has a type info of its own, with the cell size C++ gives
+/// the functions of the class: documents. Each has a type info of its own, with the cell size C++ gives
 /// the class.
-const PAYLOAD_CLASSES: [(NodeClassId, &str); 4] = [
-    (NodeClassId::ShadowRoot, "ShadowRoot"),
+const PAYLOAD_CLASSES: [(NodeClassId, &str); 3] = [
     (NodeClassId::Document, "Document"),
     (NodeClassId::HTMLDocument, "HTMLDocument"),
     (NodeClassId::XMLDocument, "XMLDocument"),
@@ -285,43 +285,6 @@ fn visit_payload_edges(node: &NodeCell, visitor: &mut Visitor<'_>) {
 unsafe fn destroy_payload<T: PayloadObject>(object: &T) {
     // SAFETY: Guaranteed by the caller.
     unsafe { (node_objects().hooks.destroy)(object.node()) }
-}
-
-/// A DOM::ShadowRoot: the prefix of the class, which Rust makes, traces and releases, followed by the payload of the
-/// class.
-/// https://dom.spec.whatwg.org/#interface-shadowroot
-#[repr(C)]
-pub struct ShadowRootObject {
-    shadow_root: ShadowRootPrefix,
-}
-
-// SAFETY: Traces every field, and has C++ visit the members of the payload and of the opaque slots.
-unsafe impl Trace for ShadowRootObject {
-    #[inline(always)]
-    fn trace<'c>(&'c self, visitor: &mut Visitor<'c>) {
-        self.shadow_root.trace(visitor);
-        visit_payload_edges(self.node(), visitor);
-    }
-}
-
-// SAFETY: The object is #[repr(C)], starts with the header of its cell, which its WrappablePrefix lays out, and is the
-//         size and alignment of the prefix of DOM::ShadowRoot, which fits a cell.
-unsafe impl RustCell for ShadowRootObject {
-    const NAME: &'static str = "ShadowRoot";
-}
-
-// SAFETY: The object is the prefix of DOM::ShadowRoot, which ShadowRoot.cpp asserts the class starts with.
-unsafe impl PayloadObject for ShadowRootObject {}
-
-impl Drop for ShadowRootObject {
-    fn drop(&mut self) {
-        // SAFETY: LibGC destroys the object once, on the main thread, and nothing reads it after this. The destructor
-        //         of DOM::ShadowRoot takes the core as release() leaves it.
-        unsafe {
-            self.shadow_root.core.release(&mut main_thread());
-            destroy_payload(self);
-        }
-    }
 }
 
 /// A DOM::Document, or a document of a class that derives from it: the prefix of the class, which Rust makes, traces
@@ -678,7 +641,7 @@ node_object!(DocumentFragmentObject, "DocumentFragment", document_fragment);
 
 static DOCUMENT_FRAGMENT_TYPE_INFO: CellTypeInfo = type_info_of::<DocumentFragmentObject>();
 
-// SAFETY: The object starts with its NodePrefix, and DocumentFragment.cpp asserts its size and alignment.
+// SAFETY: The object starts with its NodePrefix, and NodeObjects.cpp asserts the size of its class.
 unsafe impl NodeObject for DocumentFragmentObject {
     const TYPE_INFO: &'static CellTypeInfo = &DOCUMENT_FRAGMENT_TYPE_INFO;
 }
@@ -688,6 +651,47 @@ impl Drop for DocumentFragmentObject {
         // SAFETY: LibGC destroys the object once, and nothing reads it after this. The fields Rust defines of a fragment
         //         hold nothing to release.
         unsafe { destroy_slots(self) }
+    }
+}
+
+/// A whole DOM::ShadowRoot.
+/// https://dom.spec.whatwg.org/#interface-shadowroot
+#[repr(C)]
+pub struct ShadowRootObject {
+    shadow_root: ShadowRootPrefix,
+}
+
+node_object!(ShadowRootObject, "ShadowRoot", shadow_root);
+
+static SHADOW_ROOT_TYPE_INFO: CellTypeInfo = CellTypeInfo {
+    finalize: Some(finalize_shadow_root),
+    ..type_info_of::<ShadowRootObject>()
+};
+
+// SAFETY: The object starts with its NodePrefix, and is larger than DOM::ShadowRoot, whose shell has no members.
+unsafe impl NodeObject for ShadowRootObject {
+    const TYPE_INFO: &'static CellTypeInfo = &SHADOW_ROOT_TYPE_INFO;
+}
+
+/// # Safety
+///
+/// Only LibGC calls it, with a dead shadow root.
+unsafe extern "C" fn finalize_shadow_root(cell: *mut c_void) {
+    // SAFETY: Guaranteed by the caller. The finalizers of all dead cells run before any of them is destroyed, so the
+    //         document of the shadow root can still be read.
+    unsafe {
+        finalize_node_object(cell);
+        shadow_root::finalize(NodeRef::from_cell_unchecked(NonNull::new_unchecked(cell).cast()));
+    }
+}
+
+impl Drop for ShadowRootObject {
+    fn drop(&mut self) {
+        // SAFETY: LibGC destroys the object once, on the main thread, and nothing reads it after this.
+        unsafe {
+            destroy_slots(self);
+            self.shadow_root.core.release(&mut main_thread());
+        }
     }
 }
 
@@ -942,8 +946,7 @@ pub(super) fn create_shadow_root(
     closed: bool,
 ) -> NodeRef {
     let objects = node_objects();
-    // NB: The constructor of DOM::ShadowRoot writes the vtable pointer.
-    let words = objects.words(core::ptr::null());
+    let words = objects.words(objects.hooks.shadow_root_vtable);
     let document_pointer = document.core().document();
     let host_pointer = host.pointer();
     let shadow_root = allocate(main_thread, document, &objects.shadow_root, |node| {

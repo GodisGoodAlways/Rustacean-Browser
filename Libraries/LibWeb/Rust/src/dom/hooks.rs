@@ -241,8 +241,6 @@ pub struct DomHooks {
     pub window_inner_height: unsafe extern "C" fn(document: RawNodeRef) -> i32,
     /// See [`style_engine_staged_first_input`].
     pub style_engine_staged_first_input: unsafe extern "C" fn(document: RawNodeRef),
-    /// See [`construct_shadow_root`].
-    pub construct_shadow_root: unsafe extern "C" fn(shadow_root: RawNodeRef),
     /// Destroys the exception that the slot holds, which nothing rethrew. Runs no script.
     pub drop_hook_exception: unsafe extern "C" fn(exception: &mut HookException),
     /// See [`PresentationalHintHooks`].
@@ -3426,16 +3424,6 @@ pub(crate) fn character_data_replaced(main_thread: &mut MainThread<'_>, node: No
 pub(crate) fn style_engine_staged_first_input(main_thread: &mut MainThread<'_>, document: NodeRef) {
     // SAFETY: The callback is called on the main thread with a live document.
     unsafe { (hooks(main_thread).style_engine_staged_first_input)(document) }
-}
-
-/// Has C++ construct the payload of the new shadow root `shadow_root`, whose prefix Rust made, as DOM::ShadowRoot's
-/// constructor does.
-///
-/// Allocates, runs no script, and leaves the tree as it is.
-#[inline]
-pub(crate) fn construct_shadow_root(main_thread: &mut MainThread<'_>, shadow_root: NodeRef) {
-    // SAFETY: The callback is called on the main thread with a live shadow root, whose payload nothing constructed.
-    unsafe { (hooks(main_thread).construct_shadow_root)(shadow_root) }
 }
 
 /// Whether an attribute of `element` whose qualified name is the string whose raw word is `name` is a presentational

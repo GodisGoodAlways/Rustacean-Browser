@@ -22,6 +22,16 @@
 
 namespace Web::DOM {
 
+Utf16String const& CharacterData::data() const
+{
+    return m_character_data_core.data;
+}
+
+unsigned CharacterData::length_in_utf16_code_units() const
+{
+    return m_character_data_core.data.length_in_code_units();
+}
+
 CharacterData::RareData::~RareData() = default;
 
 OwnPtr<Node::RareData> CharacterData::create_rare_data() const

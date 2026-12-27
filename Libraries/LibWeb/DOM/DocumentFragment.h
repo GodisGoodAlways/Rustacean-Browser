@@ -51,4 +51,10 @@ private:
     friend struct RustNodeObjectHooks;
 };
 
+// https://dom.spec.whatwg.org/#concept-documentfragment-host
+inline Element* host_of(DocumentFragment const& fragment)
+{
+    return reinterpret_cast<RustFFI::DocumentFragmentPrefix const&>(fragment).core.host.ptr();
+}
+
 }

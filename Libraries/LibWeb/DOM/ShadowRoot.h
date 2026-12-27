@@ -16,8 +16,8 @@
 
 namespace Web::DOM {
 
-// NB: libweb_rust allocates, traces and destroys every shadow root, and makes the prefix of each, over which C++
-//     constructs the rest, see Rust/src/dom/node_objects.rs.
+// NB: libweb_rust defines, allocates and destroys every shadow root, see Rust/src/dom/node_objects.rs. C++ keeps
+//     this class as a view over the Rust prefix, with no members beyond the prefix itself.
 class WEB_API ShadowRoot final : public DocumentFragment {
     WEB_WRAPPABLE(ShadowRoot, DocumentFragment);
 
@@ -50,19 +50,11 @@ public:
 
     CSS::StyleScope style_scope() const { return CSS::StyleScope { const_cast<ShadowRoot&>(*this) }; }
 
-    using PartElementMap = HashMap<Utf16FlyString, OrderedHashTable<AbstractElement>>;
-    PartElementMap const& part_element_map() const;
-
     GC::Ptr<HTML::CustomElementRegistry> custom_element_registry() const;
     void set_custom_element_registry(GC::Ptr<HTML::CustomElementRegistry> registry) { m_shadow_root_core.custom_element_registry = registry; }
 
     bool keep_custom_element_registry_null() const { return has_shadow_root_flag(RustFFI::SHADOW_ROOT_KEEP_CUSTOM_ELEMENT_REGISTRY_NULL); }
     void set_keep_custom_element_registry_null(bool value) { set_shadow_root_flag(RustFFI::SHADOW_ROOT_KEEP_CUSTOM_ELEMENT_REGISTRY_NULL, value); }
-
-    // NB: The buffers of the core are freed when the cell is swept, not when it is finalized, as the C++ members that
-    //     held them were, so that the finalizer of another dead cell can still read them.
-    GC_ALLOW_CELL_DESTRUCTOR virtual ~ShadowRoot() override;
-    virtual void finalize() override;
 
     // A shadow root is not an element and has no style of its own, but it is a parent in the style
     // tree: it is what a shadow-tree element's relations name, and it is what bounds the region a
@@ -77,20 +69,15 @@ public:
     [[nodiscard]] CSS::TreeScopeID style_engine_tree_scope() const { return m_document_fragment_core.style_engine_tree_scope; }
     void set_style_engine_tree_scope(CSS::TreeScopeID tree_scope) { m_document_fragment_core.style_engine_tree_scope = tree_scope; }
 
-protected:
-    virtual void visit_edges(Cell::Visitor&) override;
-
 private:
-    explicit ShadowRoot(RustMadePrefix);
-
+    friend struct RustNodeObjectHooks;
     friend class CSS::StyleScope;
 
-    // ^Node
-
-    void calculate_part_element_map();
+    explicit ShadowRoot(VtableProbe);
+    virtual ~ShadowRoot() override = default;
 
     // NB: The slot assignment and the slots of the shadow tree, see Rust/src/dom/slots.rs. In a union, so that
-    //     ShadowRoot(RustMadePrefix, ...) can leave it as libweb_rust made it, and libweb_rust releases what it holds.
+    //     the class matches the Rust ShadowRootPrefix layout.
     union {
         RustFFI::ShadowRootCore m_shadow_root_core;
     };
@@ -106,10 +93,27 @@ private:
         else
             m_shadow_root_core.flags &= ~flag;
     }
-
-    mutable PartElementMap m_part_element_map;
-    mutable Optional<u64> m_dom_tree_version_when_calculated_part_element_map;
 };
+
+inline RustFFI::ShadowRootCore& shadow_root_core(ShadowRoot& shadow_root)
+{
+    return reinterpret_cast<RustFFI::ShadowRootPrefix&>(shadow_root).core;
+}
+
+inline RustFFI::ShadowRootCore const& shadow_root_core(ShadowRoot const& shadow_root)
+{
+    return reinterpret_cast<RustFFI::ShadowRootPrefix const&>(shadow_root).core;
+}
+
+inline bool is_closed(ShadowRoot const& shadow_root)
+{
+    return reinterpret_cast<RustFFI::NodePrefix const&>(shadow_root).core.flags & RustFFI::NODE_IS_CLOSED_SHADOW_ROOT;
+}
+
+inline bool is_user_agent_internal(ShadowRoot const& shadow_root)
+{
+    return shadow_root_core(shadow_root).flags & RustFFI::SHADOW_ROOT_IS_USER_AGENT_INTERNAL;
+}
 
 // https://dom.spec.whatwg.org/#concept-shadow-including-tree-order
 // In shadow-including tree order is shadow-including preorder, depth-first traversal of a node tree.

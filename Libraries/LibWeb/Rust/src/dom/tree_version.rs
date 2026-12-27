@@ -258,6 +258,30 @@ pub unsafe extern "C" fn rust_dom_bump_dom_tree_version(node: &NodeCell) {
     bump_dom_tree_version(&mut main_thread, node);
 }
 
+/// See [`dom_tree_version`], for DOM::Node.
+///
+/// # Safety
+///
+/// The node must be live, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_dom_dom_tree_version(node: &NodeCell) -> u64 {
+    // SAFETY: Guaranteed by the caller.
+    let (_, node) = unsafe { main_thread_and_node(node) };
+    dom_tree_version(node)
+}
+
+/// See [`character_data_version`], for DOM::Node.
+///
+/// # Safety
+///
+/// The node must be live, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_dom_character_data_version(node: &NodeCell) -> u64 {
+    // SAFETY: Guaranteed by the caller.
+    let (_, node) = unsafe { main_thread_and_node(node) };
+    character_data_version(node)
+}
+
 /// Moves the character data version of the tree `node` is in, for DOM::Node.
 ///
 /// # Safety
@@ -279,21 +303,6 @@ pub(super) fn restart_tree_versions(main_thread: &mut MainThread<'_>, shadow_roo
         .expect("a shadow root is a DocumentFragment");
     versions.set_dom_tree_version(stamp);
     versions.set_character_data_version(stamp);
-}
-
-/// The version counters of the trees whose root is an element whose node document is `document`, for DOM::Node.
-///
-/// # Safety
-///
-/// The document must be live, the call must be made on the main thread, and the counters may only be read for as long
-/// as the document lives.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_element_rooted_tree_versions(document: &NodeCell) -> &TreeVersions {
-    // SAFETY: Guaranteed by the caller.
-    let (_, document) = unsafe { main_thread_and_node(document) };
-    let versions: *const TreeVersions = document.document_core().element_rooted_tree_versions();
-    // SAFETY: The counters are part of the document, which the caller keeps alive while it reads them.
-    unsafe { &*versions }
 }
 
 /// Starts the node and element tree versions of `document`, and the versions of its trees whose root is an element, with
