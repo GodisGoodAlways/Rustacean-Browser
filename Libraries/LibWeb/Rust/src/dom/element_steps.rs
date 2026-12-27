@@ -75,6 +75,7 @@ use crate::html::html_track_element;
 use crate::html::hyperlink;
 use crate::html::iframe;
 use crate::html::image;
+use crate::html::image_button;
 use crate::html::input_activation;
 use crate::html::input_attributes;
 use crate::html::input_shadow_tree;
@@ -694,7 +695,9 @@ const LISTED_CLASSES: &[(NodeClassId, ElementSteps)] = &[
             .with_mutability(input_state::is_mutable_step)
             .with_computed_properties_change_steps(input_shadow_tree::computed_properties_changed)
             .with_cloning_steps(input_state::cloning_steps)
-            .with_form_value(input_state::form_value),
+            .with_form_value(input_state::form_value)
+            .with_adopting_steps(image_button::adopting_steps)
+            .with_finalizer(image_button::finalize),
     ),
     (
         NodeClassId::HTMLLIElement,

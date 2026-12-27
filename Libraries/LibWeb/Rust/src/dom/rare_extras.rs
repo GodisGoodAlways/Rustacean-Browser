@@ -249,6 +249,7 @@ unsafe impl Trace for RareExtrasField {
                 rarer.radio_button_groups.trace(visitor);
                 rarer.reflected_objects.trace(visitor);
                 rarer.date_time_fields.trace(visitor);
+                rarer.input_extras.trace(visitor);
                 rarer.smil.trace(visitor);
                 rarer.svg_script_core.trace(visitor);
                 rarer.svg_use.trace(visitor);

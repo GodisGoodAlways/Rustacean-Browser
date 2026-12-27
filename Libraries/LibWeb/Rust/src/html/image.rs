@@ -75,6 +75,7 @@ use crate::html::presentational_hints::attribute;
 use crate::html::source_set;
 use crate::layout::replaced_sizing::{SizeWithAspectRatio, run_default_sizing_algorithm};
 use crate::layout::used_values::FfiCssPixelSize;
+use crate::painting::host::FfiNaturalSize;
 use crate::painting::paint_read::GeometryRead as _;
 use crate::painting::paintable_geometry;
 use crate::stage::MainThread;
@@ -1718,17 +1719,24 @@ pub(super) fn density_corrected_natural_width_and_height(_: &MainThread<'_>, img
 
     // 7. Return the result of applying the default sizing algorithm with intrinsicWidth, intrinsicHeight, and
     //    intrinsicRatio, using a default object size of 300 by 150.
+    default_size_of_image(&natural_size)
+}
+
+/// The result of applying the default sizing algorithm with the natural width, natural height, and natural aspect ratio
+/// of an image, if any, using a default object size of 300 by 150.
+pub(super) fn default_size_of_image(natural_size: &FfiNaturalSize) -> CssPixelSize {
     run_default_sizing_algorithm(
         None,
         None,
-        &SizeWithAspectRatio::from_ffi(&natural_size),
+        &SizeWithAspectRatio::from_ffi(natural_size),
         CssPixelSize::new(CssPixels::from_integer(300), CssPixels::from_integer(150)),
     )
 }
 
-struct Dimensions {
-    width: f64,
-    height: f64,
+#[derive(Default)]
+pub(super) struct Dimensions {
+    pub(super) width: f64,
+    pub(super) height: f64,
 }
 
 /// https://html.spec.whatwg.org/multipage/embedded-content.html#img-dimensions
@@ -1761,7 +1769,7 @@ fn rendered_content_size(
 }
 
 /// https://html.spec.whatwg.org/multipage/embedded-content-other.html#determine-dimensions
-fn determine_the_dimensions(
+pub(super) fn determine_the_dimensions(
     main_thread: &mut MainThread<'_>,
     element: NodeRef,
     natural_dimensions: Option<CssPixelSize>,
