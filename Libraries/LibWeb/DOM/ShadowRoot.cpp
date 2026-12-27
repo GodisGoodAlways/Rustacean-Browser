@@ -8,7 +8,6 @@
 #include <LibWeb/CSS/StyleComputer.h>
 #include <LibWeb/CSS/StyleEngineInput.h>
 #include <LibWeb/CSS/StyleSheetState.h>
-#include <LibWeb/DOM/AdoptedStyleSheets.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/DocumentOrShadowRoot.h>
 #include <LibWeb/DOM/Event.h>
@@ -85,19 +84,11 @@ GC::Ptr<Element> ShadowRoot::active_element()
 void ShadowRoot::visit_edges(Visitor& visitor)
 {
     Base::visit_edges(visitor);
-    visitor.visit(m_adopted_style_sheets);
     m_anchor_name_map.visit_edges(visitor);
     for (auto const& [key, elements] : m_part_element_map) {
         for (auto const& element : elements)
             element.visit(visitor);
     }
-}
-
-GC::Ref<GC::ForeignCell> ShadowRoot::adopted_style_sheets() const
-{
-    if (!m_adopted_style_sheets)
-        m_adopted_style_sheets = create_adopted_style_sheets_list(const_cast<ShadowRoot&>(*this));
-    return *m_adopted_style_sheets;
 }
 
 void ShadowRoot::did_start_needing_slot_assignment()
@@ -180,12 +171,6 @@ GC::Ptr<HTML::CustomElementRegistry> ShadowRoot::custom_element_registry() const
     // 2. Assert: this is a ShadowRoot node.
     // 3. Return this’s custom element registry.
     return m_shadow_root_core.custom_element_registry;
-}
-
-// NB: What adopting a shadow root does with its adopted style sheets, see Rust/src/dom/adopt.rs.
-void RustFFI::web_dom_shadow_root_clear_adopted_style_sheets(Node* shadow_root)
-{
-    clear_adopted_style_sheets(AdoptedStyleSheetsAccess::adopted_style_sheets(as<ShadowRoot>(*shadow_root)));
 }
 
 }
