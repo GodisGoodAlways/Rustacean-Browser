@@ -13,8 +13,8 @@ use core::cell::Cell;
 use core::ffi::c_void;
 use core::ptr::NonNull;
 
-use libgc_api::Trace;
 use libgc_api::capi::GCVisitor;
+use libgc_api::{ForeignCellRoot, Trace};
 use liburl_rust::{
     BasicParseOptions, FfiOrigin, RustUrl, Url, basic_parse,
     origin::{OpaqueOriginKind, Origin},
@@ -26,6 +26,7 @@ use super::navigable_container::{node_navigable, url_matches_about_blank, url_ma
 use super::speculative_html_parser::document_origin;
 use crate::crypto::crypto::generate_random_uuid;
 use crate::dom::bindings::main_thread_and_node as main_thread_and_node_of_call;
+use crate::dom::document::inclusive_descendant_navigables;
 use crate::dom::node::NodeCell;
 use crate::dom::node_core::NodeMember;
 use crate::dom::node_ref::{NodeRef, RawNodeRef, RawNullableNodeRef};
@@ -36,6 +37,11 @@ crate::stage::main_thread_ffi_entries!(without_host);
 
 /// Receives a URL::FFI::FfiOrigin or URL::FFI::RustUrl that C++ lends for the call.
 pub(crate) type ReceiveLentValue = unsafe extern "C" fn(context: *mut c_void, value: *const c_void);
+
+/// A raw pointer to a live HTML::Navigable.
+pub(crate) type RawNavigableRef = NonNull<c_void>;
+
+pub(crate) type ReceiveNavigable = unsafe extern "C" fn(context: *mut c_void, navigable: RawNavigableRef);
 
 unsafe extern "C" {
     /// The core of `navigable`, an HTML::Navigable, which lives as long as the navigable.
@@ -60,6 +66,12 @@ unsafe extern "C" {
     fn web_html_navigable_currently_focused_area_shown_by_focused_navigable(
         navigable: NonNull<c_void>,
     ) -> RawNullableNodeRef;
+    /// `navigable` must be an HTML::RemoteNavigable.
+    fn web_html_remote_navigable_for_each_child_navigable(
+        navigable: NonNull<c_void>,
+        context: *mut c_void,
+        receive: ReceiveNavigable,
+    );
     /// The bits of the active sandboxing flag set of the active document of `navigable`.
     fn web_html_navigable_active_document_sandboxing_flag_set(navigable: NonNull<c_void>) -> u32;
     /// The one permitted sandboxed navigator of the active browsing context of `navigable`, an HTML::Navigable, or null.
@@ -259,6 +271,77 @@ pub(crate) fn active_document(navigable: NonNull<c_void>) -> Option<NodeRef> {
 pub(crate) fn currently_focused_area_shown_by_focused_navigable(navigable: NonNull<c_void>) -> Option<NodeRef> {
     // SAFETY: The navigable is live, and the document of the focused area keeps it alive.
     unsafe { web_html_navigable_currently_focused_area_shown_by_focused_navigable(navigable) }.into()
+}
+
+pub(crate) fn container_of(navigable: NonNull<c_void>) -> Option<NodeRef> {
+    // SAFETY: The navigable keeps its container alive.
+    core_of(navigable)
+        .container
+        .get()
+        .map(|container| unsafe { NodeRef::from_pointer(container) })
+}
+
+pub(crate) fn root_navigable(navigable: NonNull<c_void>) -> ForeignCellRoot {
+    // SAFETY: The navigable is live, and no list of navigables outlives the heap.
+    unsafe { ForeignCellRoot::new(navigable) }
+}
+
+pub(crate) fn rooted_navigable(root: &ForeignCellRoot) -> NonNull<c_void> {
+    root.cell()
+}
+
+fn root_navigables(for_each: impl FnOnce(*mut c_void, ReceiveNavigable)) -> Vec<ForeignCellRoot> {
+    unsafe extern "C" fn receive(context: *mut c_void, navigable: RawNavigableRef) {
+        // SAFETY: The context is the list below, which nothing else refers to while the callback runs.
+        let navigables = unsafe { &mut *context.cast::<Vec<ForeignCellRoot>>() };
+        navigables.push(root_navigable(navigable));
+    }
+    let mut navigables: Vec<ForeignCellRoot> = Vec::new();
+    for_each((&raw mut navigables).cast(), receive);
+    navigables
+}
+
+/// # Safety
+///
+/// `receive` must take `context`.
+pub(crate) unsafe fn lend_navigables(navigables: &[ForeignCellRoot], context: *mut c_void, receive: ReceiveNavigable) {
+    for navigable in navigables {
+        // SAFETY: The caller passes the context that the callback takes.
+        unsafe { receive(context, rooted_navigable(navigable)) };
+    }
+}
+
+/// https://html.spec.whatwg.org/multipage/document-sequences.html#inclusive-descendant-navigables
+pub(crate) fn active_document_inclusive_descendant_navigables(navigable: NonNull<c_void>) -> Vec<ForeignCellRoot> {
+    if is_local(navigable) {
+        // AD-HOC: Skip a navigable that doesn't have an active document.
+        return active_document(navigable).map_or_else(Vec::new, inclusive_descendant_navigables);
+    }
+
+    // NB: The Hub process replicates the subtree of a navigable that another process hosts.
+    let mut navigables = vec![root_navigable(navigable)];
+    // SAFETY: The navigable is live, and another process hosts it.
+    let children = root_navigables(|context, receive| unsafe {
+        web_html_remote_navigable_for_each_child_navigable(navigable, context, receive);
+    });
+    for child in &children {
+        navigables.extend(active_document_inclusive_descendant_navigables(rooted_navigable(child)));
+    }
+    navigables
+}
+
+/// # Safety
+///
+/// `navigable` must be live, `receive` must take `context`, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_navigable_active_document_inclusive_descendant_navigables(
+    navigable: RawNavigableRef,
+    context: *mut c_void,
+    receive: ReceiveNavigable,
+) {
+    let navigables = active_document_inclusive_descendant_navigables(navigable);
+    // SAFETY: Guaranteed by the caller.
+    unsafe { lend_navigables(&navigables, context, receive) };
 }
 
 /// https://html.spec.whatwg.org/multipage/document-sequences.html#nav-top

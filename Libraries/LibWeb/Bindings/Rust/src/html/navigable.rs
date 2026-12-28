@@ -6,7 +6,8 @@
 
 use core::ffi::c_void;
 
-use libjs_rust::api::Trace;
+use libgc_api::ForeignCellRoot;
+use libjs_rust::api::{MarkedVec, Trace, Vm};
 use libweb_rust::html::navigable::is_in_a_destroyed_subtree;
 
 use crate::bindings::cpp_cell::CppCell;
@@ -21,6 +22,15 @@ unsafe extern "C" {
 /// https://html.spec.whatwg.org/multipage/document-sequences.html#navigable
 #[derive(Clone, Trace)]
 pub(crate) struct CppNavigable(CppCell);
+
+pub(crate) fn marked_navigables<'vm>(vm: &'vm Vm, roots: &[ForeignCellRoot]) -> MarkedVec<'vm, CppNavigable> {
+    let navigables = MarkedVec::new(vm);
+    for root in roots {
+        // SAFETY: The root was made from a live navigable.
+        navigables.push(unsafe { CppNavigable::from_raw(root.cell().as_ptr()) });
+    }
+    navigables
+}
 
 impl CppNavigable {
     /// # Safety

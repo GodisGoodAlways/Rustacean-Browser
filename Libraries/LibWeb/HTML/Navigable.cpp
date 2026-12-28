@@ -118,6 +118,18 @@ GC::Ptr<DOM::Node> Navigable::focused_area_shown_by_focused_navigable_regardless
     return nullptr;
 }
 
+void append_navigable(void* navigables, Navigable* navigable)
+{
+    static_cast<Vector<GC::Root<Navigable>>*>(navigables)->append(*navigable);
+}
+
+Vector<GC::Root<Navigable>> Navigable::active_document_inclusive_descendant_navigables()
+{
+    Vector<GC::Root<Navigable>> navigables;
+    DOM::RustFFI::rust_html_navigable_active_document_inclusive_descendant_navigables(this, &navigables, append_navigable);
+    return navigables;
+}
+
 void Navigable::set_parent(GC::Ptr<Navigable> parent)
 {
     m_core.parent = parent;
@@ -275,6 +287,12 @@ namespace Web::DOM::RustFFI {
 NavigableCore* web_html_navigable_core(void* navigable)
 {
     return &static_cast<HTML::Navigable*>(navigable)->core();
+}
+
+void web_html_remote_navigable_for_each_child_navigable(void* navigable, void* context, ReceiveNavigable receive)
+{
+    for (auto const& child : as<HTML::RemoteNavigable>(*static_cast<HTML::Navigable*>(navigable)).children())
+        receive(context, child.ptr());
 }
 
 static_assert(to_underlying(NavigationHistoryBehavior::Auto) == to_underlying(Bindings::NavigationHistoryBehavior::Auto));

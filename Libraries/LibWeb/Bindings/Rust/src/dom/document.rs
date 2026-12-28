@@ -77,7 +77,7 @@ use crate::html::html_all_collection::HTMLAllCollection;
 use crate::html::html_insertion::is_in_xml_document;
 use crate::html::location::Location;
 use crate::html::message_event::MessageEvent;
-use crate::html::navigable::CppNavigable;
+use crate::html::navigable::{CppNavigable, marked_navigables};
 use crate::html::navigator::maximum_touch_points;
 use crate::html::policy_container::CppPolicyContainer;
 use crate::html::sanitizer::{ParseHTMLUnsafeOptions, SetHTMLOptions, SetHTMLUnsafeOptions};
@@ -347,6 +347,30 @@ impl CppDocument {
         let navigable = unsafe { web_bindings_document_navigable(self.0.as_ptr()) };
         // SAFETY: The navigable is live.
         (!navigable.is_null()).then(|| unsafe { CppNavigable::from_raw(navigable) })
+    }
+
+    /// https://html.spec.whatwg.org/multipage/document-sequences.html#ancestor-navigables
+    pub(crate) fn ancestor_navigables<'vm>(&self, vm: &'vm Vm) -> MarkedVec<'vm, CppNavigable> {
+        // SAFETY: The bindings run on the main thread.
+        let cx = unsafe { OnMainThreadByContract::new() };
+        marked_navigables(vm, &dom_bindings::document_ancestor_navigables(cx, self.cell()))
+    }
+
+    /// https://html.spec.whatwg.org/multipage/document-sequences.html#descendant-navigables
+    pub(crate) fn descendant_navigables<'vm>(&self, vm: &'vm Vm) -> MarkedVec<'vm, CppNavigable> {
+        // SAFETY: The bindings run on the main thread.
+        let cx = unsafe { OnMainThreadByContract::new() };
+        marked_navigables(vm, &dom_bindings::document_descendant_navigables(cx, self.cell()))
+    }
+
+    /// https://html.spec.whatwg.org/multipage/document-sequences.html#document-tree-child-navigables
+    pub(crate) fn document_tree_child_navigables<'vm>(&self, vm: &'vm Vm) -> MarkedVec<'vm, CppNavigable> {
+        // SAFETY: The bindings run on the main thread.
+        let cx = unsafe { OnMainThreadByContract::new() };
+        marked_navigables(
+            vm,
+            &dom_bindings::document_document_tree_child_navigables(cx, self.cell()),
+        )
     }
 
     /// https://html.spec.whatwg.org/multipage/dom.html#concept-document-ancestor-origins-list
