@@ -258,6 +258,8 @@ void web_rust_css_image_resources_destroy_shown_image_data(ShownImageData*);
 
 // Defined in Bindings/Rust/src/css/document_media_query_lists.rs.
 void web_media_query_lists_evaluate_and_report_changes(DOM::Document*);
+// Defined in Bindings/Rust/src/html/history.rs.
+void* web_rust_document_history(Document*);
 
 // Defined in Bindings/Rust/src/resize_observer/document_resize_observers.rs.
 bool web_rust_document_resize_observers_is_empty(GC::ForeignCell*);
@@ -899,15 +901,11 @@ void Document::visit_edges(Cell::Visitor& visitor)
     visitor.visit(m_active_element);
     visitor.visit(m_accessibility_focus_target);
     visitor.visit(m_associated_inert_template_document);
-    visitor.visit(m_history);
-    visitor.visit(m_navigation_timing_entry);
     visitor.visit(m_style_computer);
     visitor.visit(m_browsing_context);
 
     visitor.visit(m_font_computer);
     visitor.visit(m_lazy_load_intersection_observer);
-    visitor.visit(m_intersection_observers);
-    visitor.visit(m_resize_observers);
     visitor.visit(m_video_viewport_intersection_observer);
     visitor.visit(m_list_owners_pending_item_renumber);
     visitor.visit(m_list_owners_with_stale_item_counters);
@@ -928,19 +926,14 @@ void Document::visit_edges(Cell::Visitor& visitor)
 
     Animations::RustFFI::animations_document_animations_visit_edges(m_animations, &visitor, Animations::visit_host_cell);
 
-    visitor.visit(m_view_transitions);
-
     visitor.visit(m_elements_whose_assigned_slot_changed);
     visitor.visit(m_elements_whose_assigned_slot_change_flew_past);
     visitor.visit(m_elements_with_pending_top_layer_membership_change);
     visitor.visit(m_devtools_console);
     visitor.visit(m_previously_repainted_cursor_position);
-    visitor.visit(m_local_storage_holder);
-    visitor.visit(m_session_storage_holder);
     visitor.visit(m_render_blocking_elements);
     visitor.visit(m_deferred_parser_start);
     visitor.visit(m_parser_start_hold_cap);
-    visitor.visit(m_ancestor_origins_list);
 }
 
 bool Document::content_blocking_enabled() const
@@ -3284,13 +3277,13 @@ void Document::queue_navigation_timing_entry()
 {
     // AD-HOC: Documents that were not created from a navigation response (such as the initial about:blank Document)
     //         have no navigation timing entry.
-    if (!m_navigation_timing_entry)
+    if (!m_document_core.navigation_timing_entry)
         return;
 
     // Queue document's navigation timing entry.
     // NB: The spec links "queue" to an HTML "queue a navigation PerformanceEntry" algorithm that HTML no longer
     //     defines; the intended target is Performance Timeline's "queue a PerformanceEntry".
-    HTML::relevant_window_or_worker_global_scope(*this).queue_performance_entry(*m_navigation_timing_entry);
+    HTML::relevant_window_or_worker_global_scope(*this).queue_performance_entry(*m_document_core.navigation_timing_entry);
 }
 
 // https://html.spec.whatwg.org/multipage/browsing-the-web.html#completely-finish-loading
@@ -3868,9 +3861,7 @@ void Document::set_window(HTML::Window& window)
 
 GC::Ref<HTML::History> Document::history()
 {
-    if (!m_history)
-        m_history = HTML::History::create(*this);
-    return *m_history;
+    return *static_cast<HTML::History*>(web_rust_document_history(this));
 }
 
 GC::Ref<HTML::History> Document::history() const
@@ -4074,8 +4065,8 @@ void Document::destroy()
     set_lifecycle_flag(RustFFI::DocumentLifecycleFlag::HasBeenDestroyed);
     rendering_pending_document_changed(*this);
     rendering_pending_document_changed(*this);
-    if (m_resize_observers)
-        web_rust_document_resize_observers_document_was_destroyed(m_resize_observers.ptr());
+    if (m_document_core.resize_observers)
+        web_rust_document_resize_observers_document_was_destroyed(m_document_core.resize_observers.ptr());
 
     // 6. Set document's browsing context to null.
     m_browsing_context = nullptr;
@@ -4749,17 +4740,17 @@ CSSPixelRect Document::viewport_rect() const
 
 bool Document::has_intersection_observation_targets() const
 {
-    return m_intersection_observers && web_rust_document_intersection_observers_has_observation_targets(m_intersection_observers.ptr());
+    return m_document_core.intersection_observers && web_rust_document_intersection_observers_has_observation_targets(m_document_core.intersection_observers.ptr());
 }
 
 bool Document::has_intersection_observers() const
 {
-    return m_intersection_observers && web_rust_document_intersection_observers_has_observers(m_intersection_observers.ptr());
+    return m_document_core.intersection_observers && web_rust_document_intersection_observers_has_observers(m_document_core.intersection_observers.ptr());
 }
 
 bool Document::has_resize_observers() const
 {
-    return m_resize_observers && !web_rust_document_resize_observers_is_empty(m_resize_observers.ptr());
+    return m_document_core.resize_observers && !web_rust_document_resize_observers_is_empty(m_document_core.resize_observers.ptr());
 }
 
 // https://www.w3.org/TR/intersection-observer/#run-the-update-intersection-observations-steps
@@ -4767,7 +4758,7 @@ void Document::run_the_update_intersection_observations_steps(HighResolutionTime
 {
     // AD-HOC: With no observer there is nothing to observe, and nothing to prepare the paint state for: the rendering
     //         update prepares it when it paints.
-    if (!m_intersection_observers)
+    if (!m_document_core.intersection_observers)
         return;
 
     // Every document the observers read is mapped with the compositor's animations sampled at one time, as the screen
@@ -4777,8 +4768,8 @@ void Document::run_the_update_intersection_observations_steps(HighResolutionTime
     // NB: The steps run in Bindings/Rust/src/intersection_observer, which reads the geometry of the observers through
     //     IntersectionObserver/IntersectionObserver.cpp. A document whose intersection observers are all gone lets go
     //     of their cell, so that its rendering updates make no call into Rust until another observer is registered.
-    if (!web_rust_document_intersection_observers_run_update_steps(static_cast<GC::Cell*>(this), m_intersection_observers.ptr(), time, visual_animation_sample_time.nanoseconds()))
-        m_intersection_observers = nullptr;
+    if (!web_rust_document_intersection_observers_run_update_steps(static_cast<GC::Cell*>(this), m_document_core.intersection_observers.ptr(), time, visual_animation_sample_time.nanoseconds()))
+        m_document_core.intersection_observers = nullptr;
 }
 
 // https://html.spec.whatwg.org/multipage/urls-and-fetching.html#start-intersection-observing-a-lazy-loading-element
@@ -4961,7 +4952,7 @@ void Document::restore_the_history_object_state(NonnullRefPtr<HTML::SessionHisto
     // 2. Let state be StructuredDeserialize(entry's classic history API state, targetRealm). If this throws an exception, catch it and let state be null.
     // 3. Set document's history object's state to state.
     // NB: The Rust bindings of History do these steps.
-    m_history->restore_state(entry->classic_history_api_state(), *this);
+    history().restore_state(entry->classic_history_api_state(), *this);
 }
 
 // The longest that a document waits for the embedder to release its held parser start.
@@ -5552,7 +5543,7 @@ void Document::update_compositor_animations(Layout::BegunRead const& read)
         .refresh_viewport_mapping = CompositorAnimationUpdatePass::refresh_viewport_mapping,
         .note_throttled_animation_style_update = CompositorAnimationUpdatePass::note_throttled_animation_style_update,
     };
-    auto outcome = Animations::RustFFI::animations_document_update_compositor_animations(m_animations, &host, m_intersection_observers.ptr(), web_rust_document_intersection_observers_collect);
+    auto outcome = Animations::RustFFI::animations_document_update_compositor_animations(m_animations, &host, m_document_core.intersection_observers.ptr(), web_rust_document_intersection_observers_collect);
 
     if (m_force_visual_context_tree_rebuild_on_next_compositor_animation_update_for_testing) {
         m_force_visual_context_tree_rebuild_on_next_compositor_animation_update_for_testing = false;
@@ -5760,24 +5751,24 @@ void Document::gather_active_resize_observations_at_depth(size_t depth, u64 rend
 {
     // NB: A document whose resize observers are all gone lets go of their cell, so that its rendering updates make no
     //     call into Rust until another observer is registered.
-    if (m_resize_observers && !web_rust_document_resize_observers_gather_active_observations_at_depth(m_resize_observers.ptr(), depth, rendering_update_serial))
-        m_resize_observers = nullptr;
+    if (m_document_core.resize_observers && !web_rust_document_resize_observers_gather_active_observations_at_depth(m_document_core.resize_observers.ptr(), depth, rendering_update_serial))
+        m_document_core.resize_observers = nullptr;
 }
 
 size_t Document::broadcast_active_resize_observations()
 {
-    VERIFY(m_resize_observers);
-    return web_rust_document_resize_observers_broadcast_active_observations(m_resize_observers.ptr());
+    VERIFY(m_document_core.resize_observers);
+    return web_rust_document_resize_observers_broadcast_active_observations(m_document_core.resize_observers.ptr());
 }
 
 bool Document::has_active_resize_observations()
 {
-    return m_resize_observers && web_rust_document_resize_observers_has_active_observations(m_resize_observers.ptr());
+    return m_document_core.resize_observers && web_rust_document_resize_observers_has_active_observations(m_document_core.resize_observers.ptr());
 }
 
 bool Document::has_skipped_resize_observations()
 {
-    return m_resize_observers && web_rust_document_resize_observers_has_skipped_observations(m_resize_observers.ptr());
+    return m_document_core.resize_observers && web_rust_document_resize_observers_has_skipped_observations(m_document_core.resize_observers.ptr());
 }
 
 CSS::StyleSheetState* Document::dynamic_view_transition_style_sheet() const
@@ -6686,18 +6677,18 @@ void Document::run_csp_initialization() const
 
 bool Document::has_active_view_transition() const
 {
-    return m_view_transitions && web_rust_document_has_active_view_transition(*this);
+    return m_document_core.view_transitions && web_rust_document_has_active_view_transition(*this);
 }
 
 void Document::perform_pending_transition_operations()
 {
-    if (m_view_transitions)
+    if (m_document_core.view_transitions)
         web_rust_document_perform_pending_transition_operations(*this);
 }
 
 void Document::update_view_transition_pseudo_element_styles()
 {
-    if (m_view_transitions)
+    if (m_document_core.view_transitions)
         web_rust_document_update_view_transition_pseudo_element_styles(*this);
 }
 

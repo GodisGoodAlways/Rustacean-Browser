@@ -26,7 +26,6 @@
 #include <LibWeb/HighResolutionTime/TimeOrigin.h>
 #include <LibWeb/Loader/ResourceLoader.h>
 #include <LibWeb/MediaCapture/MediaDevices.h>
-#include <LibWeb/NavigationTiming/PerformanceNavigationTiming.h>
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/Platform/EventLoopPlugin.h>
 #include <LibWeb/ServiceWorker/ServiceWorkerGlobalScope.h>
@@ -112,7 +111,6 @@ struct FfiFileSystemRequest {
 };
 void web_bindings_file_system_request(HTML::EnvironmentSettingsObject*, FfiFileSystemRequest const*, FfiFileSystemResponse*, void* ctx, void (*on_child_name)(void*, u8 const*, size_t));
 bool web_bindings_wrappable_is_service_worker_global_scope(Wrappable*);
-HTML::DOMStringList* web_bindings_document_ancestor_origins_list(DOM::Document*);
 bool web_bindings_document_internal_ancestor_origin_objects_list(DOM::Document*, void* origins, void (*on_origin)(void*, URL::FFI::FfiOrigin const*));
 HTML::Window* web_bindings_document_window(DOM::Document*);
 bool web_bindings_document_is_allowed_to_use_feature(DOM::Document*, u8 feature);
@@ -128,8 +126,6 @@ bool web_bindings_document_is_decoded_svg(DOM::Document*);
 bool web_paint_timing_has_dispatched_scroll_event(HTML::Window*);
 void web_bindings_document_load_timing_info(DOM::Document const*, DOM::DocumentLoadTimingInfo*);
 void web_bindings_document_previous_document_unload_timing(DOM::Document const*, DOM::DocumentUnloadTimingInfo*);
-NavigationTiming::PerformanceNavigationTiming* web_bindings_document_navigation_timing_entry(DOM::Document const*);
-void web_bindings_document_set_navigation_timing_entry(DOM::Document*, NavigationTiming::PerformanceNavigationTiming*);
 bool web_bindings_is_a_registrable_domain_suffix_of_or_is_equal_to(FlatPtr host_suffix_string, URL::FFI::FfiUrlHost const* original_host);
 HTML::WorkerGlobalScope* web_bindings_wrappable_as_worker_global_scope(Wrappable*);
 HTML::EnvironmentSettingsObject* web_bindings_principal_realm_settings_object(HostDefined*);
@@ -307,11 +303,6 @@ bool web_bindings_wrappable_is_service_worker_global_scope(Wrappable* wrappable)
     return wrappable && is<ServiceWorker::ServiceWorkerGlobalScope>(*wrappable);
 }
 
-HTML::DOMStringList* web_bindings_document_ancestor_origins_list(DOM::Document* document)
-{
-    return document->ancestor_origins_list().ptr();
-}
-
 bool web_bindings_document_internal_ancestor_origin_objects_list(DOM::Document* document, void* origins, void (*on_origin)(void*, URL::FFI::FfiOrigin const*))
 {
     auto const& list = document->internal_ancestor_origin_objects_list();
@@ -402,16 +393,6 @@ void web_bindings_document_load_timing_info(DOM::Document const* document, DOM::
 void web_bindings_document_previous_document_unload_timing(DOM::Document const* document, DOM::DocumentUnloadTimingInfo* unload_timing)
 {
     *unload_timing = document->previous_document_unload_timing();
-}
-
-NavigationTiming::PerformanceNavigationTiming* web_bindings_document_navigation_timing_entry(DOM::Document const* document)
-{
-    return document->navigation_timing_entry().ptr();
-}
-
-void web_bindings_document_set_navigation_timing_entry(DOM::Document* document, NavigationTiming::PerformanceNavigationTiming* entry)
-{
-    document->set_navigation_timing_entry(*entry);
 }
 
 bool web_bindings_is_a_registrable_domain_suffix_of_or_is_equal_to(FlatPtr host_suffix_string, URL::FFI::FfiUrlHost const* original_host)

@@ -11,8 +11,8 @@ use core::ptr::NonNull;
 
 use ak::{Utf16FlyString, Utf16String, Utf16StringUnits};
 use libjs_rust::api::{
-    MarkedVec, Trace, Value, Vm, date_from_time, hour_from_time, local_time, min_from_time, month_from_time,
-    sec_from_time, year_from_time,
+    EmbedderCell, EmbedderValue, Gc, MarkedVec, Trace, Value, Vm, date_from_time, hour_from_time, local_time,
+    min_from_time, month_from_time, sec_from_time, year_from_time,
 };
 use liburl_rust::origin::{Host, Origin};
 use liburl_rust::{FfiOrigin, FfiUrlHost, Url};
@@ -23,7 +23,9 @@ use libweb_rust::dom::bindings::{
 };
 use libweb_rust::dom::node::NodeCell;
 use libweb_rust::dom::node_class::node_classes;
-use libweb_rust::dom::node_core::{DOCUMENT_OPEN_IFRAME_LOAD_IN_PROGRESS, DOCUMENT_OPEN_MUTE_IFRAME_LOAD};
+use libweb_rust::dom::node_core::{
+    DOCUMENT_OPEN_IFRAME_LOAD_IN_PROGRESS, DOCUMENT_OPEN_MUTE_IFRAME_LOAD, DocumentCell,
+};
 use libweb_rust::editing::exec_command::{self, ExecCommandError, QueryCommand};
 use libweb_rust::html::custom_element_registry::RawCustomElementRegistry;
 use libweb_rust::web_animations::TimelineRecordRef;
@@ -73,6 +75,7 @@ use crate::html::dom_string_list::DOMStringList;
 use crate::html::drag_event::DragEvent;
 use crate::html::exports::create_storage_event_for_create_event;
 use crate::html::hash_change_event::create_hash_change_event_for_create_event;
+use crate::html::history::History;
 use crate::html::html_all_collection::HTMLAllCollection;
 use crate::html::html_insertion::is_in_xml_document;
 use crate::html::location::Location;
@@ -80,6 +83,7 @@ use crate::html::message_event::MessageEvent;
 use crate::html::navigable::{CppNavigable, marked_navigables};
 use crate::html::navigator::maximum_touch_points;
 use crate::html::policy_container::CppPolicyContainer;
+use crate::html::storage::{Storage, StorageType};
 use crate::html::sanitizer::{ParseHTMLUnsafeOptions, SetHTMLOptions, SetHTMLUnsafeOptions};
 use crate::html::sanitizer_configuration::{
     SanitizerConfiguration, SanitizerOptions, get_a_sanitizer_config_from_options,
@@ -122,7 +126,6 @@ unsafe extern "C" {
         host_suffix_string: usize,
         original_host: *const FfiUrlHost,
     ) -> bool;
-    fn web_bindings_document_ancestor_origins_list(document: *mut c_void) -> *mut c_void;
     /// Returns false if the list is null.
     fn web_bindings_document_internal_ancestor_origin_objects_list(
         document: *mut c_void,
@@ -153,8 +156,6 @@ unsafe extern "C" {
         document: *mut c_void,
         unload_timing: *mut DocumentUnloadTimingInfo,
     );
-    fn web_bindings_document_navigation_timing_entry(document: *mut c_void) -> *mut c_void;
-    fn web_bindings_document_set_navigation_timing_entry(document: *mut c_void, entry: *mut c_void);
 }
 
 /// https://dom.spec.whatwg.org/#document
@@ -197,6 +198,13 @@ pub(crate) struct DocumentLoadTimingInfo {
 pub(crate) struct DocumentUnloadTimingInfo {
     pub(crate) unload_event_start_time: f64,
     pub(crate) unload_event_end_time: f64,
+}
+
+fn storage_holder_cell(storage_type: StorageType) -> DocumentCell {
+    match storage_type {
+        StorageType::Local => DocumentCell::LocalStorageHolder,
+        StorageType::Session => DocumentCell::SessionStorageHolder,
+    }
 }
 
 /// The node document of the node.
@@ -379,12 +387,73 @@ impl CppDocument {
         )
     }
 
+    /// # Safety
+    ///
+    /// `T` must be the class of the cell that `which` names.
+    pub(crate) unsafe fn embedder_cell<T: EmbedderValue>(&self, which: DocumentCell) -> Option<Gc<EmbedderCell<T>>> {
+        // SAFETY: A Document is only used on the main thread.
+        dom_bindings::document_cell(unsafe { OnMainThreadByContract::new() }, self.cell(), which)
+            // SAFETY: Guaranteed by the caller.
+            .map(|cell| unsafe { Gc::from_non_null(cell.cast()) })
+    }
+
+    /// # Safety
+    ///
+    /// `T` must be the class of the cell that `which` names.
+    pub(crate) unsafe fn set_embedder_cell<T: EmbedderValue>(&self, which: DocumentCell, cell: Gc<EmbedderCell<T>>) {
+        // SAFETY: A Document is only used on the main thread, and the rest is guaranteed by the caller.
+        unsafe {
+            dom_bindings::set_document_cell(
+                OnMainThreadByContract::new(),
+                self.cell(),
+                which,
+                cell.as_non_null().cast(),
+            );
+        }
+    }
+
+    /// https://html.spec.whatwg.org/multipage/nav-history-apis.html#doc-history
+    pub(crate) fn history(&self) -> Ref<History> {
+        // SAFETY: A Document is only used on the main thread, and it keeps a live History as this object.
+        unsafe {
+            let history =
+                dom_bindings::kept_object(OnMainThreadByContract::new(), self.cell(), KeptObject::History, || {
+                    History::create(vm_of_cell(self.as_ptr()), self.clone())
+                        .as_non_null()
+                        .cast()
+                });
+            Gc::from_non_null(history.cast())
+        }
+    }
+
+    /// https://html.spec.whatwg.org/multipage/webstorage.html#local-storage-holder
+    /// https://html.spec.whatwg.org/multipage/webstorage.html#session-storage-holder
+    pub(crate) fn storage_holder(&self, storage_type: StorageType) -> Option<Ref<Storage>> {
+        // SAFETY: The storage holders are Storage objects.
+        unsafe { self.embedder_cell(storage_holder_cell(storage_type)) }
+    }
+
+    pub(crate) fn set_storage_holder(&self, storage_type: StorageType, storage: Ref<Storage>) {
+        // SAFETY: The storage holders are Storage objects.
+        unsafe { self.set_embedder_cell(storage_holder_cell(storage_type), storage) };
+    }
+
+    /// https://html.spec.whatwg.org/multipage/document-lifecycle.html#unload-counter
+    pub(crate) fn unload_counter(&self) -> u32 {
+        // SAFETY: The Document is used on the main thread.
+        dom_bindings::document_unload_counter(unsafe { OnMainThreadByContract::new() }, self.cell())
+    }
+
+    /// https://html.spec.whatwg.org/multipage/browsing-the-web.html#snapshotting-source-snapshot-params
+    pub(crate) fn snapshot_source_snapshot_params(&self) -> SourceSnapshotParams {
+        // SAFETY: The Document is used on the main thread.
+        snapshot_source_snapshot_params(unsafe { OnMainThreadByContract::new() }, self.cell())
+    }
+
     /// https://html.spec.whatwg.org/multipage/dom.html#concept-document-ancestor-origins-list
     pub(crate) fn ancestor_origins_list(&self) -> Option<Ref<DOMStringList>> {
-        // SAFETY: The Document is live, and LibWeb returns null or the live cell of a DOMStringList.
-        let list = unsafe { web_bindings_document_ancestor_origins_list(self.0.as_ptr()) };
-        // SAFETY: As above.
-        (!list.is_null()).then(|| unsafe { cell_from_abi(list) })
+        // SAFETY: The cell is that of a DOMStringList.
+        unsafe { self.embedder_cell(DocumentCell::AncestorOriginsList) }
     }
 
     /// https://html.spec.whatwg.org/multipage/dom.html#concept-document-internal-ancestor-origin-objects-list
@@ -494,17 +563,15 @@ impl CppDocument {
         unload_timing
     }
 
-    /// https://w3c.github.io/navigation-timing/#dfn-document-navigation-timing-entry
+    /// https://w3c.github.io/navigation-timing/#dfn-navigation-timing-entry
     pub(crate) fn navigation_timing_entry(&self) -> Option<Ref<PerformanceNavigationTiming>> {
-        // SAFETY: The Document is live.
-        let entry = unsafe { web_bindings_document_navigation_timing_entry(self.0.as_ptr()) };
-        // SAFETY: LibWeb returns null or the cell of the Document's PerformanceNavigationTiming.
-        (!entry.is_null()).then(|| unsafe { cell_from_abi(entry) })
+        // SAFETY: The cell is that of a PerformanceNavigationTiming.
+        unsafe { self.embedder_cell(DocumentCell::NavigationTimingEntry) }
     }
 
     pub(crate) fn set_navigation_timing_entry(&self, entry: Ref<PerformanceNavigationTiming>) {
-        // SAFETY: The Document and the entry are live.
-        unsafe { web_bindings_document_set_navigation_timing_entry(self.0.as_ptr(), cell_into_abi(entry)) };
+        // SAFETY: The cell is that of a PerformanceNavigationTiming.
+        unsafe { self.set_embedder_cell(DocumentCell::NavigationTimingEntry, entry) };
     }
 }
 
