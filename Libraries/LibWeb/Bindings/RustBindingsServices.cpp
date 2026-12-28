@@ -113,6 +113,7 @@ struct FfiFileSystemRequest {
 void web_bindings_file_system_request(HTML::EnvironmentSettingsObject*, FfiFileSystemRequest const*, FfiFileSystemResponse*, void* ctx, void (*on_child_name)(void*, u8 const*, size_t));
 bool web_bindings_wrappable_is_service_worker_global_scope(Wrappable*);
 HTML::DOMStringList* web_bindings_document_ancestor_origins_list(DOM::Document*);
+bool web_bindings_document_internal_ancestor_origin_objects_list(DOM::Document*, void* origins, void (*on_origin)(void*, URL::FFI::FfiOrigin const*));
 HTML::Window* web_bindings_document_window(DOM::Document*);
 bool web_bindings_document_is_allowed_to_use_feature(DOM::Document*, u8 feature);
 void web_bindings_document_origin(DOM::Document*, void* origin, void (*on_origin)(void*, URL::FFI::FfiOrigin const*));
@@ -309,6 +310,16 @@ bool web_bindings_wrappable_is_service_worker_global_scope(Wrappable* wrappable)
 HTML::DOMStringList* web_bindings_document_ancestor_origins_list(DOM::Document* document)
 {
     return document->ancestor_origins_list().ptr();
+}
+
+bool web_bindings_document_internal_ancestor_origin_objects_list(DOM::Document* document, void* origins, void (*on_origin)(void*, URL::FFI::FfiOrigin const*))
+{
+    auto const& list = document->internal_ancestor_origin_objects_list();
+    if (!list.has_value())
+        return false;
+    for (auto const& origin : *list)
+        URL::RustIntegration::lend_origin_to_ffi(origin, [&](auto const& ffi_origin) { on_origin(origins, &ffi_origin); });
+    return true;
 }
 
 HTML::Window* web_bindings_document_window(DOM::Document* document)
