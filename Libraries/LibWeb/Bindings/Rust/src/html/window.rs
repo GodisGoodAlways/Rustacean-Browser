@@ -947,6 +947,16 @@ pub extern "C" fn web_html_window_inner_height(window: WindowRef) -> i32 {
 }
 
 #[unsafe(no_mangle)]
+pub extern "C" fn web_html_window_scroll_x(window: WindowRef) -> f64 {
+    window.scroll_x()
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn web_html_window_scroll_y(window: WindowRef) -> f64 {
+    window.scroll_y()
+}
+
+#[unsafe(no_mangle)]
 pub extern "C" fn web_html_window_device_pixel_ratio(window: WindowRef) -> f64 {
     window.device_pixel_ratio()
 }

@@ -76,6 +76,8 @@ Storage* web_html_window_local_storage(GC::ForeignCell&);
 Storage* web_html_window_session_storage(GC::ForeignCell&);
 i32 web_html_window_inner_width(GC::ForeignCell&);
 i32 web_html_window_inner_height(GC::ForeignCell&);
+double web_html_window_scroll_x(GC::ForeignCell&);
+double web_html_window_scroll_y(GC::ForeignCell&);
 double web_html_window_device_pixel_ratio(GC::ForeignCell&);
 }
 
@@ -285,6 +287,16 @@ i32 Window::inner_width() const
 i32 Window::inner_height() const
 {
     return web_html_window_inner_height(state());
+}
+
+double Window::scroll_x() const
+{
+    return web_html_window_scroll_x(state());
+}
+
+double Window::scroll_y() const
+{
+    return web_html_window_scroll_y(state());
 }
 
 double Window::device_pixel_ratio() const

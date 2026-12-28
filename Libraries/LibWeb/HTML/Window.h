@@ -117,6 +117,8 @@ public:
 
     i32 inner_width() const;
     i32 inner_height() const;
+    double scroll_x() const;
+    double scroll_y() const;
 
     double device_pixel_ratio() const;
 
