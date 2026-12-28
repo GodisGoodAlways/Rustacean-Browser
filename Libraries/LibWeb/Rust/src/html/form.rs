@@ -50,6 +50,7 @@ use crate::dom::element_objects::RustPayload;
 use crate::dom::element_objects::payload_class;
 use crate::dom::element_steps;
 use crate::dom::event::EventRef;
+use crate::dom::document::is_fully_active;
 use crate::dom::hooks;
 use crate::dom::hooks::FormStep;
 use crate::dom::hooks::FormString;
@@ -250,11 +251,11 @@ fn is_submittable(element: NodeRef) -> bool {
 
 /// Whether `element` cannot navigate, `element` being no a element.
 /// https://html.spec.whatwg.org/multipage/links.html#cannot-navigate
-fn cannot_navigate(main_thread: &mut MainThread<'_>, element: NodeRef) -> bool {
+fn cannot_navigate(element: NodeRef) -> bool {
     // An element element cannot navigate if one of the following is true:
     // - element's node document is not fully active
     // - element is not an a element and is not connected.
-    !hooks::is_fully_active(main_thread, element.document()) || !element.is_connected()
+    !is_fully_active(element.document()) || !element.is_connected()
 }
 
 /// Pushes the submittable elements whose form owner is `form`, in tree order, to `list`.
@@ -534,7 +535,7 @@ pub(crate) fn submit_form(
     user_involvement: UserNavigationInvolvement,
 ) {
     // 1. If form cannot navigate, then return.
-    if cannot_navigate(main_thread, form) {
+    if cannot_navigate(form) {
         return;
     }
 
@@ -613,7 +614,7 @@ pub(crate) fn submit_form(
 
         // 9. If form cannot navigate, then return.
         // NOTE: Cannot navigate is run again as dispatching the submit event could have changed the outcome.
-        if cannot_navigate(main_thread, form) {
+        if cannot_navigate(form) {
             return;
         }
     }
@@ -629,7 +630,7 @@ pub(crate) fn submit_form(
     // 9. If form cannot navigate, then return.
     // NOTE: Cannot navigate is run again as dispatching the formdata event in constructing the entry list could have
     //       changed the outcome.
-    if cannot_navigate(main_thread, form) {
+    if cannot_navigate(form) {
         return;
     }
 

@@ -479,8 +479,9 @@ pub struct ElementStepHooks {
     pub invalidate_style_after_validity_change: unsafe extern "C" fn(element: RawNodeRef),
     /// See [`invalidate_style_after_form_control_left`].
     pub invalidate_style_after_form_control_left: unsafe extern "C" fn(old_parent: RawNodeRef),
-    /// See [`is_fully_active`].
-    pub is_fully_active: unsafe extern "C" fn(document: RawNodeRef) -> bool,
+    /// See [`set_associated_shadow_host_pseudo_element`].
+    pub set_associated_shadow_host_pseudo_element:
+        unsafe extern "C" fn(element: RawNodeRef, pseudo_element: ShadowHostPseudoElement),
     /// See [`input_step`].
     pub input_step:
         unsafe extern "C" fn(input: RawNodeRef, step: InputStep, flag: bool, other: RawNullableNodeRef) -> bool,
@@ -1014,14 +1015,38 @@ pub(crate) fn invalidate_style_after_form_control_left(main_thread: &mut MainThr
     };
 }
 
-/// Whether `document` is fully active.
-/// https://html.spec.whatwg.org/multipage/document-sequences.html#fully-active
+/// A pseudo-element of a shadow host that an element of its internal shadow tree can be, see
+/// [`set_associated_shadow_host_pseudo_element`].
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ShadowHostPseudoElement {
+    Placeholder,
+    WebkitSearchCancelButton,
+    WebkitColorSwatchWrapper,
+    ColorSwatch,
+    SliderTrack,
+    SliderFill,
+    SliderThumb,
+    FileSelectorButton,
+    DetailsContent,
+}
+
+/// Makes `element`, an element of the internal shadow tree of its shadow host, the element of `pseudo_element` of that
+/// host.
 ///
 /// Runs no script, and leaves the tree as it is.
 #[inline]
-pub(crate) fn is_fully_active(main_thread: &mut MainThread<'_>, document: NodeRef) -> bool {
-    // SAFETY: The callback is called on the main thread with a live document.
-    unsafe { (hooks(main_thread).element_steps.is_fully_active)(document) }
+pub(crate) fn set_associated_shadow_host_pseudo_element(
+    main_thread: &mut MainThread<'_>,
+    element: NodeRef,
+    pseudo_element: ShadowHostPseudoElement,
+) {
+    // SAFETY: The callback is called on the main thread with a live element.
+    unsafe {
+        (hooks(main_thread)
+            .element_steps
+            .set_associated_shadow_host_pseudo_element)(element, pseudo_element);
+    }
 }
 
 /// A step that C++ takes for an input element, whose user interface C++ keeps, see [`input_step`].
@@ -1781,8 +1806,6 @@ pub enum MediaStep {
     LoadAssignedMediaProviderObject,
     /// Runs the steps of the resource selection algorithm of the element for its attribute mode.
     LoadSrcAttribute,
-    /// Whether the node document of the element is fully active.
-    NodeDocumentIsFullyActive,
     /// Runs the steps of the resource selection algorithm of the element from encoding-parsing the src attribute of
     /// its candidate through the resource fetch algorithm, and answers false where they fail before the fetch.
     FetchSourceCandidate,
@@ -2048,8 +2071,6 @@ pub enum SelectStep {
     /// Queues an element task on the DOM manipulation task source given the element, which sends the items of its open
     /// drop-down box again, see rust_html_select_update_picker().
     QueuePickerUpdate,
-    /// Answers whether the node document of the element has a navigable and is fully active.
-    IsInShownDocument,
     /// Has the page close the drop-down box of the element, where it shows one, without a choice.
     ClosePicker,
     /// Has the other node, the list box of the element, hand each mousedown event at it to

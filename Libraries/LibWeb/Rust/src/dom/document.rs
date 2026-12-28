@@ -15,6 +15,7 @@
 
 use core::ffi::c_void;
 use core::ptr::NonNull;
+use core::sync::atomic::{AtomicU64, Ordering};
 use std::rc::Rc;
 
 use ak::Utf16View;
@@ -65,13 +66,17 @@ use crate::html::html_image_element::republish_presentational_hints;
 use crate::html::navigable::ReceiveLentValue;
 use crate::html::navigable::ReceiveNavigable;
 use crate::html::navigable::active_document_inclusive_descendant_navigables;
+use crate::html::navigable::active_document_is_fully_active;
 use crate::html::navigable::active_document_origin;
 use crate::html::navigable::active_document_sandboxing_flag_set;
 use crate::html::navigable::active_document_url;
 use crate::html::navigable::container_of;
 use crate::html::navigable::inclusive_ancestors;
 use crate::html::navigable::is_in_a_destroyed_subtree;
+use crate::html::navigable::is_local;
+use crate::html::navigable::is_top_level_traversable;
 use crate::html::navigable::lend_navigables;
+use crate::html::navigable::parent_of;
 use crate::html::navigable::root_navigable;
 use crate::html::navigable::rooted_navigable;
 use crate::html::navigable::top_level_traversable;
@@ -104,8 +109,11 @@ unsafe extern "C" {
     fn web_dom_document_note_svg_paint_resources_changed(document: RawNodeRef);
     /// The bits of the active sandboxing flag set of `document`.
     fn web_dom_document_active_sandboxing_flag_set(document: RawNodeRef) -> u32;
-    /// The navigable that `document` was made for and is not active in yet, or null.
-    fn web_dom_document_navigable_awaiting_activation(document: RawNodeRef) -> *mut c_void;
+    fn web_dom_document_node_navigable_changed(
+        document: RawNodeRef,
+        previous_navigable: *mut c_void,
+        navigable: *mut c_void,
+    );
 }
 
 /// The initial attribute lists a document keeps for its elements to share.
@@ -695,11 +703,9 @@ fn site_for_cookies(document: NodeRef) -> Origin {
 
     // Note: This algorithm only applies when the entire chain of documents from top-document to document are all active.
     // NB: A pending document can fetch Link header preloads before activation.
-    let document_navigable = node_navigable(document).or_else(|| {
-        // SAFETY: The document is live.
-        NonNull::new(unsafe { web_dom_document_navigable_awaiting_activation(document) })
-    });
-    let Some(document_navigable) = document_navigable else {
+    let Some(document_navigable) =
+        node_navigable(document).or_else(|| document.document_core().navigable_awaiting_activation().get())
+    else {
         return opaque_origin();
     };
 
@@ -784,6 +790,95 @@ pub unsafe extern "C" fn rust_dom_document_encoding_parse_url(
     // SAFETY: The callback copies the URL before returning.
     unsafe { on_url(result, &RustUrl::from_url(&url)) };
     true
+}
+
+static FULL_ACTIVITY_EPOCH: AtomicU64 = AtomicU64::new(1);
+
+pub(crate) fn invalidate_full_activity() {
+    FULL_ACTIVITY_EPOCH.fetch_add(1, Ordering::Relaxed);
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_dom_document_invalidate_full_activity() {
+    invalidate_full_activity();
+}
+
+/// https://html.spec.whatwg.org/multipage/document-sequences.html#fully-active
+pub(crate) fn is_fully_active(document: NodeRef) -> bool {
+    // OPTIMIZATION: The answer is kept until invalidate_full_activity().
+    let epoch = FULL_ACTIVITY_EPOCH.load(Ordering::Relaxed);
+    if let Some(is_fully_active) = document.document_core().known_full_activity(epoch) {
+        return is_fully_active;
+    }
+    let is_fully_active = compute_is_fully_active(document);
+    document.document_core().set_known_full_activity(epoch, is_fully_active);
+    is_fully_active
+}
+
+fn compute_is_fully_active(document: NodeRef) -> bool {
+    // A Document d is said to be fully active when d is the active document of a navigable navigable, and either
+    // navigable is a top-level traversable or navigable's container document is fully active.
+    let Some(navigable) = node_navigable(document) else {
+        return false;
+    };
+
+    // NB: A destroyed navigable has no container, but its document keeps its navigable until it has unloaded, which
+    //     happens after a round-trip through the UI process.
+    // INTEROP: Other engines unload the documents of a removed iframe — its own and its descendants' — before they
+    //          detach it, so their pagehide, visibilitychange, and unload handlers see fully active documents. So a
+    //          document in a destroyed subtree is fully active exactly while it's unloading, whether or not the document
+    //          its container belongs to has started unloading yet.
+    if is_in_a_destroyed_subtree(navigable) {
+        return document.document_core().unload_counter() > 0;
+    }
+
+    // NB: The container document is the parent navigable's active document. Asking the parent navigable lets a parent
+    //     hosted in another process answer from its replicated state.
+    is_top_level_traversable(navigable)
+        || parent_of(navigable).is_some_and(active_document_is_fully_active)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_dom_document_is_fully_active(document: EntryNode<'_>) -> bool {
+    let (_, document) = document.enter();
+    is_fully_active(document)
+}
+
+/// https://html.spec.whatwg.org/multipage/document-sequences.html#node-navigable
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_dom_document_set_node_navigable(document: EntryNode<'_>, navigable: *mut c_void) {
+    let (main_thread, document) = document.enter();
+    let navigable = NonNull::new(navigable).filter(|&navigable| is_local(navigable));
+    let previous_navigable = node_navigable(document);
+    if previous_navigable == navigable {
+        return;
+    }
+    let core = document.document_core();
+    core.node_navigable().set(&main_thread, navigable);
+    if navigable.is_some() {
+        core.navigable_awaiting_activation().set(&main_thread, None);
+    }
+    invalidate_full_activity();
+    // SAFETY: The document and the navigables are live.
+    unsafe {
+        web_dom_document_node_navigable_changed(
+            document,
+            previous_navigable.map_or(core::ptr::null_mut(), NonNull::as_ptr),
+            navigable.map_or(core::ptr::null_mut(), NonNull::as_ptr),
+        );
+    };
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_dom_document_set_navigable_awaiting_activation(
+    document: EntryNode<'_>,
+    navigable: NonNull<c_void>,
+) {
+    let (main_thread, document) = document.enter();
+    document
+        .document_core()
+        .navigable_awaiting_activation()
+        .set(&main_thread, Some(navigable));
 }
 
 /// https://html.spec.whatwg.org/multipage/document-sequences.html#ancestor-navigables

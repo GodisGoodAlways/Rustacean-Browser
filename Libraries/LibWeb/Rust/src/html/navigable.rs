@@ -14,7 +14,7 @@ use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use libgc_api::capi::GCVisitor;
-use libgc_api::{ForeignCellRoot, Trace};
+use libgc_api::{ForeignCellRoot, Trace, WeakImpl};
 use liburl_rust::{
     BasicParseOptions, FfiOrigin, RustUrl, Url, basic_parse,
     origin::{OpaqueOriginKind, Origin},
@@ -26,7 +26,7 @@ use super::navigable_container::{node_navigable, url_matches_about_blank, url_ma
 use super::speculative_html_parser::document_origin;
 use crate::crypto::crypto::generate_random_uuid;
 use crate::dom::bindings::main_thread_and_node as main_thread_and_node_of_call;
-use crate::dom::document::inclusive_descendant_navigables;
+use crate::dom::document::{inclusive_descendant_navigables, is_fully_active};
 use crate::dom::node::NodeCell;
 use crate::dom::node_core::NodeMember;
 use crate::dom::node_ref::{NodeRef, RawNodeRef, RawNullableNodeRef};
@@ -74,6 +74,8 @@ unsafe extern "C" {
     );
     /// The bits of the active sandboxing flag set of the active document of `navigable`.
     fn web_html_navigable_active_document_sandboxing_flag_set(navigable: NonNull<c_void>) -> u32;
+    /// `navigable` must be an HTML::RemoteNavigable.
+    fn web_html_remote_navigable_active_document_is_fully_active(navigable: NonNull<c_void>) -> bool;
     /// The one permitted sandboxed navigator of the active browsing context of `navigable`, an HTML::Navigable, or null.
     fn web_html_navigable_one_permitted_sandboxed_navigator(navigable: NonNull<c_void>) -> *mut c_void;
     fn web_html_snapshot_source_snapshot_params(source_document: RawNullableNodeRef) -> SourceSnapshotParams;
@@ -186,6 +188,29 @@ pub(super) struct SecurityError;
 #[repr(transparent)]
 pub struct NavigableMember(WrappableMember);
 
+/// C++ reads the field as a GC::WeakImpl const*.
+#[repr(transparent)]
+pub struct WeakNavigableMember(Cell<Option<WeakImpl>>);
+
+impl WeakNavigableMember {
+    pub(crate) const fn null() -> Self {
+        Self(Cell::new(None))
+    }
+
+    pub(crate) fn get(&self) -> Option<NonNull<c_void>> {
+        // SAFETY: Only this module writes the field, never while it is read, and on the main thread.
+        let weak = unsafe { &*self.0.as_ptr() };
+        // SAFETY: The cell of a live weak reference is a live local navigable.
+        weak.as_ref()?.cell()
+    }
+
+    pub(crate) fn set(&self, _: &MainThread<'_>, navigable: Option<NonNull<c_void>>) {
+        // SAFETY: The navigable is a live cell, and the caller is on the main thread, which owns the heap.
+        let weak = navigable.map(|navigable| unsafe { WeakImpl::for_cell(navigable) });
+        drop(self.0.replace(weak));
+    }
+}
+
 /// The state of a navigable that Rust keeps.
 #[derive(Trace)]
 #[repr(C)]
@@ -203,6 +228,19 @@ pub struct NavigableCore {
 fn core_of<'a>(navigable: NonNull<c_void>) -> &'a NavigableCore {
     // SAFETY: The navigable is live, and keeps its core.
     unsafe { web_html_navigable_core(navigable).as_ref() }
+}
+
+pub(crate) fn parent_of(navigable: NonNull<c_void>) -> Option<NonNull<c_void>> {
+    core_of(navigable).parent.0.get()
+}
+
+pub(crate) fn active_document_is_fully_active(navigable: NonNull<c_void>) -> bool {
+    if is_local(navigable) {
+        active_document(navigable).is_some_and(is_fully_active)
+    } else {
+        // SAFETY: The navigable is live, and another process hosts it.
+        unsafe { web_html_remote_navigable_active_document_is_fully_active(navigable) }
+    }
 }
 
 pub(super) fn set_container(navigable: NonNull<c_void>, container: NodeRef) {
@@ -384,7 +422,7 @@ pub(super) fn inclusive_ancestor_navigables_with_url(node: NodeRef, url: &Url) -
 }
 
 /// https://html.spec.whatwg.org/multipage/document-sequences.html#top-level-traversable
-pub(super) fn is_top_level_traversable(navigable: NonNull<c_void>) -> bool {
+pub(crate) fn is_top_level_traversable(navigable: NonNull<c_void>) -> bool {
     // A top-level traversable is a traversable navigable with a null parent.
     // NB: Every navigable with a null parent is a traversable navigable.
     core_of(navigable).parent.0.get().is_none()

@@ -290,6 +290,7 @@ use crate::html::legend;
 use crate::html::marquee;
 pub use crate::html::media::MediaException;
 use crate::html::named_properties;
+use crate::html::navigable_container::node_navigable;
 use crate::html::option;
 pub use crate::html::option::OptionMember;
 use crate::html::options_collection;
@@ -4947,6 +4948,18 @@ pub fn document_base_url(cx: impl OnMainThread, document: &NodeCell) -> liburl_r
 /// https://html.spec.whatwg.org/multipage/urls-and-fetching.html#fallback-base-url
 pub fn document_fallback_base_url(cx: impl OnMainThread, document: &NodeCell) -> liburl_rust::Url {
     node(cx, document).document_object().fallback_base_url()
+}
+
+/// https://html.spec.whatwg.org/multipage/document-sequences.html#fully-active
+#[inline]
+pub fn document_is_fully_active(cx: impl OnMainThread, document: &NodeCell) -> bool {
+    super::document::is_fully_active(node(cx, document))
+}
+
+/// https://html.spec.whatwg.org/multipage/document-sequences.html#node-navigable
+#[inline]
+pub fn document_node_navigable(cx: impl OnMainThread, document: &NodeCell) -> Option<NonNull<c_void>> {
+    node_navigable(node(cx, document))
 }
 
 /// https://html.spec.whatwg.org/multipage/document-sequences.html#ancestor-navigables

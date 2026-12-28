@@ -289,6 +289,11 @@ NavigableCore* web_html_navigable_core(void* navigable)
     return &static_cast<HTML::Navigable*>(navigable)->core();
 }
 
+bool web_html_remote_navigable_active_document_is_fully_active(void* navigable)
+{
+    return as<HTML::RemoteNavigable>(*static_cast<HTML::Navigable*>(navigable)).active_document_is_fully_active();
+}
+
 void web_html_remote_navigable_for_each_child_navigable(void* navigable, void* context, ReceiveNavigable receive)
 {
     for (auto const& child : as<HTML::RemoteNavigable>(*static_cast<HTML::Navigable*>(navigable)).children())
@@ -331,11 +336,6 @@ Node* web_html_navigable_currently_focused_area_shown_by_focused_navigable(void*
 u32 web_html_navigable_active_document_sandboxing_flag_set(void* navigable)
 {
     return to_underlying(static_cast<HTML::Navigable*>(navigable)->active_document_sandboxing_flag_set());
-}
-
-void* web_dom_document_navigable_awaiting_activation(Node* document)
-{
-    return as<Document>(*document).navigable_awaiting_activation().ptr();
 }
 
 void* web_html_navigable_one_permitted_sandboxed_navigator(void* navigable)

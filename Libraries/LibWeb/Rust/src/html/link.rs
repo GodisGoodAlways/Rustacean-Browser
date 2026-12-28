@@ -38,6 +38,7 @@ use crate::dom::cssom_view;
 use crate::dom::dispatch::ERROR;
 use crate::dom::dispatch::LOAD;
 use crate::dom::dispatch::fire_an_event;
+use crate::dom::document::is_fully_active;
 use crate::dom::document_load_event_delayer::DocumentLoadEventDelayer;
 use crate::dom::element::as_element;
 use crate::dom::element_core::ELEMENT_STATE_OPEN_IN_PARSER;
@@ -1433,7 +1434,7 @@ fn process_the_linked_stylesheet_resource(
     resource: LinkedResource<'_>,
 ) {
     let document = link.document();
-    if !hooks::is_fully_active(main_thread, document) {
+    if !is_fully_active(document) {
         return;
     }
     let core = link_core(&link);
@@ -1577,7 +1578,7 @@ fn style_sheet_parsed(
     }
 
     // NB: An inactive document's element tasks cannot run. Release its result here.
-    if link.document() != loaded_document || !hooks::is_fully_active(main_thread, loaded_document) {
+    if link.document() != loaded_document || !is_fully_active(loaded_document) {
         script::script_blocking_style_sheet_set_remove(loaded_document, link);
         cancel_pending_style_sheet_processing(link, UnblockRendering::Yes);
         return;
@@ -1595,7 +1596,7 @@ fn style_sheet_parsed(
 
         let document = link.document();
         if loaded_document.get() != Some(document)
-            || !hooks::is_fully_active(main_thread, document)
+            || !is_fully_active(document)
             || !is_browsing_context_connected(link)
             || !core.has_link_type(LINK_TYPE_STYLESHEET)
         {
@@ -1801,11 +1802,9 @@ pub unsafe extern "C" fn rust_html_link_element_icon_decoded(
     fetch_generation: u64,
 ) -> bool {
     // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, link) = unsafe { main_thread_and_node(link) };
+    let (_, link) = unsafe { main_thread_and_node(link) };
     let core = link_core(&link);
-    if core.current_fetch_generation.get() != fetch_generation
-        || !hooks::is_fully_active(&mut main_thread, link.document())
-    {
+    if core.current_fetch_generation.get() != fetch_generation || !is_fully_active(link.document()) {
         return false;
     }
     match favicon {

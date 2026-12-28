@@ -30,6 +30,7 @@ use crate::dom::dispatch::{
     DispatchOutcome, PlatformInputEvent, PlatformKeyboardEvent, UserInputEventType, create_beforeinput_event,
     create_keyboard_event, create_text_input_event, fire_user_input_event,
 };
+use crate::dom::document::is_fully_active;
 use crate::dom::editability::{editing_host, is_editable_or_editing_host};
 use crate::dom::element_core::{
     INPUT_TYPE_STATE_NUMBER, INPUT_TYPE_STATE_PASSWORD, INPUT_TYPE_STATE_RADIO_BUTTON, INPUT_TYPE_STATE_RANGE,
@@ -2178,7 +2179,7 @@ impl<'a, 'b> KeyInput<'a, 'b> {
         let event_was_not_canceled = self.fire_clipboard_event(document, ClipboardAction::Copy, may_access_clipboard);
 
         // NB: The event listeners can make the document inactive, for example by removing its iframe.
-        if !may_access_clipboard || !hooks::is_fully_active(self.main_thread, document) {
+        if !may_access_clipboard || !is_fully_active(document) {
             return false;
         }
 
@@ -2233,7 +2234,7 @@ impl<'a, 'b> KeyInput<'a, 'b> {
         let event_was_not_canceled = self.fire_clipboard_event(document, ClipboardAction::Cut, may_access_clipboard);
 
         // NB: The event listeners can make the document inactive, for example by removing its iframe.
-        if !may_access_clipboard || !hooks::is_fully_active(self.main_thread, document) {
+        if !may_access_clipboard || !is_fully_active(document) {
             return false;
         }
 

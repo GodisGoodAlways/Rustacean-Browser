@@ -25,6 +25,7 @@ use libgc_api::Visitor;
 
 use crate::dom::dispatch;
 use crate::dom::dispatch::EVENT_INIT_BUBBLES;
+use crate::dom::document::is_fully_active;
 use crate::dom::document_load_event_delayer::{DocumentLoadEventDelayer, anything_is_delaying_the_load_event};
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
@@ -55,15 +56,6 @@ enum Phase {
     /// Step 9 has queued its task.
     Completed,
     Cancelled,
-}
-
-/// What C++ answers about the Document, see web_html_the_end_query().
-/// NB: Laid out as C++'s TheEndQuery.
-#[repr(u8)]
-#[derive(Clone, Copy)]
-enum Query {
-    IsFullyActive,
-    ForceLoadAtTop,
 }
 
 crate::stage::main_thread_ffi_entries!(without_host);
@@ -118,7 +110,7 @@ pub enum Task {
 }
 
 unsafe extern "C" {
-    fn web_html_the_end_query(document: &NodeCell, query: Query) -> bool;
+    fn web_html_the_end_force_load_at_top(document: &NodeCell) -> bool;
     /// NB: Can run script.
     fn web_html_the_end_run(document: &NodeCell, operation: Operation);
     /// Fires an event named load at the svg element `svg`. NB: Runs script.
@@ -207,11 +199,6 @@ unsafe impl Trace for EndStateField {
             }
         }
     }
-}
-
-fn query(document: &NodeCell, query: Query) -> bool {
-    // SAFETY: The document is live.
-    unsafe { web_html_the_end_query(document, query) }
 }
 
 fn run(document: &NodeCell, operation: Operation) {
@@ -372,8 +359,9 @@ fn parser_was_replaced_or_aborted(document: &NodeCell, parser: Option<NonNull<Ht
 }
 
 /// https://wicg.github.io/scroll-to-text-fragment/#restricting-scroll-on-load
-pub(super) fn force_load_at_top(document: NodeRef) -> bool {
-    query(document.cell(), Query::ForceLoadAtTop)
+pub(crate) fn force_load_at_top(document: NodeRef) -> bool {
+    // SAFETY: The document is live.
+    unsafe { web_html_the_end_force_load_at_top(document.cell()) }
 }
 
 fn scroll_to_the_pending_text_directive(main_thread: &mut MainThread<'_>, document: NodeRef) {
@@ -427,7 +415,7 @@ impl EndState {
         }
 
         // AD-HOC: Bail out if the document is no longer fully active (e.g. navigated away from).
-        if !query(document, Query::IsFullyActive) {
+        if !is_fully_active(node_of(document)) {
             self.complete(document);
             return;
         }
@@ -633,10 +621,10 @@ impl EndState {
         //     fetch has to delay the load event too.
         // AD-HOC: Update layout first so font loads selected by text shaping can delay the load event.
         // INTEROP: Gecko also flushes layout before firing the load event — so lazily-started font loads hold it back.
-        if query(document, Query::IsFullyActive) {
+        if is_fully_active(node_of(document)) {
             run(document, Operation::UpdateLayoutIfContainerIsRendered);
         }
-        if query(document, Query::IsFullyActive) && anything_is_delaying_the_load_event(node_of(document)) {
+        if is_fully_active(node_of(document)) && anything_is_delaying_the_load_event(node_of(document)) {
             self.phase.set(Phase::WaitingForLoadEventDelay);
             self.schedule_progress_check(document);
             return;

@@ -646,8 +646,6 @@ bool HTMLMediaElement::rust_media_step(DOM::Node* node, DOM::RustFFI::MediaStep 
     case Step::LoadSrcAttribute:
         self.load_src_attribute();
         return false;
-    case Step::NodeDocumentIsFullyActive:
-        return self.document().is_fully_active();
     case Step::FetchSourceCandidate:
         return self.fetch_source_candidate();
     case Step::FireErrorAtSourceCandidate: {

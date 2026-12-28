@@ -46,8 +46,6 @@ use crate::stage::{MainThread, OnMainThread};
 crate::stage::main_thread_ffi_entries!(without_host);
 
 unsafe extern "C" {
-    /// The node navigable of `document`, an HTML::Navigable, or null.
-    fn web_html_node_navigable(document: RawNodeRef) -> *mut c_void;
     /// The active document of `navigable`, or null where it has none or another process hosts it.
     fn web_html_content_navigable_active_document(navigable: NonNull<c_void>) -> RawNullableNodeRef;
     /// The active HTML::WindowProxy of `navigable`, or null.
@@ -208,8 +206,7 @@ pub(crate) fn content_navigable(container: NodeRef) -> Option<NonNull<c_void>> {
 
 /// https://html.spec.whatwg.org/multipage/document-sequences.html#node-navigable
 pub(crate) fn node_navigable(node: NodeRef) -> Option<NonNull<c_void>> {
-    // SAFETY: The document is live.
-    NonNull::new(unsafe { web_html_node_navigable(node.document()) })
+    node.document_core().node_navigable().get()
 }
 
 /// https://html.spec.whatwg.org/multipage/document-sequences.html#create-a-new-child-navigable

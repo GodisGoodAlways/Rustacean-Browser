@@ -41,6 +41,7 @@ use crate::editing::document_editing::DocumentEditingField;
 use crate::html::custom_element_registry::CustomElementRegistryMember;
 use crate::html::document_accessibility::DocumentAccessibilityField;
 use crate::html::hover_link::HoverLinksField;
+use crate::html::navigable::WeakNavigableMember;
 use crate::html::parser::HtmlParser;
 use crate::html::parser::HtmlParserMember;
 use crate::html::the_end::EndStateField;
@@ -828,6 +829,8 @@ pub struct DocumentCore {
     /// The scope that serves the insertion steps running in the document, see subtree_insertion_scope.rs.
     #[gc(untraced = "the scope lives on the stack")]
     subtree_insertion_scope: SubtreeInsertionScopeField,
+    /// https://html.spec.whatwg.org/multipage/document-sequences.html#fully-active
+    is_fully_active: Cell<bool>,
     /// The observable array of the adopted style sheets of the document, or none where script did not ask for it, see
     /// Bindings/Rust/src/dom/adopted_style_sheets.rs.
     adopted_style_sheets: WrappableMember,
@@ -852,6 +855,12 @@ pub struct DocumentCore {
     /// https://dom.spec.whatwg.org/#document-base-url-override
     #[gc(untraced = "a URL holds no cells")]
     pub(crate) base_url_override: OptionalUrlField,
+    /// https://html.spec.whatwg.org/multipage/document-sequences.html#node-navigable
+    #[gc(untraced = "the document holds its navigable weakly")]
+    node_navigable: WeakNavigableMember,
+    #[gc(untraced = "the document holds the navigable weakly")]
+    navigable_awaiting_activation: WeakNavigableMember,
+    full_activity_epoch: Cell<u64>,
 }
 
 /// The number of attribute types whose changes DocumentCore counts for the collections.
@@ -865,7 +874,7 @@ const _: () = assert!(
 );
 // NB: The unload counter, the depth of document.write() calls, the open flags, the visibility state, the lifecycle flags
 //     and the number of things delaying the load event take what was padding.
-const _: () = assert!(size_of::<DocumentCore>() == 488);
+const _: () = assert!(size_of::<DocumentCore>() == 512);
 
 impl DocumentCore {
     pub(super) const CURRENT_SCRIPT_OFFSET: usize = core::mem::offset_of!(DocumentCore, current_script);
@@ -941,6 +950,7 @@ impl DocumentCore {
             highlight_styles_dom_tree_version: Cell::new(0),
             highlight_flags: Cell::new(DOCUMENT_HIGHLIGHT_ALL_STYLES_NEED_UPDATE),
             subtree_insertion_scope: SubtreeInsertionScopeField::null(),
+            is_fully_active: Cell::new(false),
             adopted_style_sheets: WrappableMember::null(),
             shadow_roots: ShadowRootLists::default(),
             anchor_names: AnchorNameMapField::empty(),
@@ -950,6 +960,9 @@ impl DocumentCore {
             frozen_base_url: OptionalUrlField::default(),
             about_base_url: OptionalUrlField::default(),
             base_url_override: OptionalUrlField::default(),
+            node_navigable: WeakNavigableMember::null(),
+            navigable_awaiting_activation: WeakNavigableMember::null(),
+            full_activity_epoch: Cell::new(0),
         }
     }
 
@@ -1217,6 +1230,31 @@ impl DocumentCore {
         self.unload_counter.get()
     }
 
+    pub(crate) fn node_navigable(&self) -> &WeakNavigableMember {
+        &self.node_navigable
+    }
+
+    pub(crate) fn navigable_awaiting_activation(&self) -> &WeakNavigableMember {
+        &self.navigable_awaiting_activation
+    }
+
+    #[inline(always)]
+    pub(crate) fn known_full_activity(&self, epoch: u64) -> Option<bool> {
+        (self.full_activity_epoch.get() == epoch).then(|| self.is_fully_active.get())
+    }
+
+    pub(crate) fn set_known_full_activity(&self, epoch: u64, is_fully_active: bool) {
+        self.is_fully_active.set(is_fully_active);
+        self.full_activity_epoch.set(epoch);
+    }
+
+    pub(crate) fn increment_unload_counter(&self) {
+        self.unload_counter.set(self.unload_counter.get() + 1);
+    }
+
+    pub(crate) fn decrement_unload_counter(&self) {
+        self.unload_counter.set(self.unload_counter.get() - 1);
+    }
     /// How deeply calls of document.write() on the document nest.
     #[inline(always)]
     pub(crate) fn document_write_depth(&self) -> &Cell<u8> {

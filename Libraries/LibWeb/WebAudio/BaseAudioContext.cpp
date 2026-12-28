@@ -56,7 +56,6 @@ DOM::DocumentObserver* web_audio_context_observe_document(DOM::EventTarget* glob
     return observer.ptr();
 }
 HTML::EnvironmentSettingsObject* web_audio_context_global_settings_object(DOM::EventTarget* global) { return &HTML::relevant_settings_object(HTML::relevant_window_or_worker_global_scope(*global)); }
-bool web_audio_context_document_is_fully_active(DOM::EventTarget* global) { return as<HTML::Window>(*global).associated_document().is_fully_active(); }
 bool web_audio_context_responsible_document_is_fully_active(DOM::EventTarget* global)
 {
     auto& settings = HTML::relevant_settings_object(HTML::relevant_window_or_worker_global_scope(*global));

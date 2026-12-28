@@ -16,6 +16,7 @@ use ak::Utf16StringUnits;
 
 use crate::css::state_invalidation::invalidate_after_validity_change;
 use crate::dom::attributes::set_an_attribute_value;
+use crate::dom::document::is_fully_active;
 use crate::dom::element::as_element;
 use crate::dom::element_core::BUTTON_TYPE_STATE_AUTO;
 use crate::dom::element_core::BUTTON_TYPE_STATE_BUTTON;
@@ -322,7 +323,7 @@ pub(crate) fn activation_behavior(main_thread: &mut MainThread<'_>, element: Nod
     }
 
     // 2. If element's node document is not fully active, then return.
-    if !hooks::is_fully_active(main_thread, element.document()) {
+    if !is_fully_active(element.document()) {
         return;
     }
 
