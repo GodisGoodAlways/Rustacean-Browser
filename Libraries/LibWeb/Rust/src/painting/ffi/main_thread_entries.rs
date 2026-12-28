@@ -806,8 +806,8 @@ fn frame_inputs(
 ///
 /// # Safety
 ///
-/// `host` must be the live document host of the live document `document`, on its document's thread, and the text
-/// fragment ranges must be live. Input arrays and byte buffers must be valid and immutable for this call.
+/// `host` must be the live document host of the live document `document`, on its document's thread. Input arrays and byte
+/// buffers must be valid and immutable for this call.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn render_state_record_display_list(
     document: &crate::dom::node::NodeCell,
@@ -815,18 +815,11 @@ pub unsafe extern "C" fn render_state_record_display_list(
     read: &crate::render_state::BegunRead,
     viewport: NodeSlotId,
     inputs: crate::painting::host::FfiRecordingInputs,
-    text_fragment_ranges: ak::Span<'_, crate::dom::range::RangeRef>,
 ) -> FfiRecordingStart {
     let document_facts = {
         // SAFETY: Guaranteed by the caller.
         let mut main_thread = unsafe { main_thread(host) };
-        crate::dom::highlight_states::document_recording_facts(
-            &mut main_thread,
-            document,
-            host,
-            read,
-            text_fragment_ranges.as_slice(),
-        )
+        crate::dom::highlight_states::document_recording_facts(&mut main_thread, document, host, read)
     };
     let recorder = take_recorder_for_recording(host, read);
     let frame_inputs = frame_inputs(viewport, &inputs, &recorder);
@@ -868,7 +861,6 @@ pub unsafe extern "C" fn render_state_snapshot_element(
     read: &crate::render_state::BegunRead,
     viewport: NodeSlotId,
     inputs: crate::painting::host::FfiRecordingInputs,
-    text_fragment_ranges: ak::Span<'_, crate::dom::range::RangeRef>,
     subtree: NodeSlotId,
     publish: crate::painting::host::FfiRecordingPublishCallbacks,
     maximum_size: Option<&crate::layout::used_values::FfiCssPixelSize>,
@@ -886,13 +878,7 @@ pub unsafe extern "C" fn render_state_snapshot_element(
     let poster = unsafe { crate::paint_stage::CompositorPoster::adopt(poster) };
     // SAFETY: Guaranteed by the caller.
     let mut main_thread = unsafe { main_thread(host) };
-    let document_facts = crate::dom::highlight_states::document_recording_facts(
-        &mut main_thread,
-        document,
-        host,
-        read,
-        text_fragment_ranges.as_slice(),
-    );
+    let document_facts = crate::dom::highlight_states::document_recording_facts(&mut main_thread, document, host, read);
     let mut recorder = crate::painting::record::recorder_state::RecorderState::default();
     let frame_inputs = frame_inputs(viewport, &inputs, &recorder);
     // SAFETY: The host lends the input arrays and buffers for this call, and the inputs copy what they read of them.
@@ -1085,20 +1071,13 @@ pub unsafe extern "C" fn render_state_commit_recorded_frame(
     read: &crate::render_state::BegunRead,
     viewport: NodeSlotId,
     inputs: crate::painting::host::FfiRecordingInputs,
-    text_fragment_ranges: ak::Span<'_, crate::dom::range::RangeRef>,
     timestamp: f64,
     seal: &crate::painting::presentation::FfiSeal,
 ) {
     let document_facts = {
         // SAFETY: Guaranteed by the caller.
         let mut main_thread = unsafe { main_thread(host) };
-        crate::dom::highlight_states::document_recording_facts(
-            &mut main_thread,
-            document,
-            host,
-            read,
-            text_fragment_ranges.as_slice(),
-        )
+        crate::dom::highlight_states::document_recording_facts(&mut main_thread, document, host, read)
     };
     let recorder = take_recorder_for_recording(host, read);
     let content = crate::render_state::CommittedContent::Recording {

@@ -1042,12 +1042,11 @@ DOM::RustFFI::EventResult EventHandler::key_input_step(EventHandler* handler, DO
         return to_rust(handler->perform_paste_action(Clipboard::PasteMode::AllMimeTypes));
     case Step::PastePlainText:
         return to_rust(handler->perform_paste_action(Clipboard::PasteMode::PlainTextOnly));
-    case Step::DismissTextFragmentIndication: {
-        auto& active_document = as<DOM::Document>(*document);
-        if (active_document.text_fragment_ranges().is_empty())
+    case Step::DismissTextFragmentIndication:
+        if (!DOM::RustFFI::rust_html_has_text_fragment_ranges(document))
             return DOM::RustFFI::EventResult::Accepted;
-        active_document.dismiss_text_fragment_indication();
-        active_document.set_needs_repaint(Badge<EventHandler> {});
+        DOM::RustFFI::rust_html_dismiss_text_fragment_indication(document);
+        document->set_needs_repaint(Badge<EventHandler> {});
         return DOM::RustFFI::EventResult::Handled;
     }
     }

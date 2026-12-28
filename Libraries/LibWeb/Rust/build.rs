@@ -852,6 +852,7 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
         ("NodeRef", "GC::Ref<Web::DOM::Node>"),
         ("NullableNodeRef", "GC::Ptr<Web::DOM::Node>"),
         ("RustUrl", "URL::FFI::RustUrl"),
+        ("FfiOrigin", "URL::FFI::FfiOrigin"),
         // NB: A function that crosses to C++ takes and returns a cell as a raw pointer, never as a GC::Ref or GC::Ptr,
         //     which MSVC returns through a hidden pointer where Rust expects a pointer back.
         ("RawNodeRef", "Web::DOM::Node*"),
@@ -934,7 +935,6 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
         // NB: Rust hands the event handler of a navigable back to C++, which alone names it.
         ("EventHandlerRef", "Web::EventHandler*"),
         ("RangeCell", "Web::DOM::AbstractRange"),
-        ("RangeRef", "GC::Ref<Web::DOM::Range>"),
         ("RangeMember", "GC::Member<Web::DOM::Range>"),
         // NB: HTMLCollection and NodeList share this base, whose start is theirs.
         ("CollectionCell", "Web::Bindings::RustInterfaceCell"),
@@ -1098,6 +1098,7 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
             manifest_dir.join("src/html/details.rs"),
             manifest_dir.join("src/html/dialog.rs"),
             manifest_dir.join("src/html/focus.rs"),
+            manifest_dir.join("src/html/fragment_scrolling.rs"),
             manifest_dir.join("src/html/form_controls.rs"),
             manifest_dir.join("src/svg/focus.rs"),
             manifest_dir.join("src/svg/svg_element.rs"),
@@ -2116,17 +2117,6 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
         .export
         .rename
         .insert("NodeCell".to_string(), "Web::DOM::Node".to_string());
-    // A recording reads the ranges of the document's text fragment directives, which C++ hands over as their cells.
-    layout_config.export.exclude.push("RangeCell".to_string());
-    layout_config
-        .export
-        .rename
-        .insert("RangeCell".to_string(), "Web::DOM::AbstractRange".to_string());
-    layout_config.export.exclude.push("RangeRef".to_string());
-    layout_config
-        .export
-        .rename
-        .insert("RangeRef".to_string(), "GC::Ref<Web::DOM::Range>".to_string());
     // A shape element whose geometry the DOM measures crosses as the cell C++ allocates it.
     layout_config.includes.push("LibGC/Ptr.h".to_string());
     layout_config.export.exclude.push("NodeRef".to_string());
