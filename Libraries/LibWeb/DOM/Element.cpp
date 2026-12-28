@@ -74,7 +74,6 @@
 #include <LibWeb/HTML/EventNames.h>
 #include <LibWeb/HTML/HTMLAnchorElement.h>
 #include <LibWeb/HTML/HTMLAreaElement.h>
-#include <LibWeb/HTML/HTMLBaseElement.h>
 #include <LibWeb/HTML/HTMLBodyElement.h>
 #include <LibWeb/HTML/HTMLDialogElement.h>
 #include <LibWeb/HTML/HTMLFieldSetElement.h>
@@ -376,8 +375,8 @@ Utf16String Element::get_an_elements_target(Optional<Utf16String> target) const
         }
         // 2. Otherwise, if element's node document contains a base element with a target attribute,
         //    set target to the value of the target attribute of the first such base element.
-        else if (auto base_element = document().first_base_element_with_target_in_tree_order()) {
-            target = base_element->attribute(HTML::AttributeNames::target);
+        else if (auto* base_element = RustFFI::rust_dom_document_first_base_element_with_target(&document())) {
+            target = as<Element>(*base_element).attribute(HTML::AttributeNames::target);
         }
     }
 

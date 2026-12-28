@@ -668,17 +668,6 @@ pub(crate) fn forget_records(document: NodeRef) {
     }
 }
 
-/// As for [`forget_records`], for C++.
-///
-/// # Safety
-///
-/// The document must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_accessibility_forget_records(document: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    let (_, document) = unsafe { main_thread_and_node(document) };
-    forget_records(document);
-}
 
 /// Drops the records that a new style of `element` could alter, for a document whose tree an assistive technology
 /// consumes.

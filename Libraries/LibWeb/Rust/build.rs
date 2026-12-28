@@ -906,6 +906,7 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
         ("HoverLinksField", "void const*"),
         // NB: Only Rust reads the field.
         ("SubtreeInsertionScopeField", "void const*"),
+        ("OptionalUrlField", "void const*"),
         ("StyleNodeField", "Web::CSS::StyleNodeID"),
         ("TreeScopeField", "Web::CSS::TreeScopeID"),
         ("StyleEngineHostField", "Web::Layout::RustFFI::DocumentHost*"),
@@ -1061,6 +1062,7 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
             manifest_dir.join("src/html/accessibility_data.rs"),
             manifest_dir.join("src/html/accessibility_tree.rs"),
             manifest_dir.join("src/html/document_accessibility.rs"),
+            manifest_dir.join("src/html/base.rs"),
             manifest_dir.join("src/html/accessible_name.rs"),
             manifest_dir.join("src/html/named_properties.rs"),
             manifest_dir.join("src/dom/document_load_event_delayer.rs"),

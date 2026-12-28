@@ -64,7 +64,6 @@
 #include <LibWeb/HTML/EventNames.h>
 #include <LibWeb/HTML/FormAssociatedElement.h>
 #include <LibWeb/HTML/FormControlInfrastructure.h>
-#include <LibWeb/HTML/HTMLBaseElement.h>
 #include <LibWeb/HTML/HTMLDataListElement.h>
 #include <LibWeb/HTML/HTMLDialogElement.h>
 #include <LibWeb/HTML/HTMLElement.h>
@@ -1509,10 +1508,32 @@ public:
         document.report_container_state_of_child_navigables();
     }
 
-    static void first_base_elements_changed(Node* document, Node* first_base_element_with_href, Node* first_base_element_with_target, bool href_of_first_base_element_with_href_changed)
+    static void set_associated_shadow_host_pseudo_element(Node* element, RustFFI::ShadowHostPseudoElement pseudo_element)
     {
-        auto base_element = [](Node* node) -> HTML::HTMLBaseElement* { return node ? &as<HTML::HTMLBaseElement>(*node) : nullptr; };
-        as<Document>(*document).first_base_elements_changed(base_element(first_base_element_with_href), base_element(first_base_element_with_target), href_of_first_base_element_with_href_changed);
+        auto pseudo = [&] {
+            switch (pseudo_element) {
+            case RustFFI::ShadowHostPseudoElement::Placeholder:
+                return CSS::PseudoElement::Placeholder;
+            case RustFFI::ShadowHostPseudoElement::WebkitSearchCancelButton:
+                return CSS::PseudoElement::WebkitSearchCancelButton;
+            case RustFFI::ShadowHostPseudoElement::WebkitColorSwatchWrapper:
+                return CSS::PseudoElement::WebkitColorSwatchWrapper;
+            case RustFFI::ShadowHostPseudoElement::ColorSwatch:
+                return CSS::PseudoElement::ColorSwatch;
+            case RustFFI::ShadowHostPseudoElement::SliderTrack:
+                return CSS::PseudoElement::SliderTrack;
+            case RustFFI::ShadowHostPseudoElement::SliderFill:
+                return CSS::PseudoElement::SliderFill;
+            case RustFFI::ShadowHostPseudoElement::SliderThumb:
+                return CSS::PseudoElement::SliderThumb;
+            case RustFFI::ShadowHostPseudoElement::FileSelectorButton:
+                return CSS::PseudoElement::FileSelectorButton;
+            case RustFFI::ShadowHostPseudoElement::DetailsContent:
+                return CSS::PseudoElement::DetailsContent;
+            }
+            VERIFY_NOT_REACHED();
+        }();
+        as<Element>(*element).set_associated_shadow_host_pseudo_element(pseudo);
     }
 
     static void disabled_state_may_have_changed(Node* element)
@@ -2307,7 +2328,6 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .set_referrer_policy_from_meta_content = RustDOMHooks::set_referrer_policy_from_meta_content,
         .run_shared_declarative_refresh_steps = RustDOMHooks::run_shared_declarative_refresh_steps,
         .enforce_meta_content_security_policy = RustDOMHooks::enforce_meta_content_security_policy,
-        .first_base_elements_changed = RustDOMHooks::first_base_elements_changed,
         .navigable_container = RustDOMHooks::navigable_container,
         .appropriate_template_contents_owner_document = RustDOMHooks::appropriate_template_contents_owner_document,
         .accessibility_tree_changed = RustDOMHooks::accessibility_tree_changed,
