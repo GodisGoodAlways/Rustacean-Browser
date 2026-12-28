@@ -70,25 +70,24 @@ void run_clear_algorithm(HTMLElement& element)
 bool uses_button_layout(HTMLElement const& element)
 {
     if (auto const* input = as_if<HTMLInputElement>(element))
-        return input->has_type_fact(DOM::RustFFI::INPUT_FACT_USES_BUTTON_LAYOUT);
+        return input_has_type_fact(*input, DOM::RustFFI::INPUT_FACT_USES_BUTTON_LAYOUT);
     return element.is_html_button_element();
 }
 
 // https://drafts.csswg.org/css-ui/#devolvable
 static bool input_element_is_devolvable_widget(HTMLInputElement const& input)
 {
-    using TypeAttributeState = HTMLInputElement::TypeAttributeState;
-    switch (input.type_state()) {
+    switch (input_type_state(input)) {
     // https://html.spec.whatwg.org/multipage/rendering.html#the-input-element-as-a-text-entry-widget
     // An input element whose type attribute is in the Text, Telephone, URL, or Email state, is a devolvable widget.
-    case TypeAttributeState::Text:
-    case TypeAttributeState::Telephone:
-    case TypeAttributeState::URL:
-    case TypeAttributeState::Email:
+    case InputTypeState::Text:
+    case InputTypeState::Telephone:
+    case InputTypeState::URL:
+    case InputTypeState::Email:
     // An input element whose type attribute is in the Search state is a devolvable widget.
-    case TypeAttributeState::Search:
+    case InputTypeState::Search:
     // An input element whose type attribute is in the Password state is a devolvable widget.
-    case TypeAttributeState::Password:
+    case InputTypeState::Password:
     // https://html.spec.whatwg.org/multipage/rendering.html#the-input-element-as-domain-specific-widgets
     // An input element whose type attribute is in the Date state is a devolvable widget [...]
     // An input element whose type attribute is in the Month state is a devolvable widget [...]
@@ -96,22 +95,22 @@ static bool input_element_is_devolvable_widget(HTMLInputElement const& input)
     // An input element whose type attribute is in the Time state is a devolvable widget [...]
     // An input element whose type attribute is in the Local Date and Time state is a devolvable widget [...]
     // An input element whose type attribute is in the Number state is a devolvable widget [...]
-    case TypeAttributeState::Date:
-    case TypeAttributeState::Month:
-    case TypeAttributeState::Week:
-    case TypeAttributeState::Time:
-    case TypeAttributeState::LocalDateAndTime:
-    case TypeAttributeState::Number:
+    case InputTypeState::Date:
+    case InputTypeState::Month:
+    case InputTypeState::Week:
+    case InputTypeState::Time:
+    case InputTypeState::LocalDateAndTime:
+    case InputTypeState::Number:
         return true;
     // https://html.spec.whatwg.org/multipage/rendering.html#the-input-element-as-a-file-upload-control
     // NB: Only the button of a file upload control uses button layout, so the control itself is not a devolvable
     //     widget.
-    case TypeAttributeState::FileUpload:
+    case InputTypeState::FileUpload:
         return false;
     default:
         // https://html.spec.whatwg.org/multipage/rendering.html#button-layout
         // When an element uses button layout, it is a devolvable widget [...]
-        return input.uses_button_layout();
+        return uses_button_layout(input);
     }
 }
 
@@ -429,7 +428,7 @@ WebIDL::UnsignedLong HTMLElement::computed_heading_level() const
 
 bool HTMLElement::input_element_is_labelable() const
 {
-    return static_cast<HTMLInputElement const&>(*this).type_state() != HTMLInputElement::TypeAttributeState::Hidden;
+    return input_type_state(static_cast<HTMLInputElement const&>(*this)) != InputTypeState::Hidden;
 }
 
 }

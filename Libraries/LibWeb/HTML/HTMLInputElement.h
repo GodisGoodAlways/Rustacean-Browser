@@ -14,6 +14,7 @@
 #include <LibWeb/Export.h>
 #include <LibWeb/HTML/FormAssociatedTextControlElement.h>
 #include <LibWeb/HTML/HTMLElement.h>
+#include <LibWeb/HTML/HTMLInputElementInlines.h>
 #include <LibWeb/WebIDL/DOMException.h>
 #include <LibWebCommon/HTML/ColorPickerUpdateState.h>
 #include <LibWebCommon/HTML/FileFilter.h>
@@ -66,11 +67,7 @@ class WEB_API HTMLInputElement final
 public:
     virtual ~HTMLInputElement() override;
 
-    enum class TypeAttributeState : u8 {
-#define __ENUMERATE_HTML_INPUT_TYPE_ATTRIBUTE(_, state) state,
-        ENUMERATE_HTML_INPUT_TYPE_ATTRIBUTES
-#undef __ENUMERATE_HTML_INPUT_TYPE_ATTRIBUTE
-    };
+    using TypeAttributeState = InputTypeState;
 
     Utf16FlyString type() const;
     TypeAttributeState type_state() const { return static_cast<TypeAttributeState>(class_state()); }
@@ -81,15 +78,13 @@ public:
     Utf16String value() const;
     WebIDL::ExceptionOr<void> set_value(Utf16View);
 
-    // NB: libweb_rust runs these for the element, see Rust/src/dom/hooks.rs.
-    bool run_input_step(DOM::RustFFI::InputStep, bool flag, DOM::Node* other);
+    // NB: libweb_rust runs the focus change steps of the element, which call this C++ adapter, see
+    //     Rust/src/html/input_state.rs.
     void focus_changed(bool has_focus);
 
     bool has_uncommitted_changes() const { return has_text_control_flag(DOM::RustFFI::INPUT_HAS_UNCOMMITTED_CHANGES); }
 
     void ensure_user_agent_shadow_tree(Badge<Internals::Internals>) { DOM::RustFFI::rust_html_input_shadow_tree_step(this, DOM::RustFFI::InputShadowTreeStep::CreateIfNeeded, false); }
-
-    bool shows_placeholder() const;
 
     bool checked() const { return has_text_control_flag(DOM::RustFFI::INPUT_CHECKED); }
 
@@ -97,26 +92,13 @@ public:
 
     bool can_have_text_editing_cursor() const { return has_type_fact(DOM::RustFFI::INPUT_FACT_CAN_HAVE_TEXT_EDITING_CURSOR); }
 
-    bool accepts_multiple_email_addresses() const { return type_state() == TypeAttributeState::Email && has_attribute(AttributeNames::multiple); }
-
     bool has_date_picker() const { return has_type_fact(DOM::RustFFI::INPUT_FACT_HAS_DATE_PICKER); }
     Optional<double> min() const;
     Optional<double> max() const;
     Optional<double> allowed_value_step() const;
 
-    // NB: libweb_rust formats the parts of a date and time for the fields of a date and time input with this, see
-    //     Rust/src/html/date_time_fields.rs.
-    static void format_date_time_parts(u8 pattern, double const* epoch_milliseconds, size_t sample_count, void* context, void (*on_part)(void*, size_t, DOM::RustFFI::DateTimePartKind, size_t));
-
-    enum class MultipleHandling {
-        Replace,
-        Append,
-    };
-    void did_select_files(Span<SelectedFile> selected_files, MultipleHandling = MultipleHandling::Replace);
-
     WebIDL::UnsignedLong size() const;
     Optional<u32> number_input_size_in_characters() const;
-
     Color value_as_color() const;
 
     enum class CommitChange : u8 {
@@ -125,33 +107,17 @@ public:
     };
     void set_slider_value_from_user(double, CommitChange);
 
-    // ^EventTarget
-    // https://html.spec.whatwg.org/multipage/interaction.html#the-tabindex-attribute:the-input-element
-    // https://html.spec.whatwg.org/multipage/interaction.html#focusable-area
-    // https://html.spec.whatwg.org/multipage/semantics-other.html#concept-element-disabled
-    virtual bool is_focusable() const override;
-
     bool is_single_line() const { return has_type_fact(DOM::RustFFI::INPUT_FACT_IS_SINGLE_LINE); }
-
-    virtual void run_cxx_insertion_steps() override;
-    virtual void run_cxx_removing_steps(IsSubtreeRoot, DOM::Node* old_ancestor, DOM::Node& old_root) override;
-    virtual void run_cxx_moving_steps(IsSubtreeRoot, DOM::Node* old_ancestor) override;
-
-    virtual bool has_activation_behavior() const override;
 
     // NB: libweb_rust keeps what applies to an input element in each of its type attribute states, see
     //     Rust/src/html/input_state.rs.
     // https://html.spec.whatwg.org/multipage/input.html#do-not-apply
-    static bool has_type_fact(TypeAttributeState type_state, u32 fact) { return ladybird_input_type_facts.data()[to_underlying(type_state)] & fact; }
-    bool has_type_fact(u32 fact) const { return has_type_fact(type_state(), fact); }
+    bool has_type_fact(u32 fact) const { return input_has_type_fact(*this, fact); }
 
-    bool selection_or_range_applies() const { return has_type_fact(DOM::RustFFI::INPUT_FACT_SELECTION_APPLIES); }
     bool required_applies() const { return has_type_fact(DOM::RustFFI::INPUT_FACT_REQUIRED_APPLIES); }
     bool checked_applies() const { return has_type_fact(DOM::RustFFI::INPUT_FACT_CHECKED_APPLIES); }
     // NB: Out of line, since WebContent asks it too, and the LibWeb DLL on Windows does not export the type facts.
     bool has_selectable_text() const;
-
-    bool is_open() const { return has_text_control_flag(DOM::RustFFI::INPUT_PICKER_IS_OPEN); }
 
     // ^FormAssociatedTextControlElement
     virtual HTMLElement& text_control_to_html_element() override { return *this; }
@@ -165,9 +131,7 @@ public:
 private:
     explicit HTMLInputElement(DOM::RustMadePrefix);
 
-    void update_radio_button_group_registration();
-    virtual void computed_properties_changed() override;
-    bool installed_style_needs_shadow_tree() const;
+    friend bool run_input_step(HTMLInputElement&, DOM::RustFFI::InputStep, bool flag, DOM::Node* other);
 
     // ^DOM::EventTarget
     void did_lose_focus();
@@ -205,5 +169,10 @@ private:
     TypeSpecificState& ensure_type_specific_state();
     OwnPtr<TypeSpecificState> m_type_specific_state;
 };
+
+inline InputTypeState input_type_state(HTMLInputElement const& input)
+{
+    return static_cast<InputTypeState>(input.class_state());
+}
 
 }

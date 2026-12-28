@@ -2413,7 +2413,7 @@ void ConnectionFromClient::perform_accessibility_action(Web::PageId page_id, i64
             auto* number = value.get_pointer<double>();
             if (!input || walked_up_from_text || !number || &input->document().page() != &page->page() || !input->document().is_fully_active())
                 return;
-            input->set_slider_value_from_user(*number, Web::HTML::HTMLInputElement::CommitChange::Yes);
+            Web::HTML::input_set_slider_value_from_user(*input, *number);
         } else if (action == "set_text_selection"sv || action == "set_text"sv || action == "replace_selected_text"sv) {
             auto* control = as_if<Web::HTML::FormAssociatedTextControlElement>(element);
             if (walked_up_from_text || !control)
@@ -3512,8 +3512,8 @@ static Web::HTML::InputMode input_mode_of(Web::DOM::Node const& node)
 
     // NB: An element without a valid inputmode gets the virtual keyboard its type suggests.
     if (auto const* input_element = as_if<Web::HTML::HTMLInputElement>(*element)) {
-        using enum Web::HTML::HTMLInputElement::TypeAttributeState;
-        switch (input_element->type_state()) {
+        using enum Web::HTML::InputTypeState;
+        switch (Web::HTML::input_type_state(*input_element)) {
         case Telephone:
             return Web::HTML::InputMode::Telephone;
         case URL:
@@ -3564,7 +3564,7 @@ void ConnectionFromClient::update_input_method_state(Web::PageId page_id)
                 is_enabled = false;
             input_mode = input_mode_of(html_element);
 
-            if (input_element && input_element->type_state() == Web::HTML::HTMLInputElement::TypeAttributeState::Password) {
+            if (input_element && Web::HTML::input_type_state(*input_element) == Web::HTML::InputTypeState::Password) {
                 // NB: Password fields report no surrounding text and are marked as sensitive. Composition still
                 //     works without surrounding text.
                 is_sensitive = true;

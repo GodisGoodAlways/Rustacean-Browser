@@ -34,6 +34,7 @@ use crate::dom::element_core::INPUT_TYPE_STATE_TEXT;
 use crate::dom::element_core::INPUT_TYPE_STATE_TIME;
 use crate::dom::element_core::INPUT_TYPE_STATE_URL;
 use crate::dom::element_core::INPUT_TYPE_STATE_WEEK;
+use crate::dom::entry_node::EntryNode;
 use crate::dom::hooks;
 use crate::dom::node::NodeCell;
 use crate::dom::node_ref::NodeRef;
@@ -1529,6 +1530,23 @@ fn number_input_size_in_characters(main_thread: &MainThread<'_>, input: NodeRef)
         include_number(&[u16::from(b'1')]);
     }
     Some(integer_columns + fractional_columns + u32::from(fractional_columns > 0))
+}
+
+/// https://html.spec.whatwg.org/multipage/input.html#the-size-attribute
+fn size(main_thread: &MainThread<'_>, input: NodeRef) -> u32 {
+    // The size attribute, if specified, must have a value that is a valid non-negative integer greater than zero.
+    // The size IDL attribute is limited to only positive numbers and has a default value of 20.
+    match input_state::non_negative_attribute(as_element(main_thread, input), ak::fly_string_raw!("size")) {
+        size @ 1.. => u32::try_from(size).expect("the attribute is limited to 32 bits"),
+        _ => 20,
+    }
+}
+
+/// See [`size`], for C++.
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_html_input_size(input: EntryNode<'_>) -> u32 {
+    let (main_thread, input) = input.enter();
+    size(&main_thread, input)
 }
 
 /// The number of characters `input`, an input element, is wide, as number_input_size_in_characters() works it out,

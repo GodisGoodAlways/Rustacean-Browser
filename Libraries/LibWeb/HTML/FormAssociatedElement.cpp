@@ -139,15 +139,15 @@ void FormAssociatedTextControlElement::visit_edges(GC::Cell::Visitor& visitor)
 bool FormAssociatedTextControlElement::selection_applies() const
 {
     auto const* input_element = as_if<HTMLInputElement>(text_control_to_html_element());
-    return !input_element || input_element->selection_or_range_applies();
+    return !input_element || input_has_type_fact(*input_element, DOM::RustFFI::INPUT_FACT_SELECTION_APPLIES);
 }
 
 bool FormAssociatedTextControlElement::supports_accessible_text_ranges() const
 {
     auto const* input = as_if<HTMLInputElement>(text_control_to_html_element());
-    if (!input || input->type_state() == HTMLInputElement::TypeAttributeState::Email)
+    if (!input || input_type_state(*input) == InputTypeState::Email)
         return true;
-    return input->selection_or_range_applies() && input->type_state() != HTMLInputElement::TypeAttributeState::Password;
+    return input_has_type_fact(*input, DOM::RustFFI::INPUT_FACT_SELECTION_APPLIES) && input_type_state(*input) != InputTypeState::Password;
 }
 
 bool FormAssociatedTextControlElement::can_select_accessible_text(Page const& page) const
@@ -170,8 +170,7 @@ WebIDL::ExceptionOr<void> FormAssociatedTextControlElement::set_selection_range(
 {
     // 1. If this element is an input element, and setSelectionRange() does not apply to this
     //    element, throw an "InvalidStateError" DOMException.
-    auto& html_element = text_control_to_html_element();
-    if (is<HTMLInputElement>(html_element) && !static_cast<HTMLInputElement&>(html_element).selection_or_range_applies())
+    if (!selection_applies())
         return WebIDL::InvalidStateError::create("setSelectionRange does not apply to this input type"_utf16);
 
     // 2. Set the selection range with start, end, and direction.
@@ -331,7 +330,8 @@ void FormAssociatedTextControlElement::selection_was_changed(SelectionSource sou
     auto& element = text_control_to_html_element();
     if (auto* input_element = as_if<HTMLInputElement>(element)) {
         DOM::RustFFI::rust_dom_schedule_a_selectionchange_event(input_element);
-        if (source == SelectionSource::UI && input_element->is_open() && input_element->accepts_multiple_email_addresses())
+        auto accepts_multiple_email_addresses = input_type_state(*input_element) == InputTypeState::Email && input_element->has_attribute(AttributeNames::multiple);
+        if (source == SelectionSource::UI && has_text_control_flag(DOM::RustFFI::INPUT_PICKER_IS_OPEN) && accepts_multiple_email_addresses)
             DOM::RustFFI::rust_html_input_show_data_list_suggestions(input_element);
     } else if (auto* text_area_element = as_if<HTMLTextAreaElement>(element)) {
         DOM::RustFFI::rust_dom_schedule_a_selectionchange_event(text_area_element);

@@ -1375,4 +1375,3 @@ pub unsafe extern "C" fn rust_html_input_shadow_tree_step(
     }
     false
 }
-

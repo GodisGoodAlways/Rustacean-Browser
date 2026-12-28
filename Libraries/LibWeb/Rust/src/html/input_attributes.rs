@@ -12,11 +12,10 @@
 
 use ak::Utf16StringUnits;
 
-use crate::css::state_invalidation::invalidate_after_validity_change;
 use crate::css::element_states::element_matches_state;
-use crate::css::element_states::indicates_focus;
 use crate::css::state_invalidation::invalidate_after_default_state_change;
 use crate::css::state_invalidation::invalidate_after_read_write_state_change;
+use crate::css::state_invalidation::invalidate_after_validity_change;
 use crate::css::state_invalidation::record_current_state;
 use crate::css::style::bridge::FfiStateFact;
 use crate::css::style::dom_inputs::record_element_state_changed;
@@ -36,6 +35,7 @@ use crate::dom::element_core::INPUT_TYPE_STATE_SUBMIT_BUTTON;
 use crate::dom::element_core::INPUT_TYPE_STATE_TEXT;
 use crate::dom::hooks;
 use crate::dom::hooks::InputStep;
+use crate::dom::layout_invalidation::LayoutTreeUpdateReason;
 use crate::dom::layout_invalidation::LayoutUpdateReason;
 use crate::dom::layout_invalidation::set_needs_layout_tree_update;
 use crate::dom::layout_invalidation::set_needs_layout_update;
@@ -51,6 +51,7 @@ use crate::html::color_well;
 use crate::html::data_list_suggestions::close_data_list_suggestions;
 use crate::html::date_time_fields;
 use crate::html::focus::focused_area;
+use crate::html::focus::should_indicate_focus;
 use crate::html::form::default_button_state_maybe_changed;
 use crate::html::form_owner::form_owner;
 use crate::html::form_owner::submit_button_state_changed;
@@ -456,7 +457,7 @@ fn update_rendering_and_behavior_to_type_state(
         .expect("an input element is an element")
         .set_class_state(new_state);
     // NB: Which box the element gets depends on its state.
-    set_needs_layout_tree_update(main_thread, input);
+    set_needs_layout_tree_update(main_thread, input, LayoutTreeUpdateReason::StyleChange);
     // NB: Only the Image Button state maps align, border, width, height, hspace and vspace to hints, so entering or
     //     leaving it changes the element's hints without any attribute changing.
     let presentational_hints_changed =
@@ -489,7 +490,7 @@ fn update_rendering_and_behavior_to_type_state(
         record_element_state_changed(
             focused_element,
             FfiStateFact::FocusVisible,
-            indicates_focus(focused_element),
+            should_indicate_focus(main_thread, focused_element),
         );
     }
 }

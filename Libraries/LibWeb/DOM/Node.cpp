@@ -1597,7 +1597,7 @@ public:
 
     static bool input_step(Node* input, RustFFI::InputStep step, bool flag, Node* other)
     {
-        return as<HTML::HTMLInputElement>(*input).run_input_step(step, flag, other);
+        return HTML::run_input_step(as<HTML::HTMLInputElement>(*input), step, flag, other);
     }
 
     static void text_control_step(Node* text_control, RustFFI::TextControlStep step, bool flag, RustFFI::SelectionSource source)
@@ -2322,7 +2322,7 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .invalidate_style_after_form_control_left = [](Node* parent) { CSS::StyleEngineFFI::style_engine_invalidate_after_form_control_left(parent); },
         .is_fully_active = RustDOMHooks::is_fully_active,
         .input_step = RustDOMHooks::input_step,
-        .format_date_time_parts = HTML::HTMLInputElement::format_date_time_parts,
+        .format_date_time_parts = HTML::format_date_time_parts,
         .text_control_step = RustDOMHooks::text_control_step,
         .form_step = RustDOMHooks::form_step,
         .form_string = RustDOMHooks::form_string,

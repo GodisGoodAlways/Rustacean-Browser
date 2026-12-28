@@ -70,6 +70,7 @@ use crate::html::gauges;
 use crate::html::html_canvas_element;
 use crate::html::html_html_element;
 use crate::html::html_image_element;
+use crate::html::html_input_element;
 use crate::html::html_text_area_element;
 use crate::html::html_track_element;
 use crate::html::hyperlink;
@@ -678,6 +679,10 @@ const LISTED_CLASSES: &[(NodeClassId, ElementSteps)] = &[
         NodeClassId::HTMLInputElement,
         html::INPUT
             .with_box_kind(BoxKindStep::Of(box_kinds::input))
+            .with_creation_steps(html_input_element::creation_steps)
+            .with_insertion_steps(html_input_element::insertion_steps)
+            .with_removing_steps(html_input_element::removing_steps)
+            .with_moving_steps(html_input_element::moving_steps)
             .with_activation_behavior_where(
                 input_activation::activation_behavior,
                 input_activation::has_activation_behavior,
@@ -691,8 +696,8 @@ const LISTED_CLASSES: &[(NodeClassId, ElementSteps)] = &[
             .with_reset_algorithm(input_state::reset_algorithm)
             .with_clear_algorithm(input_state::clear_algorithm)
             .with_focusability(input_state::is_focusable)
-            .with_focus_change_steps(input_state::focus_change_steps)
-            .with_mutability(input_state::is_mutable_step)
+            .with_focus_change_steps(html_input_element::focus_change_steps)
+            .with_mutability(html_input_element::is_mutable)
             .with_computed_properties_change_steps(input_shadow_tree::computed_properties_changed)
             .with_cloning_steps(input_state::cloning_steps)
             .with_form_value(input_state::form_value)
