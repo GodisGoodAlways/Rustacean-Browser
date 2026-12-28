@@ -82,7 +82,7 @@ use crate::html::html_all_collection::HTMLAllCollection;
 use crate::html::html_insertion::is_in_xml_document;
 use crate::html::location::Location;
 use crate::html::message_event::MessageEvent;
-use crate::html::navigable::{CppNavigable, append_navigable};
+use crate::html::navigable::{CppBrowsingContext, CppNavigable, append_navigable};
 use crate::html::navigator::maximum_touch_points;
 use crate::html::policy_container::CppPolicyContainer;
 use crate::html::sanitizer::{ParseHTMLUnsafeOptions, SetHTMLOptions, SetHTMLUnsafeOptions};
@@ -114,6 +114,9 @@ use crate::x_path::x_path_expression::XPathExpression;
 use crate::x_path::x_path_result::XPathResult;
 use crate::x_path::{self, XPathNSResolver};
 
+use crate::page::fullscreen;
+use crate::page::page::CppPage;
+
 unsafe extern "C" {
     fn web_dom_document_create_for_constructor(window: *mut c_void) -> *mut c_void;
     fn web_dom_document_create_for_parse_html(settings_object: *mut c_void) -> NonNull<NodeCell>;
@@ -135,6 +138,8 @@ unsafe extern "C" {
         origins: *mut c_void,
         on_origin: unsafe extern "C" fn(*mut c_void, *const FfiOrigin),
     ) -> bool;
+    fn web_bindings_document_page(document: *mut c_void) -> *mut c_void;
+    fn web_bindings_document_browsing_context(document: *mut c_void) -> *mut c_void;
     fn web_bindings_document_ancestor_navigables(
         document: *mut c_void,
         navigables: *mut c_void,
@@ -343,6 +348,20 @@ impl CppDocument {
     pub(crate) fn has_been_destroyed(&self) -> bool {
         // SAFETY: The Document is live.
         unsafe { web_bindings_document_has_been_destroyed(self.0.as_ptr()) }
+    }
+
+    pub(crate) fn page(&self) -> CppPage {
+        // SAFETY: The Document is live, and LibWeb returns its live page.
+        unsafe { CppPage::from_raw(web_bindings_document_page(self.0.as_ptr())) }
+    }
+
+    /// https://html.spec.whatwg.org/multipage/document-sequences.html#concept-document-bc
+    pub(crate) fn browsing_context(&self) -> Option<CppBrowsingContext> {
+        // SAFETY: The Document is live, and LibWeb returns a live browsing context or null.
+        unsafe {
+            let browsing_context = web_bindings_document_browsing_context(self.0.as_ptr());
+            (!browsing_context.is_null()).then(|| CppBrowsingContext::from_raw(browsing_context))
+        }
     }
 
     /// https://html.spec.whatwg.org/multipage/document-sequences.html#node-navigable

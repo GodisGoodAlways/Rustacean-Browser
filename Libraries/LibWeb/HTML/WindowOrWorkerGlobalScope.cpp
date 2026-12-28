@@ -205,19 +205,6 @@ void WindowOrWorkerGlobalScopeMixin::clear_map_of_active_timers()
     web_html_clear_map_of_active_timers(relevant_settings_object(*this));
 }
 
-// https://html.spec.whatwg.org/multipage/webappapis.html#windoworworkerglobalscope-mixin:extract-an-origin
-Optional<URL::Origin> WindowOrWorkerGlobalScopeMixin::window_or_worker_global_scope_extract_an_origin() const
-{
-    auto relevant_origin = relevant_settings_object(*this).origin();
-
-    // 1. If this's relevant settings object's origin is not same origin-domain with the entry settings object's origin, then return null.
-    if (!relevant_origin.is_same_origin_domain(entry_settings_object().origin()))
-        return {};
-
-    // 2. Return this's relevant settings object's origin.
-    return relevant_origin;
-}
-
 static bool s_experimental_interfaces_exposed = false;
 
 void WindowOrWorkerGlobalScopeMixin::set_experimental_interfaces_exposed(bool exposed)

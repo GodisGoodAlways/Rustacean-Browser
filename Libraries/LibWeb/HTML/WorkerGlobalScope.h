@@ -62,8 +62,6 @@ public:
     // https://html.spec.whatwg.org/multipage/workers.html#dom-workerglobalscope-self
     GC::Ref<WorkerGlobalScope const> self() const { return *this; }
 
-    virtual Optional<URL::Origin> extract_an_origin() const override { return window_or_worker_global_scope_extract_an_origin(); }
-
     // NB: The Rust bindings run each classic script with rethrow errors set to true. run_classic_script returns false if
     //     the script rethrew an exception, which aborts these steps and which the bindings then rethrow.
     WebIDL::ExceptionOr<void> import_scripts(Vector<Utf16String> const& urls, Function<bool(ClassicScript&)> const& run_classic_script, PerformTheFetchHook = nullptr);

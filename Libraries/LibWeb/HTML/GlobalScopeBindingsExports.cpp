@@ -109,7 +109,6 @@ CSS::MediaQueryList* web_html_window_match_media(DOM::EventTarget*, FlatPtr quer
 void web_html_window_did_request_animation_frame(DOM::EventTarget*, size_t callback_count);
 void web_html_window_did_cancel_animation_frame(DOM::EventTarget*, size_t callback_count);
 void web_html_run_animation_frame_steps(GC::Function<void(double)>&, double now);
-GC::ForeignCell* web_html_window_state(DOM::EventTarget*);
 bool web_html_worker_global_scope_import_scripts(DOM::RustFFI::HookException*, DOM::EventTarget*, FlatPtr const* urls, size_t count, bool (*run_classic_script)(void*, ClassicScript&), void* context);
 MessagePort* web_html_dedicated_worker_global_scope_internal_port(DOM::EventTarget*);
 void web_html_worker_global_scope_close(DOM::EventTarget*, bool is_dedicated);
@@ -253,11 +252,6 @@ void web_html_window_did_cancel_animation_frame(DOM::EventTarget* target, size_t
 void web_html_run_animation_frame_steps(GC::Function<void(double)>& steps, double now)
 {
     steps.function()(now);
-}
-
-GC::ForeignCell* web_html_window_state(DOM::EventTarget* target)
-{
-    return as_window(target).state().ptr();
 }
 
 bool web_html_worker_global_scope_import_scripts(DOM::RustFFI::HookException* exception, DOM::EventTarget* target, FlatPtr const* urls, size_t count, bool (*run_classic_script)(void*, ClassicScript&), void* context)

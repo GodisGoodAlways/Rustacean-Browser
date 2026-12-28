@@ -108,3 +108,29 @@ fn set_up_browsing_context_features(target: &mut WebViewHints, tokenized_feature
     target.width = width.map(CssPixels::to_int);
     target.height = height.map(CssPixels::to_int);
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ak::Utf16String;
+    use crate::html::tokenized_features::tokenize_open_features;
+
+    #[test]
+    fn parses_window_open_features_into_hints() {
+        let features = tokenize_open_features(&Utf16String::from_utf8("popup,width=400,height=300,left=20,top=-5"));
+        let hints = web_view_hints_from_tokenized_features(&features);
+        assert!(hints.popup);
+        assert_eq!(hints.width, Some(400));
+        assert_eq!(hints.height, Some(300));
+        assert_eq!(hints.screen_x, Some(20));
+        assert_eq!(hints.screen_y, Some(-5));
+    }
+
+    #[test]
+    fn clamps_small_window_dimensions() {
+        let features = tokenize_open_features(&Utf16String::from_utf8("width=40,height=20"));
+        let hints = web_view_hints_from_tokenized_features(&features);
+        assert_eq!(hints.width, Some(100));
+        assert_eq!(hints.height, Some(100));
+    }
+}

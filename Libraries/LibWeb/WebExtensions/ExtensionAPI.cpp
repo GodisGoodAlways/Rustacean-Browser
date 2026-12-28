@@ -537,7 +537,10 @@ void hosted_extension_did_unload()
     }
 }
 
-bool process_hosts_extension_pages()
+// Called by Bindings/Rust/src/html/environments.rs.
+extern "C" bool web_extensions_process_hosts_extension_pages();
+
+bool web_extensions_process_hosts_extension_pages()
 {
     return hosted_extension().has_value();
 }

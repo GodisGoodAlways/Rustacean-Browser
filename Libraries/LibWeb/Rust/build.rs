@@ -807,6 +807,7 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
         "HTMLElementPrefix".to_string(),
         "MathMLElementPrefix".to_string(),
         "RustEventTargetPrefix".to_string(),
+        "WindowPrefix".to_string(),
         "TextObject".to_string(),
         "CDATASectionObject".to_string(),
         "CommentObject".to_string(),
@@ -873,6 +874,11 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
         ("ForeignCellMember", "GC::Member<GC::ForeignCell>"),
         ("EventTargetOwnerStepsField", "void const*"),
         ("WindowMember", "GC::Member<Web::HTML::Window>"),
+        (
+            "WindowEnvironmentSettingsObjectMember",
+            "GC::Member<Web::HTML::WindowEnvironmentSettingsObject>",
+        ),
+        ("WindowStateMember", "GC::Member<GC::ForeignCell>"),
         ("SelectionMember", "GC::Member<Web::Selection::Selection>"),
         ("DomStringListMember", "GC::Member<Web::HTML::DOMStringList>"),
         (
@@ -1091,6 +1097,7 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
             manifest_dir.join("src/html/directionality.rs"),
             manifest_dir.join("src/html/pointer_input.rs"),
             manifest_dir.join("src/html/tokenized_features.rs"),
+            manifest_dir.join("src/html/window.rs"),
             manifest_dir.join("src/html/button.rs"),
             manifest_dir.join("src/html/close_watcher.rs"),
             manifest_dir.join("src/html/constraint_validation.rs"),

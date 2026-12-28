@@ -68,11 +68,6 @@ bool web_bindings_settings_objects_are_same_origin_domain(HTML::EnvironmentSetti
 bool web_bindings_is_settings_object_of_inactive_window(HTML::EnvironmentSettingsObject*);
 u8 web_navigator_compatibility_mode();
 bool web_bindings_settings_object_exposes_experimental_member(HTML::EnvironmentSettingsObject*, ReadonlyBytes name);
-void web_bindings_for_each_active_window(void* ctx, void (*on_window)(void*, HTML::Window*));
-DOM::Document* web_bindings_window_associated_document(HTML::Window*);
-Page* web_bindings_window_page(HTML::Window*);
-bool web_bindings_window_pdf_viewer_supported(HTML::Window*);
-bool web_bindings_window_is_webdriver_active(HTML::Window*);
 bool web_bindings_wrappable_is_dedicated_worker_global_scope(Wrappable*);
 void web_bindings_guess_mime_type_based_on_filename(u8 const* name, size_t name_length, void* ctx, void (*on_mime_type)(void*, u8 const*, size_t));
 
@@ -110,6 +105,8 @@ struct FfiFileSystemRequest {
 };
 void web_bindings_file_system_request(HTML::EnvironmentSettingsObject*, FfiFileSystemRequest const*, FfiFileSystemResponse*, void* ctx, void (*on_child_name)(void*, u8 const*, size_t));
 bool web_bindings_wrappable_is_service_worker_global_scope(Wrappable*);
+Page* web_bindings_document_page(DOM::Document*);
+HTML::BrowsingContext* web_bindings_document_browsing_context(DOM::Document*);
 bool web_bindings_document_internal_ancestor_origin_objects_list(DOM::Document*, void* origins, void (*on_origin)(void*, URL::FFI::FfiOrigin const*));
 void web_bindings_document_ancestor_navigables(DOM::Document*, void* navigables, void (*on_navigable)(void*, HTML::Navigable*));
 void web_bindings_document_descendant_navigables(DOM::Document*, void* navigables, void (*on_navigable)(void*, HTML::Navigable*));
@@ -192,34 +189,6 @@ u8 web_navigator_compatibility_mode()
     return to_underlying(ResourceLoader::navigator_compatibility_mode());
 }
 
-void web_bindings_for_each_active_window(void* ctx, void (*on_window)(void*, HTML::Window*))
-{
-    HTML::Window::for_each_active([&](HTML::Window& window) {
-        on_window(ctx, &window);
-        return IterationDecision::Continue;
-    });
-}
-
-DOM::Document* web_bindings_window_associated_document(HTML::Window* window)
-{
-    return &window->associated_document();
-}
-
-Page* web_bindings_window_page(HTML::Window* window)
-{
-    return &window->page();
-}
-
-bool web_bindings_window_pdf_viewer_supported(HTML::Window* window)
-{
-    return window->page().pdf_viewer_supported();
-}
-
-bool web_bindings_window_is_webdriver_active(HTML::Window* window)
-{
-    return window->page().is_webdriver_active();
-}
-
 bool web_bindings_wrappable_is_dedicated_worker_global_scope(Wrappable* wrappable)
 {
     return wrappable && is<HTML::DedicatedWorkerGlobalScope>(*wrappable);
@@ -280,6 +249,16 @@ void web_bindings_guess_mime_type_based_on_filename(u8 const* name, size_t name_
 bool web_bindings_wrappable_is_service_worker_global_scope(Wrappable* wrappable)
 {
     return wrappable && is<ServiceWorker::ServiceWorkerGlobalScope>(*wrappable);
+}
+
+Page* web_bindings_document_page(DOM::Document* document)
+{
+    return &document->page();
+}
+
+HTML::BrowsingContext* web_bindings_document_browsing_context(DOM::Document* document)
+{
+    return document->browsing_context().ptr();
 }
 
 bool web_bindings_document_internal_ancestor_origin_objects_list(DOM::Document* document, void* origins, void (*on_origin)(void*, URL::FFI::FfiOrigin const*))
