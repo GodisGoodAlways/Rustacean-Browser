@@ -77,14 +77,10 @@ class WEB_API FormAssociatedTextControlElement {
 public:
     virtual ~FormAssociatedTextControlElement() = default;
 
-    // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-textarea/input-relevant-value
-    Utf16String relevant_value() const;
-
-    // NB: Whether the selectionStart and selectionEnd IDL attributes apply to the element.
-    bool selection_applies() const;
-    bool supports_accessible_text_ranges() const;
-    bool can_select_accessible_text(Page const&) const;
-    bool can_edit_accessible_text(Page const&) const;
+    // NB: libweb_rust keeps the value, the selection and the flags of a text control in its core, see
+    //     Rust/src/html/text_control.rs.
+    DOM::RustFFI::TextControlCore& text_control_core() { return m_text_control_core; }
+    DOM::RustFFI::TextControlCore const& text_control_core() const { return m_text_control_core; }
 
     WebIDL::UnsignedLong selection_start() const { return min(m_text_control_core.selection_start, m_text_control_core.selection_end); }
     WebIDL::UnsignedLong selection_end() const { return max(m_text_control_core.selection_start, m_text_control_core.selection_end); }
@@ -94,9 +90,6 @@ public:
     // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#set-the-selection-range
     void set_the_selection_range(Optional<WebIDL::UnsignedLong> start, Optional<WebIDL::UnsignedLong> end, SelectionDirection direction = SelectionDirection::None, SelectionSource source = SelectionSource::DOM);
 
-    // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-textarea/input-setselectionrange
-    WebIDL::ExceptionOr<void> set_selection_range(Optional<WebIDL::UnsignedLong> start, Optional<WebIDL::UnsignedLong> end, Optional<Utf16String> const& direction);
-
     virtual HTMLElement& text_control_to_html_element() = 0;
     HTMLElement const& text_control_to_html_element() const { return const_cast<FormAssociatedTextControlElement&>(*this).text_control_to_html_element(); }
 
@@ -105,22 +98,13 @@ public:
 
     virtual GC::Ptr<DOM::Element const> text_control_scroll_container() const = 0;
 
-    GC::Ptr<DOM::Position> cursor_position() const;
-
     // NB: Edits that script makes with execCommand() reveal the cursor in the next rendering update instead of right
     //     away, so that a run of them lays out the text control once instead of after each edit. A pending reveal is
     //     made right away if the control loses focus or script moves its selection before that rendering update.
     void reveal_cursor_if_pending();
     void reveal_cursor_in_control_if_pending();
 
-    // NB: libweb_rust runs these for the element, see Rust/src/dom/hooks.rs.
-    void run_text_control_step(DOM::RustFFI::TextControlStep, bool flag, SelectionSource);
-    static void will_fire_user_edit_input_event(DOM::Node* control, bool data_changed);
-    static void did_fire_user_edit_input_event(DOM::Node* control);
-
 protected:
-    void reveal_cursor_after_edit();
-
     // NB: libweb_rust keeps the value, the selection and the flags of a text control in its core, see
     //     Rust/src/html/text_control.rs.
     bool has_text_control_flag(u16 flag) const { return m_text_control_core.flags & flag; }
@@ -149,11 +133,6 @@ protected:
 
     // NB: libweb_rust finds this right after the core, see Rust/src/html/text_control.rs.
     GC::Ptr<DOM::Text> m_text_node;
-
-private:
-    TextAffinity selection_end_affinity() const { return static_cast<TextAffinity>(m_text_control_core.selection_end_affinity); }
-    void scroll_cursor_into_view();
-    void selection_was_changed(SelectionSource);
 };
 
 }
@@ -169,3 +148,5 @@ template<>
 WEB_API HTML::FormAssociatedTextControlElement const* Node::fast_as<HTML::FormAssociatedTextControlElement>() const;
 
 }
+
+#include <LibWeb/HTML/FormAssociatedTextControlElementInlines.h>

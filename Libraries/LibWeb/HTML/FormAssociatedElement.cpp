@@ -28,6 +28,8 @@
 #include <LibWeb/Page/EventHandler.h>
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/Painting/BoxViews.h>
+#include <LibWeb/Painting/Scrolling.h>
+#include <LibWeb/TextAffinity.h>
 #include <LibWebCommon/Infra/Strings.h>
 
 namespace Web::HTML {
@@ -125,147 +127,103 @@ static_assert(to_underlying(SelectionSource::UI) == to_underlying(DOM::RustFFI::
 static_assert(to_underlying(SelectionSource::DOM) == to_underlying(DOM::RustFFI::SelectionSource::Dom));
 static_assert(to_underlying(SelectionSource::ValueChange) == to_underlying(DOM::RustFFI::SelectionSource::ValueChange));
 
+DOM::RustFFI::TextControlCore& text_control_core(FormAssociatedTextControlElement const& text_control)
+{
+    return const_cast<FormAssociatedTextControlElement&>(text_control).text_control_core();
+}
+
 // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-textarea/input-relevant-value
-Utf16String FormAssociatedTextControlElement::relevant_value() const
+Utf16String text_control_relevant_value(FormAssociatedTextControlElement const& text_control)
 {
-    return Utf16String::adopt_raw(DOM::RustFFI::rust_html_text_control_relevant_value(&text_control_to_html_element()));
+    return Utf16String::adopt_raw(DOM::RustFFI::rust_html_text_control_relevant_value(&text_control.text_control_to_html_element()));
 }
 
-void FormAssociatedTextControlElement::visit_edges(GC::Cell::Visitor& visitor)
+GC::Ptr<DOM::Text> text_control_text_node(FormAssociatedTextControlElement const& text_control)
 {
-    visitor.visit(m_text_node);
+    return const_cast<FormAssociatedTextControlElement&>(text_control).form_associated_element_to_text_node();
 }
 
-bool FormAssociatedTextControlElement::selection_applies() const
+TextControlSelection text_control_selection(FormAssociatedTextControlElement const& text_control)
 {
-    auto const* input_element = as_if<HTMLInputElement>(text_control_to_html_element());
-    return !input_element || input_has_type_fact(*input_element, DOM::RustFFI::INPUT_FACT_SELECTION_APPLIES);
+    auto const& core = text_control_core(text_control);
+    return {
+        .start = min(core.selection_start, core.selection_end),
+        .end = max(core.selection_start, core.selection_end),
+        .direction = static_cast<SelectionDirection>(core.selection_direction),
+    };
 }
 
-bool FormAssociatedTextControlElement::supports_accessible_text_ranges() const
+bool text_control_selection_applies(FormAssociatedTextControlElement const& text_control)
 {
-    auto const* input = as_if<HTMLInputElement>(text_control_to_html_element());
+    auto const* input = as_if<HTMLInputElement>(text_control.text_control_to_html_element());
+    return !input || input_has_type_fact(*input, DOM::RustFFI::INPUT_FACT_SELECTION_APPLIES);
+}
+
+void text_control_set_the_selection_range(FormAssociatedTextControlElement& text_control, Optional<WebIDL::UnsignedLong> start, Optional<WebIDL::UnsignedLong> end, SelectionDirection direction, DOM::RustFFI::SelectionSource source)
+{
+    DOM::RustFFI::rust_html_text_control_set_the_selection_range(&text_control.text_control_to_html_element(), start.has_value(), start.value_or(0), end.has_value(), end.value_or(0), to_underlying(direction), source);
+}
+
+GC::Ptr<DOM::Position> text_control_cursor_position(FormAssociatedTextControlElement const& text_control)
+{
+    auto text_node = text_control_text_node(text_control);
+    if (!text_node)
+        return nullptr;
+    auto const& core = text_control_core(text_control);
+    if (core.selection_start != core.selection_end)
+        return nullptr;
+    return DOM::Position::create(*text_node, core.selection_start, static_cast<TextAffinity>(core.selection_end_affinity));
+}
+
+static bool supports_accessible_text_ranges(FormAssociatedTextControlElement const& text_control)
+{
+    auto const* input = as_if<HTMLInputElement>(text_control.text_control_to_html_element());
     if (!input || input_type_state(*input) == InputTypeState::Email)
         return true;
-    return input_has_type_fact(*input, DOM::RustFFI::INPUT_FACT_SELECTION_APPLIES) && input_type_state(*input) != InputTypeState::Password;
+    return text_control_selection_applies(text_control) && input_type_state(*input) != InputTypeState::Password;
 }
 
-bool FormAssociatedTextControlElement::can_select_accessible_text(Page const& page) const
+bool can_select_accessible_text(FormAssociatedTextControlElement const& text_control, Page const& page)
 {
-    auto const& element = text_control_to_html_element();
-    return &element.document().page() == &page && element.document().is_fully_active() && element.is_connected()
-        && supports_accessible_text_ranges() && !element.is_actually_disabled()
+    auto const& element = text_control.text_control_to_html_element();
+    auto const& document = element.document();
+    return &document.page() == &page && document.is_fully_active() && element.is_connected()
+        && supports_accessible_text_ranges(text_control) && !element.is_actually_disabled()
         && element.get_attribute("aria-disabled"_utf16_fly_string).value_or({}) != "true"sv;
 }
 
-bool FormAssociatedTextControlElement::can_edit_accessible_text(Page const& page) const
+bool can_edit_accessible_text(FormAssociatedTextControlElement const& text_control, Page const& page)
 {
-    auto const& element = text_control_to_html_element();
-    return can_select_accessible_text(page) && element.is_mutable()
+    auto const& element = text_control.text_control_to_html_element();
+    return can_select_accessible_text(text_control, page) && element.is_mutable()
         && element.get_attribute("aria-readonly"_utf16_fly_string).value_or({}) != "true"sv;
 }
 
-// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-textarea/input-setselectionrange
-WebIDL::ExceptionOr<void> FormAssociatedTextControlElement::set_selection_range(Optional<WebIDL::UnsignedLong> start, Optional<WebIDL::UnsignedLong> end, Optional<Utf16String> const& direction)
+static void scroll_cursor_into_view(FormAssociatedTextControlElement& text_control)
 {
-    // 1. If this element is an input element, and setSelectionRange() does not apply to this
-    //    element, throw an "InvalidStateError" DOMException.
-    if (!selection_applies())
-        return WebIDL::InvalidStateError::create("setSelectionRange does not apply to this input type"_utf16);
+    auto& element = text_control.text_control_to_html_element();
+    Layout::ForcedReadScope read { element.document() };
+    element.document().update_layout(DOM::UpdateLayoutReason::ScrollCursorIntoView);
 
-    // 2. Set the selection range with start, end, and direction.
-    auto selection_direction = SelectionDirection::None;
-    if (direction.has_value() && *direction == u"forward"sv)
-        selection_direction = SelectionDirection::Forward;
-    else if (direction.has_value() && *direction == u"backward"sv)
-        selection_direction = SelectionDirection::Backward;
-    set_the_selection_range(start, end, selection_direction);
-    return {};
+    auto text_node = text_control_text_node(text_control);
+    if (!text_node)
+        return;
+
+    // https://drafts.csswg.org/css-ui-4/#input-rules
+    // * The content is clipped in the block direction to the padding edge
+    auto scroll_block_direction = is<HTMLInputElement>(element)
+        ? Painting::ScrollBlockDirection::No
+        : Painting::ScrollBlockDirection::Yes;
+    auto const& core = text_control_core(text_control);
+    Painting::scroll_text_offset_into_view(read, *text_node, core.selection_end, static_cast<TextAffinity>(core.selection_end_affinity), scroll_block_direction);
 }
 
-// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#set-the-selection-range
-void FormAssociatedTextControlElement::set_the_selection_range(Optional<WebIDL::UnsignedLong> start, Optional<WebIDL::UnsignedLong> end, SelectionDirection direction, SelectionSource source)
+static void scroll_cursor_into_view_in_scrolling_boxes(DOM::Text& text_node, WebIDL::UnsignedLong selection_end)
 {
-    DOM::RustFFI::rust_html_text_control_set_the_selection_range(&text_control_to_html_element(), start.has_value(), start.value_or(0), end.has_value(), end.value_or(0), to_underlying(direction), static_cast<DOM::RustFFI::SelectionSource>(source));
-}
-
-void FormAssociatedTextControlElement::run_text_control_step(DOM::RustFFI::TextControlStep step, bool flag, SelectionSource source)
-{
-    auto& html_element = text_control_to_html_element();
-    switch (step) {
-    case DOM::RustFFI::TextControlStep::ScrollCursorIntoView:
-        // NB: This flushes the cursor reveal an earlier edit left pending, so it brings the cursor into view around the
-        //     text control too.
-        reveal_cursor_if_pending();
-        return;
-    case DOM::RustFFI::TextControlStep::RevealCursorAfterEdit:
-        reveal_cursor_after_edit();
-        return;
-    case DOM::RustFFI::TextControlStep::RevealCursorInControlIfPending:
-        reveal_cursor_in_control_if_pending();
-        return;
-    case DOM::RustFFI::TextControlStep::SelectionWasChanged:
-        if (flag) {
-            html_element.queue_an_element_task(Task::Source::UserInteraction, GC::create_function(GC::Heap::the(), GC::captures(html_element), [](auto& html_element) {
-                auto select_event = DOM::Event::create(
-                    EventNames::select,
-                    { .bubbles = true },
-                    HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(html_element)));
-                static_cast<DOM::EventTarget*>(&html_element)->dispatch_event(select_event);
-            }));
-        }
-
-        // NB: A selection change ends typing coalescence in the editing history, unless it was
-        //     made by the recorded edit itself or by history application.
-        if (html_element.document().has_editing_history())
-            DOM::RustFFI::rust_editing_history_selection_changed(&html_element.document());
-
-        selection_was_changed(source);
-        return;
-    case DOM::RustFFI::TextControlStep::DidFocusWebAuthenticationField:
-        html_element.document().page().client().page_did_focus_web_authentication_field(html_element.document().id());
-        return;
-    case DOM::RustFFI::TextControlStep::SelectionWasChangedBySource:
-        selection_was_changed(source);
-        return;
-    }
-    VERIFY_NOT_REACHED();
-}
-
-// NB: libweb_rust calls these around the input event of a user edit of the element, see
-//     Rust/src/html/text_control_editing.rs.
-void FormAssociatedTextControlElement::will_fire_user_edit_input_event(DOM::Node* node, bool data_changed)
-{
-    auto& html_element = as<HTMLElement>(*node);
-    if (data_changed)
-        html_element.document().did_make_user_edit();
-
-    // AD-HOC: Editing the value may change which validity pseudo-classes match.
-    CSS::StyleEngineFFI::style_engine_invalidate_after_validity_change(&html_element);
-}
-
-void FormAssociatedTextControlElement::did_fire_user_edit_input_event(DOM::Node* node)
-{
-    auto& html_element = as<HTMLElement>(*node);
-    Editing::did_user_edit_text_control(html_element);
-    html_element.fast_as<FormAssociatedTextControlElement>()->reveal_cursor_after_edit();
-    if (auto* input = as_if<HTMLInputElement>(html_element))
-        DOM::RustFFI::rust_html_input_show_data_list_suggestions(input);
-}
-
-// INTEROP: Other engines also bring the cursor into view in the scrolling boxes around the text control when the user
-//          edits it, as near as it takes and respecting their scroll padding.
-static void reveal_cursor_in_scrolling_boxes(HTMLElement& element, DOM::Text* text_node, WebIDL::UnsignedLong selection_end)
-{
-    // NB: A control that lost focus during the edit leaves the scrolling boxes to the control that took it.
-    if (!element.is_focused())
-        return;
-    if (!text_node || !text_node->is_connected())
-        return;
-    auto offset = min<WebIDL::UnsignedLong>(selection_end, text_node->length());
+    auto offset = min<WebIDL::UnsignedLong>(selection_end, text_node.length());
     // OPTIMIZATION: A live range would stay registered with the document until it is garbage collected, and every change
     //               to the DOM would have to adjust it until then.
-    auto cursor = DOM::StaticRange::create(*text_node, offset, *text_node, offset);
+    auto cursor = DOM::StaticRange::create(text_node, offset, text_node, offset);
     // NB: A cursor on an empty line has no client rect to bring into view, and the text control already shows it.
     bool cursor_has_rect = false;
     DOM::RustFFI::rust_dom_range_client_rects(cursor.ptr(), &cursor_has_rect, [](void* has_rect, DOM::RustFFI::ClientRect) {
@@ -276,103 +234,51 @@ static void reveal_cursor_in_scrolling_boxes(HTMLElement& element, DOM::Text* te
     DOM::web_dom_scroll_into_view(nullptr, cursor.ptr(), Bindings::ScrollBehavior::Instant, Bindings::ScrollLogicalPosition::Nearest, Bindings::ScrollLogicalPosition::Nearest);
 }
 
-void FormAssociatedTextControlElement::reveal_cursor_after_edit()
+bool run_text_control_step(FormAssociatedTextControlElement& text_control, DOM::RustFFI::TextControlStep step)
 {
-    // NB: Only the focused text control reveals its cursor in the rendering update, so a control that lost focus during
-    //     the edit reveals it right away.
-    if (has_text_control_flag(DOM::RustFFI::TEXT_CONTROL_CURSOR_REVEAL_IN_NEXT_RENDERING_UPDATE) && text_control_to_html_element().is_focused()) {
-        set_text_control_flag(DOM::RustFFI::TEXT_CONTROL_HAS_PENDING_CURSOR_REVEAL, true);
-        return;
+    auto& element = text_control.text_control_to_html_element();
+    auto& document = element.document();
+    switch (step) {
+    case DOM::RustFFI::TextControlStep::ScrollCursorIntoView:
+        scroll_cursor_into_view(text_control);
+        return false;
+    case DOM::RustFFI::TextControlStep::ScrollCursorIntoViewInScrollingBoxes: {
+        auto text_node = text_control_text_node(text_control);
+        if (!text_node)
+            return false;
+        scroll_cursor_into_view_in_scrolling_boxes(*text_node, text_control_core(text_control).selection_end);
+        return false;
     }
-    scroll_cursor_into_view();
-    reveal_cursor_in_scrolling_boxes(text_control_to_html_element(), form_associated_element_to_text_node().ptr(), m_text_control_core.selection_end);
+    case DOM::RustFFI::TextControlStep::UserSelectionScrollsCursorIntoView: {
+        auto navigable = document.navigable();
+        return navigable && !navigable->event_handler().is_handling_mouse_selection();
+    }
+    case DOM::RustFFI::TextControlStep::DidFocusWebAuthenticationField:
+        document.page().client().page_did_focus_web_authentication_field(document.id());
+        return false;
+    }
+    VERIFY_NOT_REACHED();
+}
+
+void FormAssociatedTextControlElement::visit_edges(GC::Cell::Visitor& visitor)
+{
+    visitor.visit(m_text_node);
+}
+
+// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#set-the-selection-range
+void FormAssociatedTextControlElement::set_the_selection_range(Optional<WebIDL::UnsignedLong> start, Optional<WebIDL::UnsignedLong> end, SelectionDirection direction, SelectionSource source)
+{
+    text_control_set_the_selection_range(*this, start, end, direction, static_cast<DOM::RustFFI::SelectionSource>(source));
 }
 
 void FormAssociatedTextControlElement::reveal_cursor_if_pending()
 {
-    // NB: Only an edit leaves a cursor reveal pending.
-    if (!has_text_control_flag(DOM::RustFFI::TEXT_CONTROL_HAS_PENDING_CURSOR_REVEAL))
-        return;
-    scroll_cursor_into_view();
-    reveal_cursor_in_scrolling_boxes(text_control_to_html_element(), form_associated_element_to_text_node().ptr(), m_text_control_core.selection_end);
+    DOM::RustFFI::rust_html_text_control_reveal_cursor_if_pending(&text_control_to_html_element());
 }
 
 void FormAssociatedTextControlElement::reveal_cursor_in_control_if_pending()
 {
-    // NB: A control losing focus is still the focused area while it does, so it reveals its cursor in itself only and
-    //     leaves the scrolling boxes around it to the control taking focus.
-    if (has_text_control_flag(DOM::RustFFI::TEXT_CONTROL_HAS_PENDING_CURSOR_REVEAL))
-        scroll_cursor_into_view();
-}
-
-void FormAssociatedTextControlElement::scroll_cursor_into_view()
-{
-    set_text_control_flag(DOM::RustFFI::TEXT_CONTROL_HAS_PENDING_CURSOR_REVEAL, false);
-
-    auto& element = text_control_to_html_element();
-    Layout::ForcedReadScope read { element.document() };
-    element.document().update_layout(DOM::UpdateLayoutReason::ScrollCursorIntoView);
-
-    auto text_node = form_associated_element_to_text_node();
-    if (!text_node)
-        return;
-
-    // https://drafts.csswg.org/css-ui-4/#input-rules
-    // * The content is clipped in the block direction to the padding edge
-    auto scroll_block_direction = is<HTMLInputElement>(element)
-        ? Painting::ScrollBlockDirection::No
-        : Painting::ScrollBlockDirection::Yes;
-    Painting::scroll_text_offset_into_view(read, *text_node, m_text_control_core.selection_end, selection_end_affinity(), scroll_block_direction);
-}
-
-void FormAssociatedTextControlElement::selection_was_changed(SelectionSource source)
-{
-    auto& element = text_control_to_html_element();
-    if (auto* input_element = as_if<HTMLInputElement>(element)) {
-        DOM::RustFFI::rust_dom_schedule_a_selectionchange_event(input_element);
-        auto accepts_multiple_email_addresses = input_type_state(*input_element) == InputTypeState::Email && input_element->has_attribute(AttributeNames::multiple);
-        if (source == SelectionSource::UI && has_text_control_flag(DOM::RustFFI::INPUT_PICKER_IS_OPEN) && accepts_multiple_email_addresses)
-            DOM::RustFFI::rust_html_input_show_data_list_suggestions(input_element);
-    } else if (auto* text_area_element = as_if<HTMLTextAreaElement>(element)) {
-        DOM::RustFFI::rust_dom_schedule_a_selectionchange_event(text_area_element);
-    } else {
-        VERIFY_NOT_REACHED();
-    }
-
-    if (element.document().page().accessibility_interested())
-        element.document().page().client().page_did_change_accessibility_tree();
-
-    if (element.document().editing_follows_caret())
-        Editing::queue_editing_tasks(element.document(), DOM::RustFFI::rust_editing_did_change_selection(&element.document()));
-
-    // NB: Called during selection change handling, layout may be stale. The render state finds the text's box as it
-    //     applies the repaint, so the change reads nothing of it.
-    auto text_node = form_associated_element_to_text_node();
-    if (!text_node || !text_node->has_layout_box())
-        return;
-
-    if (m_text_control_core.selection_start == m_text_control_core.selection_end)
-        text_node->document().reset_cursor_blink_cycle();
-    text_node->set_needs_repaint(InvalidateDisplayList::PaintCommands);
-
-    // AD-HOC: Only scroll the cursor into view for UI-driven selection changes (like keyboard input). Programmatic
-    //         changes (input.value, setSelectionRange) do not cause the cursor to scroll into view. This matches the
-    //         behavior of other browsers.
-    if (source == SelectionSource::UI) {
-        auto navigable = element.document().navigable();
-        if (navigable && !navigable->event_handler().is_handling_mouse_selection())
-            scroll_cursor_into_view();
-    }
-}
-
-GC::Ptr<DOM::Position> FormAssociatedTextControlElement::cursor_position() const
-{
-    auto node = form_associated_element_to_text_node();
-    if (!node)
-        return nullptr;
-    if (m_text_control_core.selection_start != m_text_control_core.selection_end)
-        return nullptr;
-    return DOM::Position::create(const_cast<DOM::Text&>(*node), m_text_control_core.selection_start, selection_end_affinity());
+    DOM::RustFFI::rust_html_text_control_reveal_cursor_in_control_if_pending(&text_control_to_html_element());
 }
 
 }

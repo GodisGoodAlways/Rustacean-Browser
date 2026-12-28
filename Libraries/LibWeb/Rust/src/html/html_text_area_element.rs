@@ -21,6 +21,7 @@ use crate::dom::dispatch::{CHANGE, EVENT_INIT_BUBBLES, fire_an_event};
 use crate::dom::pseudo_element::set_associated_shadow_host_pseudo_element;
 use crate::dom::shadow_root::create_user_agent_shadow_root;
 use crate::editing::history::forget_steps_for;
+use crate::html::text_control::reveal_cursor_in_control_if_pending;
 use ak::Utf16StringUnits;
 use core::ptr::NonNull;
 use libwebcommon_rust::infra::strings::normalize_newlines;
@@ -34,8 +35,6 @@ use crate::dom::element_factory;
 use crate::dom::element_factory::CreatedElementName;
 use crate::dom::element_objects::HTML_ELEMENT_PAYLOAD_OFFSET;
 use crate::dom::element_steps::ChildrenChangeKind;
-use crate::dom::hooks;
-use crate::dom::hooks::TextControlStep;
 use crate::dom::layout_invalidation::LayoutUpdateReason;
 use crate::dom::layout_invalidation::set_needs_layout_update;
 use crate::dom::layout_invalidation::set_needs_repaint;
@@ -573,13 +572,7 @@ pub(crate) fn focus_change_steps(main_thread: &mut MainThread<'_>, text_area: No
         return;
     }
 
-    hooks::text_control_step(
-        main_thread,
-        text_area,
-        TextControlStep::RevealCursorInControlIfPending,
-        false,
-        SelectionSource::Ui,
-    );
+    reveal_cursor_in_control_if_pending(main_thread, text_area);
     repaint_text(main_thread, text_area);
     commit_user_edit(main_thread, text_area);
 }

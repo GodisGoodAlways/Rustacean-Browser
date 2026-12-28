@@ -1600,9 +1600,9 @@ public:
         return HTML::run_input_step(as<HTML::HTMLInputElement>(*input), step, flag, other);
     }
 
-    static void text_control_step(Node* text_control, RustFFI::TextControlStep step, bool flag, RustFFI::SelectionSource source)
+    static bool text_control_step(Node* text_control, RustFFI::TextControlStep step)
     {
-        as<HTML::FormAssociatedTextControlElement>(*text_control).run_text_control_step(step, flag, static_cast<HTML::SelectionSource>(source));
+        return HTML::run_text_control_step(as<HTML::FormAssociatedTextControlElement>(*text_control), step);
     }
 
     static bool form_step(Node* target, RustFFI::FormStep step, Node* other)
@@ -2393,8 +2393,6 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .did_make_user_edit = Editing::RustEditingHooks::did_make_user_edit,
         .perform_clipboard_action = Editing::RustEditingHooks::perform_clipboard_action,
         .text_content_of_html_fragment = Editing::RustEditingHooks::text_content_of_html_fragment,
-        .text_control_will_fire_user_edit_input_event = HTML::FormAssociatedTextControlElement::will_fire_user_edit_input_event,
-        .text_control_did_fire_user_edit_input_event = HTML::FormAssociatedTextControlElement::did_fire_user_edit_input_event,
         .queue_user_edit_tasks = Editing::RustEditingHooks::queue_user_edit_tasks,
         .finish_editing_command = Editing::RustEditingHooks::finish_editing_command,
         .request_spell_check = Editing::RustEditingHooks::request_spell_check,
