@@ -28,6 +28,7 @@ use smallvec::SmallVec;
 
 use crate::dom::attributes::changed_attribute_value;
 use crate::dom::attributes::set_an_attribute_value;
+use crate::dom::document::active_sandboxing_flag_set;
 use crate::dom::element::Element;
 use crate::dom::element_objects::PayloadClass;
 use crate::dom::element_objects::RustPayload;

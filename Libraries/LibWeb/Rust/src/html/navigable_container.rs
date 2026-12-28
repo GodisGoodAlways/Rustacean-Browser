@@ -206,7 +206,7 @@ pub(super) fn content_navigable(container: NodeRef) -> Option<NonNull<c_void>> {
 }
 
 /// https://html.spec.whatwg.org/multipage/document-sequences.html#node-navigable
-pub(super) fn node_navigable(node: NodeRef) -> Option<NonNull<c_void>> {
+pub(crate) fn node_navigable(node: NodeRef) -> Option<NonNull<c_void>> {
     // SAFETY: The document is live.
     NonNull::new(unsafe { web_html_node_navigable(node.document()) })
 }

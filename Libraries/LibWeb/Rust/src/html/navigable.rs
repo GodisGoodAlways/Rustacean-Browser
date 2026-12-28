@@ -35,7 +35,7 @@ use crate::stage::{MainThread, OnMainThread};
 crate::stage::main_thread_ffi_entries!(without_host);
 
 /// Receives a URL::FFI::FfiOrigin or URL::FFI::RustUrl that C++ lends for the call.
-type ReceiveLentValue = unsafe extern "C" fn(context: *mut c_void, value: *const c_void);
+pub(crate) type ReceiveLentValue = unsafe extern "C" fn(context: *mut c_void, value: *const c_void);
 
 unsafe extern "C" {
     /// The core of `navigable`, an HTML::Navigable, which lives as long as the navigable.
@@ -52,6 +52,8 @@ unsafe extern "C" {
         context: *mut c_void,
         receive: ReceiveLentValue,
     );
+    /// The bits of the active sandboxing flag set of the active document of `navigable`.
+    fn web_html_navigable_active_document_sandboxing_flag_set(navigable: NonNull<c_void>) -> u32;
     /// The one permitted sandboxed navigator of the active browsing context of `navigable`, an HTML::Navigable, or null.
     fn web_html_navigable_one_permitted_sandboxed_navigator(navigable: NonNull<c_void>) -> *mut c_void;
     fn web_html_snapshot_source_snapshot_params(source_document: RawNullableNodeRef) -> SourceSnapshotParams;
@@ -188,7 +190,7 @@ pub(super) fn set_container(navigable: NonNull<c_void>, container: NodeRef) {
 }
 
 /// `navigable` and its ancestors, from the innermost one out.
-fn inclusive_ancestors(navigable: NonNull<c_void>) -> impl Iterator<Item = NonNull<c_void>> {
+pub(crate) fn inclusive_ancestors(navigable: NonNull<c_void>) -> impl Iterator<Item = NonNull<c_void>> {
     core::iter::successors(Some(navigable), |&navigable| core_of(navigable).parent.0.get())
 }
 
@@ -221,14 +223,31 @@ fn receive_from<T>(query: impl FnOnce(*mut c_void)) -> Option<T> {
     value
 }
 
-fn active_document_url(navigable: NonNull<c_void>) -> Option<Url> {
+pub(crate) fn active_document_url(navigable: NonNull<c_void>) -> Option<Url> {
     // SAFETY: The navigable is live.
     receive_from(|context| unsafe { web_html_navigable_active_document_url(navigable, context, receive_url) })
 }
 
-fn active_document_origin(navigable: NonNull<c_void>) -> Option<Origin> {
+pub(crate) fn active_document_origin(navigable: NonNull<c_void>) -> Option<Origin> {
     // SAFETY: The navigable is live.
     receive_from(|context| unsafe { web_html_navigable_active_document_origin(navigable, context, receive_origin) })
+}
+
+pub(crate) fn active_document_sandboxing_flag_set(navigable: NonNull<c_void>) -> SandboxingFlagSet {
+    // SAFETY: The navigable is live.
+    SandboxingFlagSet::from_bits(unsafe { web_html_navigable_active_document_sandboxing_flag_set(navigable) })
+}
+
+/// https://html.spec.whatwg.org/multipage/document-sequences.html#nav-top
+pub(crate) fn top_level_traversable(mut navigable: NonNull<c_void>) -> NonNull<c_void> {
+    // 1. Let navigable be inputNavigable.
+    // 2. While navigable's parent is not null, set navigable to navigable's parent.
+    while let Some(parent) = core_of(navigable).parent.0.get() {
+        navigable = parent;
+    }
+
+    // 3. Return navigable.
+    navigable
 }
 
 /// Whether an ancestor of the node navigable of `document` has an active document whose origin is not the same as that of
