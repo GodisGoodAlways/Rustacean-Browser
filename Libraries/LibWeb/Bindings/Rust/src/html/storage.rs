@@ -92,7 +92,7 @@ pub(crate) fn connect_storage_for_storage_event_listener(window: &EventTargetCel
     }
 
     for storage_type in [StorageType::Local, StorageType::Session] {
-        if let Some(storage) = window_storage(&window, storage_type) {
+        if let Some(storage) = window_storage(vm, &window, storage_type) {
             storage.map().connect();
         }
     }

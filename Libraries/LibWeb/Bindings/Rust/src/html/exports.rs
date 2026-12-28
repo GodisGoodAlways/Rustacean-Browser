@@ -45,7 +45,6 @@ use crate::html::structured_serialize::cpp::SerializedTransferRecord;
 use crate::html::structured_serialize::message_record::MessageRecord;
 use crate::html::structured_serialize::transfer_data_holder::{TransferDataHolder, TransferPayload};
 use crate::html::structured_serialize::transfer_record::TransferRecord;
-use crate::html::{close_watcher, file_input, form_submission};
 use crate::storage_api::storage_key::StorageKey;
 
 /// `frame` is a Gfx::DecodedImageFrame that the caller lends for the call, which the ImageBitmap keeps a copy of as its

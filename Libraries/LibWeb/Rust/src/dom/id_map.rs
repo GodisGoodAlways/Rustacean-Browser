@@ -423,7 +423,7 @@ pub(crate) fn for_each_id(root: NodeRef, mut callback: impl FnMut(&ak::Utf16FlyS
     let Some(map) = id_map_of(&root).map() else {
         return;
     };
-    for entry in map.single.iter().chain(&map.others) {
+    for entry in &map.entries {
         callback(&entry.id);
     }
 }

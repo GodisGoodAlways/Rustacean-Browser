@@ -46,15 +46,15 @@ WEB_API WebIDL::ExceptionOr<void> initialize_window_web_interfaces(HTML::Window&
 
 namespace Web::HTML {
 
-// NB: Rust reads a Window as a WindowPrefix whose core starts right after the EventTarget prefix. Keeping the core
-//     in a base class lets the WindowOrWorkerGlobalScopeMixin base follow it without moving the core.
-struct WindowCoreState {
+// NB: Rust reads a Window as a WindowPrefix whose core starts right after the EventTarget prefix. Keeping the EventTarget
+//     and the core together in the primary base lets the WindowOrWorkerGlobalScopeMixin base follow them without moving
+//     the core.
+struct WindowCoreState : public DOM::EventTarget {
     DOM::RustFFI::WindowCore m_state {};
 };
 
 class WEB_API AK_COMPACT_EMPTY_BASES Window final
-    : public DOM::EventTarget
-    , public WindowCoreState
+    : public WindowCoreState
     , public WindowOrWorkerGlobalScopeMixin {
     WEB_WRAPPABLE(Window, DOM::EventTarget);
     GC_DECLARE_ALLOCATOR(Window);
@@ -64,7 +64,7 @@ public:
 
     ~Window();
 
-    GC::Ref<GC::ForeignCell> state() const { return m_state.state.as_nonnull(); }
+    GC::Ref<GC::ForeignCell> state() const { return WindowCoreState::m_state.state.as_nonnull(); }
 
     EnvironmentSettingsObject& relevant_settings_object() const;
     void set_environment_settings_object(Badge<WindowEnvironmentSettingsObject>, WindowEnvironmentSettingsObject&);
@@ -77,9 +77,9 @@ public:
     Page const& page() const;
 
     // https://html.spec.whatwg.org/multipage/window-object.html#concept-document-window
-    DOM::Document const& associated_document() const { return *m_state.associated_document; }
-    DOM::Document& associated_document() { return *m_state.associated_document; }
-    GC::Ptr<DOM::Document> associated_document_if_any() const { return m_state.associated_document; }
+    DOM::Document const& associated_document() const { return *WindowCoreState::m_state.associated_document; }
+    DOM::Document& associated_document() { return *WindowCoreState::m_state.associated_document; }
+    GC::Ptr<DOM::Document> associated_document_if_any() const { return WindowCoreState::m_state.associated_document; }
     void set_associated_document(DOM::Document&);
 
     // https://html.spec.whatwg.org/multipage/window-object.html#window-bc
@@ -115,7 +115,6 @@ public:
 
     void queue_posted_message(SerializedTransferRecord, Variant<Utf16String, URL::Origin> const& target_origin, URL::Origin const& source_origin, GC::Ptr<WindowProxy> source);
 
-    WebIDL::ExceptionOr<GC::Ref<CSS::MediaQueryList>> match_media(Utf16View query);
     i32 inner_width() const;
     i32 inner_height() const;
 

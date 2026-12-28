@@ -20,21 +20,19 @@ use libjs_rust::api::{
     EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell, MarkedVec, Object, Realm, Trace, Value, Vm,
 };
 use liburl_rust::origin::Origin;
-use libweb_rust::dom::bindings as dom_bindings;
+use libweb_rust::dom::bindings::{self as dom_bindings, HookException};
 
 use crate::bindings::callback::CallbackFunction;
 use crate::bindings::conversions::{ByteString, UsvString};
 use crate::bindings::dom_event_target::DomEventTarget;
 use crate::bindings::dom_node::{hook_exception, wrap_wrappable};
-use crate::bindings::environment_settings_object::{
-    CppEnvironmentSettingsObject, relevant_settings_object, settings_object_argument,
-};
+use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject, relevant_settings_object};
 use crate::bindings::event_target::CppEventTarget;
 use crate::bindings::interface::{Interface, Ref, wrap};
 use crate::bindings::promise::OnceSteps;
 use crate::bindings::realm_data::{realm_data, wrapper_world_of};
 use crate::bindings::world::{self, BrandedCallContext, StoredPromise, StoredValue, ToWorldValue};
-use crate::bindings::wrapper::main_world_wrapper;
+use crate::bindings::wrapper::{main_world_wrapper, wrap_rust_interface_object};
 use crate::bindings::{Exception, WebIdlResult};
 use crate::cookie_store::cookie_store::CookieStore;
 use crate::crypto::crypto::Crypto;

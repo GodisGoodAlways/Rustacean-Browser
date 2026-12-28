@@ -25,7 +25,6 @@ use hashbrown::HashSet;
 use crate::dom::element::as_element;
 use crate::dom::hooks;
 use crate::dom::id_map;
-use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::queries::{DOCUMENT_POSITION_FOLLOWING, compare_document_position};

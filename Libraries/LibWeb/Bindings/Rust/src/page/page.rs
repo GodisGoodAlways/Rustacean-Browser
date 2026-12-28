@@ -28,7 +28,6 @@ unsafe extern "C" {
     fn web_page_is_webdriver_active(page: *mut c_void) -> bool;
     fn web_page_window_position(page: *mut c_void, position: &mut IntPoint);
     fn web_page_window_size(page: *mut c_void, size: &mut IntSize);
-    fn web_page_prepare_canvas_contexts_for_compositing(page: *mut c_void);
     fn web_page_hosted_navigables(
         page: *mut c_void,
         navigables: *mut c_void,
@@ -96,11 +95,6 @@ impl CppPage {
         // SAFETY: The page is live.
         unsafe { web_page_window_size(self.as_ptr(), &mut size) };
         size
-    }
-
-    pub(crate) fn prepare_canvas_contexts_for_compositing(&self) {
-        // SAFETY: The page is live.
-        unsafe { web_page_prepare_canvas_contexts_for_compositing(self.as_ptr()) };
     }
 
     /// The navigables whose documents the page hosts.

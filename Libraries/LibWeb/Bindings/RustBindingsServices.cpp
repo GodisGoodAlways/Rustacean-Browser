@@ -111,7 +111,6 @@ bool web_bindings_document_internal_ancestor_origin_objects_list(DOM::Document*,
 void web_bindings_document_ancestor_navigables(DOM::Document*, void* navigables, void (*on_navigable)(void*, HTML::Navigable*));
 void web_bindings_document_descendant_navigables(DOM::Document*, void* navigables, void (*on_navigable)(void*, HTML::Navigable*));
 void web_bindings_document_document_tree_child_navigables(DOM::Document*, void* navigables, void (*on_navigable)(void*, HTML::Navigable*));
-HTML::History* web_bindings_document_history(DOM::Document*);
 HTML::Storage* web_bindings_document_storage_holder(DOM::Document*, HTML::Storage::Type);
 void web_bindings_document_set_storage_holder(DOM::Document*, HTML::Storage::Type, HTML::Storage*);
 bool web_bindings_document_ready_for_post_load_tasks(DOM::Document*);
@@ -287,11 +286,6 @@ void web_bindings_document_document_tree_child_navigables(DOM::Document* documen
 {
     for (auto const& navigable : document->document_tree_child_navigables())
         on_navigable(navigables, navigable.ptr());
-}
-
-HTML::History* web_bindings_document_history(DOM::Document* document)
-{
-    return document->history().ptr();
 }
 
 HTML::Storage* web_bindings_document_storage_holder(DOM::Document* document, HTML::Storage::Type type)

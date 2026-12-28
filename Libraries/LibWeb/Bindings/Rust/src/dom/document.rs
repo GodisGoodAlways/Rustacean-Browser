@@ -114,7 +114,6 @@ use crate::x_path::x_path_expression::XPathExpression;
 use crate::x_path::x_path_result::XPathResult;
 use crate::x_path::{self, XPathNSResolver};
 
-use crate::page::fullscreen;
 use crate::page::page::CppPage;
 
 unsafe extern "C" {
@@ -155,7 +154,6 @@ unsafe extern "C" {
         navigables: *mut c_void,
         on_navigable: unsafe extern "C" fn(*mut c_void, *mut c_void),
     );
-    fn web_bindings_document_history(document: *mut c_void) -> *mut c_void;
     fn web_bindings_document_storage_holder(document: *mut c_void, storage_type: StorageType) -> *mut c_void;
     fn web_bindings_document_set_storage_holder(document: *mut c_void, storage_type: StorageType, storage: *mut c_void);
     fn web_bindings_document_ready_for_post_load_tasks(document: *mut c_void) -> bool;
@@ -397,20 +395,6 @@ impl CppDocument {
         }
     }
 
-    /// https://html.spec.whatwg.org/multipage/nav-history-apis.html#doc-history
-    pub(crate) fn history(&self) -> Ref<History> {
-        // SAFETY: A Document is only used on the main thread, and it keeps a live History as this object.
-        unsafe {
-            let history =
-                dom_bindings::kept_object(OnMainThreadByContract::new(), self.cell(), KeptObject::History, || {
-                    History::create(vm_of_cell(self.as_ptr()), self.clone())
-                        .as_non_null()
-                        .cast()
-                });
-            Gc::from_non_null(history.cast())
-        }
-    }
-
     /// https://html.spec.whatwg.org/multipage/document-sequences.html#ancestor-navigables
     pub(crate) fn ancestor_navigables<'vm>(&self, vm: &'vm Vm) -> MarkedVec<'vm, CppNavigable> {
         let navigables = MarkedVec::new(vm);
@@ -440,8 +424,16 @@ impl CppDocument {
 
     /// https://html.spec.whatwg.org/multipage/nav-history-apis.html#doc-history
     pub(crate) fn history(&self) -> Ref<History> {
-        // SAFETY: The Document is live, and LibWeb returns the live cell of its History.
-        unsafe { cell_from_abi(web_bindings_document_history(self.0.as_ptr())) }
+        // SAFETY: A Document is only used on the main thread, and it keeps a live History as this object.
+        unsafe {
+            let history =
+                dom_bindings::kept_object(OnMainThreadByContract::new(), self.cell(), KeptObject::History, || {
+                    History::create(vm_of_cell(self.as_ptr()), self.clone())
+                        .as_non_null()
+                        .cast()
+                });
+            Gc::from_non_null(history.cast())
+        }
     }
 
     /// https://html.spec.whatwg.org/multipage/webstorage.html#local-storage-holder
@@ -1985,7 +1977,7 @@ pub(crate) fn open_window(
 ) -> WebIdlResult<Option<CppInterface>> {
     // 1. If this is not fully active, then throw an "InvalidAccessError" DOMException.
     // SAFETY: The node is a live document.
-    if !unsafe { web_dom_document_is_fully_active(document_ptr(this)) } {
+    if !dom_bindings::document_is_fully_active(cx, this.cell()) {
         return Err(dom_exception(
             "InvalidAccessError",
             "Cannot perform open on a document that isn't fully active.",

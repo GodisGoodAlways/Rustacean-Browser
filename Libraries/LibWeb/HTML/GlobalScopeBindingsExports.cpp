@@ -105,7 +105,6 @@ WindowProxy* web_html_remote_window_top(RemoteWindow const&);
 WindowProxy* web_html_remote_window_opener(RemoteWindow const&);
 WindowProxy* web_html_remote_window_parent(RemoteWindow const&);
 RemoteNavigable* web_html_remote_window_navigable(RemoteWindow*);
-CSS::MediaQueryList* web_html_window_match_media(DOM::EventTarget*, FlatPtr query);
 void web_html_window_did_request_animation_frame(DOM::EventTarget*, size_t callback_count);
 void web_html_window_did_cancel_animation_frame(DOM::EventTarget*, size_t callback_count);
 void web_html_run_animation_frame_steps(GC::Function<void(double)>&, double now);
@@ -230,11 +229,6 @@ WindowProxy* web_html_remote_window_parent(RemoteWindow const& remote_window)
 RemoteNavigable* web_html_remote_window_navigable(RemoteWindow* remote_window)
 {
     return remote_window->post_message_target().ptr();
-}
-
-CSS::MediaQueryList* web_html_window_match_media(DOM::EventTarget* target, FlatPtr query)
-{
-    return MUST(as_window(target).match_media(Utf16String::from_raw(query))).ptr();
 }
 
 void web_html_window_did_request_animation_frame(DOM::EventTarget* target, size_t callback_count)

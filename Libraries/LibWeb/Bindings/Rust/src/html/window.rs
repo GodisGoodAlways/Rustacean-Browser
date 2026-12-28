@@ -23,6 +23,7 @@ use libjs_rust::api::{
 };
 use liburl_rust::origin::Origin;
 use liburl_rust::{FfiOrigin, Url};
+use libweb_rust::NativeMediaList;
 use libweb_rust::computed_style_read::computed_style_declarations;
 use libweb_rust::dom::bindings::{self as dom_bindings, CloseWatcherManager, OnMainThreadByContract};
 use libweb_rust::dom::find_in_page;
@@ -61,7 +62,7 @@ use crate::css::css_style_properties::CSSStyleProperties;
 use crate::css::media_query_list::MediaQueryList;
 use crate::css::screen::Screen;
 use crate::css::visual_viewport::VisualViewport;
-use crate::dom::document::{self, CppDocument};
+use crate::dom::document::{self, CppDocument, document_of};
 use crate::dom::event::AnyEvent;
 use crate::html::bar_prop::BarProp;
 use crate::html::custom_element_registry::CustomElementRegistry;
@@ -91,7 +92,6 @@ use crate::html::window_or_worker_global_scope::{
 use crate::html::window_proxy::web_html_global_this_window_proxy_of_window;
 use crate::media_capture::media_devices::MediaDevices;
 use crate::page::page::CppPage;
-use crate::page::state::document_of;
 use crate::request_idle_callback::idle_callbacks;
 use crate::request_idle_callback::idle_request::IdleRequestOptions;
 use crate::selection::selection::Selection;
@@ -1028,7 +1028,7 @@ pub(crate) fn window_post_message_steps(
 
     // NB: The task queued by step 8 reads incumbentSettings in its steps 2 and 3. Snapshot those values here.
     // 8.2. Let origin be incumbentSettings's origin.
-    let origin = origin_of(&incumbent_settings, web_window_post_message_settings_origin);
+    let origin = incumbent_settings.origin();
 
     // 8.3. Let source be the WindowProxy object corresponding to incumbentSettings's global object (a Window object).
     // SAFETY: The WindowProxy of the incumbent Window is live.
@@ -1061,10 +1061,6 @@ pub(crate) fn window_post_message_steps(
         });
         return Ok(());
     }
-
-    // 8.2. Let origin be incumbentSettings's origin.
-    // NB: The Hub determines the origin of a message to a remote window.
-    let origin = incumbent_settings.origin();
 
     queue_posted_message(
         cx.vm(),
@@ -1958,11 +1954,16 @@ pub(crate) fn print(this: &DomEventTarget, _: &BrandedCallContext<'_>) -> WebIdl
 /// https://drafts.csswg.org/cssom-view/#dom-window-matchmedia
 pub(crate) fn match_media(
     this: &DomEventTarget,
-    _: &BrandedCallContext<'_>,
+    cx: &BrandedCallContext<'_>,
     query: Utf16String,
 ) -> WebIdlResult<Ref<MediaQueryList>> {
-    // SAFETY: The Window is live, the query is lent for the call, and LibWeb returns the cell of a live MediaQueryList.
-    Ok(unsafe { cell_from_abi(web_html_window_match_media(window_cell(this), query.raw_identity())) })
+    // 1. Let parsed media query list be the result of parsing query.
+    let parsed_media_query_list = NativeMediaList::parse(query.as_units()).queries();
+
+    // 2. Return a new MediaQueryList object, with this's associated Document as the document, with parsed media query list as its associated media query list.
+    // SAFETY: The Window is live.
+    let document = unsafe { CppWindow::from_raw(window_cell(this)) }.associated_document();
+    Ok(MediaQueryList::create(cx.vm(), document, parsed_media_query_list))
 }
 
 /// https://w3c.github.io/selection-api/#dom-window-getselection

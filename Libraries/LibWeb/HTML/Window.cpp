@@ -87,31 +87,30 @@ GC::Ref<Window> Window::create()
 }
 
 Window::Window()
-    : DOM::EventTarget()
+    : WindowCoreState()
 {
     // NB: Rust reads a Window as the WindowPrefix it starts with.
-    static_assert(offsetof(Window, m_state) == offsetof(DOM::RustFFI::WindowPrefix, core));
-    // NB: The core starts after all of the base class, where every C++ ABI places it, and not in its tail padding,
-    //     where only the Itanium ABI could.
-    static_assert(offsetof(Window, m_state) >= sizeof(DOM::EventTarget));
+    static_assert(offsetof(WindowCoreState, m_state) == sizeof(DOM::EventTarget));
+    static_assert(sizeof(WindowCoreState) == sizeof(DOM::EventTarget) + sizeof(DOM::RustFFI::WindowCore));
+    static_assert(offsetof(DOM::RustFFI::WindowPrefix, core) == sizeof(DOM::EventTarget));
 
     set_event_target_core_flag(DOM::RustFFI::EVENT_TARGET_IS_WINDOW);
-    m_state.state = *web_html_window_create(*this);
+    WindowCoreState::m_state.state = *web_html_window_create(*this);
 }
 
 // NB: The window environment settings object of a window is set up right after the principal realm of the window, and
 //     before anything can ask for it.
 EnvironmentSettingsObject& Window::relevant_settings_object() const
 {
-    VERIFY(m_state.environment_settings_object);
-    return *m_state.environment_settings_object;
+    VERIFY(WindowCoreState::m_state.environment_settings_object);
+    return *WindowCoreState::m_state.environment_settings_object;
 }
 
 void Window::visit_edges(GC::Cell::Visitor& visitor)
 {
     Base::visit_edges(visitor);
     WindowOrWorkerGlobalScopeMixin::visit_edges(visitor);
-    DOM::RustFFI::rust_html_trace_window(&m_state, reinterpret_cast<GCVisitor*>(&visitor));
+    DOM::RustFFI::rust_html_trace_window(&this->WindowCoreState::m_state, reinterpret_cast<GCVisitor*>(&visitor));
 }
 
 Window::~Window() = default;
@@ -189,28 +188,28 @@ void Window::set_associated_document(DOM::Document& document)
 
 void Window::set_environment_settings_object(Badge<WindowEnvironmentSettingsObject>, WindowEnvironmentSettingsObject& settings_object)
 {
-    m_state.environment_settings_object = settings_object;
+    WindowCoreState::m_state.environment_settings_object = settings_object;
 }
 
 GC::Ptr<BrowsingContext const> Window::browsing_context() const
 {
-    if (!m_state.associated_document)
+    if (!WindowCoreState::m_state.associated_document)
         return nullptr;
-    return m_state.associated_document->browsing_context();
+    return WindowCoreState::m_state.associated_document->browsing_context();
 }
 
 GC::Ptr<BrowsingContext> Window::browsing_context()
 {
-    if (!m_state.associated_document)
+    if (!WindowCoreState::m_state.associated_document)
         return nullptr;
-    return m_state.associated_document->browsing_context();
+    return WindowCoreState::m_state.associated_document->browsing_context();
 }
 
 // https://html.spec.whatwg.org/multipage/nav-history-apis.html#window-navigable
 GC::Ptr<LocalNavigable> Window::navigable() const
 {
     // A Window's navigable is the navigable whose active document is the Window's associated Document's, or null if there is no such navigable.
-    return m_state.associated_document->navigable();
+    return WindowCoreState::m_state.associated_document->navigable();
 }
 
 static bool s_test_mode = false;
@@ -271,16 +270,6 @@ void Window::queue_posted_message(SerializedTransferRecord record, Variant<Utf16
         else
             queue(nullptr);
     });
-}
-
-// https://w3c.github.io/csswg-drafts/cssom-view/#dom-window-matchmedia
-WebIDL::ExceptionOr<GC::Ref<CSS::MediaQueryList>> Window::match_media(Utf16View query)
-{
-    // 1. Let parsed media query list be the result of parsing query.
-    auto parsed_media_query_list = CSS::RustMediaList::parse(query);
-
-    // 2. Return a new MediaQueryList object, with this's associated Document as the document, with parsed media query list as its associated media query list.
-    return CSS::MediaQueryList::create(associated_document(), parsed_media_query_list);
 }
 
 void Window::focus()
