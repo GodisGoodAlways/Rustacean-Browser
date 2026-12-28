@@ -184,7 +184,7 @@ pub struct NavigationSnapshots {
 
 /// navigate throws a "SecurityError" DOMException.
 #[derive(Debug)]
-pub(super) struct SecurityError;
+pub struct SecurityError;
 
 /// A field that holds a navigable or null, laid out as C++'s GC::Member<HTML::Navigable>.
 #[derive(Trace)]
@@ -289,7 +289,7 @@ pub(crate) fn active_document_url(navigable: NonNull<c_void>) -> Option<Url> {
     receive_from(|context| unsafe { web_html_navigable_active_document_url(navigable, context, receive_url) })
 }
 
-pub(crate) fn active_document_origin(navigable: NonNull<c_void>) -> Option<Origin> {
+pub fn active_document_origin(navigable: NonNull<c_void>) -> Option<Origin> {
     // SAFETY: The navigable is live.
     receive_from(|context| unsafe { web_html_navigable_active_document_origin(navigable, context, receive_origin) })
 }
@@ -522,7 +522,7 @@ pub fn allowed_by_sandboxing_to_navigate(
 
 /// Can run script.
 /// https://html.spec.whatwg.org/multipage/browsing-the-web.html#navigate
-pub(super) fn navigate(
+pub(crate) fn navigate(
     _: &mut MainThread<'_>,
     navigable: NonNull<c_void>,
     url: &Url,

@@ -14,17 +14,11 @@
 #include <LibWeb/CSS/CSSStyleProperties.h>
 #include <LibWeb/CSS/MediaQueryList.h>
 #include <LibWeb/DOM/Document.h>
-#include <LibWeb/DOM/Element.h>
-#include <LibWeb/DOM/Event.h>
-#include <LibWeb/DOM/RustFFI.h>
-#include <LibWeb/HTML/BrowsingContext.h>
-#include <LibWeb/HTML/CustomElements/CustomElementRegistry.h>
 #include <LibWeb/HTML/DedicatedWorkerGlobalScope.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
-#include <LibWeb/HTML/History.h>
 #include <LibWeb/HTML/LocalNavigable.h>
 #include <LibWeb/HTML/Location.h>
-#include <LibWeb/HTML/Navigation.h>
+#include <LibWeb/HTML/NavigableContainer.h>
 #include <LibWeb/HTML/RemoteWindow.h>
 #include <LibWeb/HTML/SharedWorkerGlobalScope.h>
 #include <LibWeb/HTML/Storage.h>
@@ -100,7 +94,6 @@ size_t web_html_event_loop_termination_nesting_level();
 void web_html_window_page_did_request_alert(DOM::EventTarget*, FlatPtr message);
 bool web_html_window_page_did_request_confirm(DOM::EventTarget*, FlatPtr message);
 bool web_html_window_page_did_request_prompt(DOM::EventTarget*, FlatPtr message, FlatPtr default_, FlatPtr* result);
-bool web_html_window_open(DOM::RustFFI::HookException*, DOM::EventTarget*, FlatPtr url, FlatPtr target, FlatPtr features, WindowProxy** result);
 void web_html_window_update_layout_of_container(NavigableContainer&);
 WindowProxy* web_html_remote_window_window(RemoteWindow const&);
 Location* web_html_remote_window_location(RemoteWindow*);
@@ -180,16 +173,6 @@ bool web_html_window_page_did_request_prompt(DOM::EventTarget* target, FlatPtr m
     if (!answer.has_value())
         return false;
     *result = answer.release_value().to_raw_leaked();
-    return true;
-}
-
-bool web_html_window_open(DOM::RustFFI::HookException* exception, DOM::EventTarget* target, FlatPtr url, FlatPtr window_target, FlatPtr features, WindowProxy** result)
-{
-    *result = nullptr;
-    auto window_proxy = as_window(target).open(Utf16String::from_raw(url), Utf16String::from_raw(window_target), Utf16String::from_raw(features));
-    if (!DOM::completed_normally(*exception, window_proxy))
-        return false;
-    *result = window_proxy.release_value().ptr();
     return true;
 }
 
