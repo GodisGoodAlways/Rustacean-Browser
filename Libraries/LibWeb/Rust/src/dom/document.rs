@@ -58,7 +58,7 @@ use crate::css::element_states::link_href;
 use crate::css::style::bridge::FfiStateFact;
 use crate::css::style::dom_inputs::record_element_state_changed;
 use crate::domurl;
-use crate::encoding_detection::standardized_encoding;
+use crate::encoding_detection::get_an_encoding;
 use crate::html::custom_element_registry::CustomElementRegistry;
 use crate::html::document_accessibility;
 use crate::html::form_owner;
@@ -96,13 +96,10 @@ use crate::svg::referrers;
 crate::stage::main_thread_ffi_entries!(without_host);
 
 unsafe extern "C" {
-    fn web_dom_document_encoding(document: &NodeCell) -> RustFfiHtmlUtf16View;
     /// The URL of `document`, which the document keeps.
     fn web_dom_document_url(document: &NodeCell) -> RustUrl;
     /// Stores the URL of `document`, whose cookie version follows it.
     fn web_dom_document_store_url(document: RawNodeRef, url: &RustUrl);
-    /// Whether the content type of the document is "application/xhtml+xml".
-    fn web_dom_document_content_type_is_xhtml(document: NonNull<NodeCell>) -> bool;
     fn web_dom_document_is_temporary_for_fragment_parsing(document: NonNull<NodeCell>) -> bool;
     fn web_dom_document_shared_element_data_cache(document: NonNull<NodeCell>) -> *mut core::ffi::c_void;
     /// Marks the SVG paint resources of the document as changed, see Document::note_svg_paint_resources_changed().
@@ -285,9 +282,8 @@ pub(crate) fn create_element(
 
     // 4. Let namespace be the HTML namespace, if this is an HTML document or this's content type is
     //    "application/xhtml+xml"; otherwise null.
-    // SAFETY: The document is live.
     let is_in_html_namespace =
-        is_html_document || unsafe { web_dom_document_content_type_is_xhtml(NonNull::from(this.cell())) };
+        is_html_document || Utf16View::from(this.document_core().content_type().units()) == "application/xhtml+xml";
     let namespace = is_in_html_namespace.then_some(&namespace::HTML);
 
     // 5. Return the result of creating an element given this, localName, namespace, null, is, true, and registry.
@@ -414,12 +410,7 @@ pub(crate) fn import_node(
 
 impl DocumentObject {
     pub(crate) fn encoding(&self) -> Option<&'static str> {
-        // SAFETY: The document owns its encoding and cannot change it during lookup.
-        let encoding = unsafe { utf16_view_from_ffi(web_dom_document_encoding(self.node())) };
-        match encoding {
-            Utf16View::Latin1(bytes) => standardized_encoding(bytes),
-            Utf16View::Utf16(units) => standardized_encoding(String::from_utf16(units).ok()?.as_bytes()),
-        }
+        get_an_encoding(self.core().encoding()?.units())
     }
 
     pub(crate) fn encoding_or_default(&self) -> &'static str {
@@ -513,6 +504,11 @@ impl DocumentObject {
 pub(crate) fn lend_document_url(document: &NodeCell) -> RustUrl {
     // SAFETY: The document is live.
     unsafe { web_dom_document_url(document) }
+}
+
+pub(crate) fn serialized_document_url(document: &NodeCell) -> ak::Utf16String {
+    // SAFETY: The document keeps the URL that is lent for the call.
+    ak::Utf16String::from_ascii(unsafe { lend_document_url(document).borrow() }.as_str().as_bytes())
 }
 
 /// https://html.spec.whatwg.org/multipage/urls-and-fetching.html#set-the-url
