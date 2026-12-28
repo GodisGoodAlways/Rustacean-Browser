@@ -25,5 +25,5 @@ if (WIN32)
     target_link_libraries(ImageDecoder PRIVATE LibIPC)
 endif()
 
-set_target_properties(ImageDecoder PROPERTIES OUTPUT_NAME ladybird-image)
+set_target_properties(ImageDecoder PROPERTIES OUTPUT_NAME rustacean-image)
 ladybird_sign_helper_process(ImageDecoder)

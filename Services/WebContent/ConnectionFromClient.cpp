@@ -3556,7 +3556,7 @@ void ConnectionFromClient::update_input_method_state(Web::PageId page_id)
             auto const* input_element = as_if<Web::HTML::HTMLInputElement>(html_element);
             // NB: Of the input elements, only those that hold text to edit take text input. That includes the email
             //     and number fields, which have no selection API: They take text input with no surrounding text.
-            is_enabled = Web::HTML::is_mutable(*text_control);
+            is_enabled = Web::HTML::is_mutable(html_element);
             if (input_element && !Web::HTML::input_has_type_fact(*input_element, Web::DOM::RustFFI::INPUT_FACT_HAS_SELECTABLE_TEXT))
                 is_enabled = false;
             input_mode = input_mode_of(html_element);
