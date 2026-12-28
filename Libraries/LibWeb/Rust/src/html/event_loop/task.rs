@@ -27,6 +27,27 @@ unsafe extern "C" {
         steps: *mut c_void,
         discard_steps: *mut c_void,
     );
+
+    /// Queues a task whose document is null, which passes `node` to `steps`.
+    ///
+    /// Takes ownership of `steps`, a `Box<NodeTaskSteps>`.
+    fn web_html_queue_a_task_without_a_document(node: RawNodeRef, task_source: TaskSource, steps: *mut c_void);
+
+    /// Queues a media element task given `element`.
+    ///
+    /// Takes ownership of `steps`, a `Box<NodeTaskSteps>`.
+    fn web_html_queue_a_media_element_task(element: RawNodeRef, retention: TaskRetention, steps: *mut c_void);
+}
+
+/// How long the event loop keeps a task whose document cannot run it.
+/// NB: The values are those of Task::Retention in HTML/EventLoop/Task.h.
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum TaskRetention {
+    DroppedWithDocument,
+    KeptUntilRunnable,
+    KeptUntilNodeDocumentIsFullyActive,
+
 }
 
 /// https://html.spec.whatwg.org/multipage/webappapis.html#generic-task-sources
@@ -72,6 +93,19 @@ pub(crate) fn queue_a_global_task(
     unsafe {
         web_html_queue_a_global_task(node, task_source, into_raw(Box::new(steps)), core::ptr::null_mut());
     }
+}
+
+/// Queues a task whose document is null, so that it runs whether or not a document is fully active, and which passes
+/// `node` to `steps`.
+/// https://html.spec.whatwg.org/multipage/webappapis.html#queue-a-task
+pub(crate) fn queue_a_task_without_a_document(
+    _: &mut MainThread<'_>,
+    node: NodeRef,
+    task_source: TaskSource,
+    steps: impl FnOnce(&mut MainThread<'_>, NodeRef) + 'static,
+) {
+    // SAFETY: The node is live, and C++ takes the steps.
+    unsafe { web_html_queue_a_task_without_a_document(node, task_source, into_raw(Box::new(steps))) };
 }
 
 /// Runs `discard_steps` if the event loop drops the task.
