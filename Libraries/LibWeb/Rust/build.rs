@@ -861,6 +861,7 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
         ("RawNodeRef", "Web::DOM::Node*"),
         ("RawNullableNodeRef", "Web::DOM::Node*"),
         ("RawNavigableRef", "Web::HTML::Navigable*"),
+        ("RawLocalNavigableRef", "Web::HTML::LocalNavigable*"),
         ("RawEventRef", "Web::DOM::Event*"),
         ("RawEventTargetRef", "Web::DOM::EventTarget*"),
         ("RawNullableEventTargetRef", "Web::DOM::EventTarget*"),

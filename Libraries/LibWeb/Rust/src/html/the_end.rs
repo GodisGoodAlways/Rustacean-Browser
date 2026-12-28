@@ -154,7 +154,7 @@ impl EndStateField {
     }
 
     /// A reference to the state, if the document has one.
-    fn get(&self) -> Option<Rc<EndState>> {
+    pub(crate) fn get(&self) -> Option<Rc<EndState>> {
         let state = self.0.get().cast::<EndState>();
         if state.is_null() {
             return None;
@@ -353,7 +353,8 @@ fn parser_was_replaced_or_aborted(document: &NodeCell, parser: Option<NonNull<Ht
 
 /// https://wicg.github.io/scroll-to-text-fragment/#restricting-scroll-on-load
 pub(crate) fn force_load_at_top(document: NodeRef) -> bool {
-    query(document.cell(), Query::ForceLoadAtTop)
+    // SAFETY: The document is live.
+    unsafe { web_html_the_end_force_load_at_top(document.cell()) }
 }
 
 fn scroll_to_the_pending_text_directive(main_thread: &mut MainThread<'_>, document: NodeRef) {

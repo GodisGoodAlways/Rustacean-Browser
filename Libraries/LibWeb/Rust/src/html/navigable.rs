@@ -41,6 +41,9 @@ pub(crate) type ReceiveLentValue = unsafe extern "C" fn(context: *mut c_void, va
 /// A raw pointer to a live HTML::Navigable.
 pub(crate) type RawNavigableRef = NonNull<c_void>;
 
+/// A raw pointer to a live HTML::LocalNavigable.
+pub(crate) type RawLocalNavigableRef = NonNull<c_void>;
+
 pub(crate) type ReceiveNavigable = unsafe extern "C" fn(context: *mut c_void, navigable: RawNavigableRef);
 
 unsafe extern "C" {

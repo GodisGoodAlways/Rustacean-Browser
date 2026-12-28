@@ -7,12 +7,14 @@
 
 //! PopStateEvent, https://html.spec.whatwg.org/multipage/nav-history-apis.html#popstateevent
 
+use core::mem::offset_of;
+
 use ak::Utf16String;
 use libjs_rust::api::{Trace, Vm};
 
 use crate::bindings::WebIdlResult;
 use crate::bindings::event_target::current_high_resolution_time;
-use crate::bindings::interface::{Ref, Wrappable, allocate};
+use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate};
 use crate::bindings::world::{self, BrandedCallContext, StoredValue};
 use crate::dom::event::{Event, EventInit};
 

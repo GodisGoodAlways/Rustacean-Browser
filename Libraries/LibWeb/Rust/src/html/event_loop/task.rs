@@ -32,22 +32,6 @@ unsafe extern "C" {
     ///
     /// Takes ownership of `steps`, a `Box<NodeTaskSteps>`.
     fn web_html_queue_a_task_without_a_document(node: RawNodeRef, task_source: TaskSource, steps: *mut c_void);
-
-    /// Queues a media element task given `element`.
-    ///
-    /// Takes ownership of `steps`, a `Box<NodeTaskSteps>`.
-    fn web_html_queue_a_media_element_task(element: RawNodeRef, retention: TaskRetention, steps: *mut c_void);
-}
-
-/// How long the event loop keeps a task whose document cannot run it.
-/// NB: The values are those of Task::Retention in HTML/EventLoop/Task.h.
-#[repr(u8)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum TaskRetention {
-    DroppedWithDocument,
-    KeptUntilRunnable,
-    KeptUntilNodeDocumentIsFullyActive,
-
 }
 
 /// https://html.spec.whatwg.org/multipage/webappapis.html#generic-task-sources

@@ -32,6 +32,7 @@ use super::microsyntaxes::parse_non_negative_integer_units;
 use super::navigable::NavigateParams;
 use super::navigable::NavigationHistoryBehavior;
 use super::navigable::RawLocalNavigableRef;
+use super::navigable::is_in_a_destroyed_subtree;
 use super::navigable::navigate;
 use super::navigable_container::node_navigable;
 use super::speculative_html_parser::document_url;
@@ -276,7 +277,8 @@ fn refresh_came_due(main_thread: &mut MainThread<'_>, document: NodeRef, url_rec
                 return;
             }
 
-            let Some(navigable) = node_navigable(document).filter(|navigable| !navigable.has_been_destroyed()) else {
+            let Some(navigable) = node_navigable(document).filter(|navigable| !is_in_a_destroyed_subtree(*navigable))
+            else {
                 return;
             };
 
@@ -292,7 +294,7 @@ fn refresh_came_due(main_thread: &mut MainThread<'_>, document: NodeRef, url_rec
                 history_handling: NavigationHistoryBehavior::Replace,
                 ..NavigateParams::default()
             };
-            navigate(main_thread, *navigable, &url_record, Some(document), &params)
+            navigate(main_thread, navigable, &url_record, Some(document), &params)
                 .expect("navigate only throws with exceptionsEnabled");
         },
     );

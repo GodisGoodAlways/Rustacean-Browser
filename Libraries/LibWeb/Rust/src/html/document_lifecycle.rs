@@ -23,10 +23,12 @@ use libwebcommon_rust::html::sandboxing_flag_set::SandboxingFlagSet;
 use super::event_loop::task::TaskSource;
 use super::event_loop::task::queue_a_global_task;
 use super::event_loop::task::queue_a_task_without_a_document;
-use super::navigable::LocalNavigableRef;
-use super::navigable::NavigableRef;
 use super::navigable::RawLocalNavigableRef;
 use super::navigable::RawNavigableRef;
+use super::navigable::active_document as navigable_active_document;
+use super::navigable::is_local;
+use super::navigable::is_top_level_traversable;
+use super::navigable::parent_of;
 use super::navigable_container::node_navigable;
 use super::parser::active_parser;
 use super::script;
@@ -36,8 +38,8 @@ use super::xml_parser;
 use crate::dom::dispatch::EVENT_INIT_BUBBLES;
 use crate::dom::dispatch::fire_an_event;
 use crate::dom::dispatch::fire_an_event_at_the_window;
+use crate::dom::document::is_fully_active;
 use crate::dom::entry_node::EntryNode;
-use crate::dom::hooks;
 use crate::dom::node::NodeCell;
 use crate::dom::node_core::DOCUMENT_EDITING_HAS_BROWSING_CONTEXT;
 use crate::dom::node_core::DOCUMENT_OPEN_NAVIGATION_PARSER_WAS_ABORTED;
@@ -218,18 +220,17 @@ fn root_navigables(for_each: impl FnOnce(*mut c_void, ReceiveNavigable)) -> Vec<
     unsafe extern "C" fn receive(context: *mut c_void, navigable: RawNavigableRef) {
         // SAFETY: The context is the list below, which nothing else refers to while the callback runs.
         let navigables = unsafe { &mut *context.cast::<Vec<ForeignCellRoot>>() };
-        let cell = NonNull::new(navigable.as_ptr()).expect("a navigable is never null");
         // SAFETY: The navigable is live.
-        navigables.push(unsafe { ForeignCellRoot::new(cell) });
+        navigables.push(unsafe { ForeignCellRoot::new(navigable) });
     }
     let mut navigables: Vec<ForeignCellRoot> = Vec::new();
     for_each((&raw mut navigables).cast(), receive);
     navigables
 }
 
-fn rooted_navigable(root: &ForeignCellRoot) -> NavigableRef {
-    // SAFETY: The root was made from a navigable, and keeps it alive.
-    unsafe { NavigableRef::from_cell(root.cell()) }
+fn rooted_navigable(root: &ForeignCellRoot) -> RawNavigableRef {
+    // The root was made from a navigable, and keeps it alive.
+    root.cell()
 }
 
 /// https://html.spec.whatwg.org/multipage/browsing-the-web.html#make-document-unsalvageable
@@ -338,6 +339,11 @@ impl UnloadTimingRecipient {
         // SAFETY: The documents are live.
         unsafe { web_dom_document_unload_event_time(old_document, new_document.into()) }
     }
+}
+
+/// https://html.spec.whatwg.org/multipage/document-lifecycle.html#unload-a-document step 22
+fn should_copy_unload_timing(was_created_via_cross_origin_redirects: bool, same_origin: impl FnOnce() -> bool) -> bool {
+    !was_created_via_cross_origin_redirects && same_origin()
 }
 
 /// Can run script.
@@ -463,9 +469,9 @@ fn unload(
         // SAFETY: The document is live.
         let was_created_via_cross_origin_redirects =
             unsafe { web_dom_document_was_created_via_cross_origin_redirects(new_document) };
-        if !was_created_via_cross_origin_redirects
-            && document_origin(new_document.cell()).is_same_origin(&document_origin(old_document.cell()))
-        {
+        if should_copy_unload_timing(was_created_via_cross_origin_redirects, || {
+            document_origin(new_document.cell()).is_same_origin(&document_origin(old_document.cell()))
+        }) {
             new_document
                 .document_core()
                 .set_previous_document_unload_timing(DocumentUnloadTimingInfo {
@@ -495,7 +501,8 @@ pub unsafe extern "C" fn rust_html_unload_a_document(
     let (mut main_thread, old_document) = old_document.enter();
     let unload_timing_recipient = match new_document {
         Some(new_document) => {
-            let new_document = NodeRef::from_cell(new_document, &main_thread);
+            // SAFETY: A document that C++ passes is live.
+            let new_document = unsafe { NodeRef::from_cell(new_document, &main_thread) };
             Some(UnloadTimingRecipient::NewDocument(new_document))
         }
         None => NonNull::new(unload_of_replaced_document).map(UnloadTimingRecipient::UnloadOfReplacedDocument),
@@ -557,7 +564,7 @@ fn destroy(main_thread: &mut MainThread<'_>, document: NodeRef) {
     let garbage_navigable =
         node_navigable(document).filter(|_| !core.has_loading_flag(DocumentLoadingFlag::IsInitialAboutBlank));
     let document_becomes_garbage = garbage_navigable.is_some();
-    let page_becomes_garbage = garbage_navigable.is_some_and(|navigable| navigable.is_top_level_traversable());
+    let page_becomes_garbage = garbage_navigable.is_some_and(is_top_level_traversable);
 
     // 2. Abort document.
     abort(main_thread, document);
@@ -688,7 +695,7 @@ fn destroy_a_document_and_its_descendants(
     after_all_destruction: Option<AfterAllDestruction>,
 ) {
     // 1. If document is not fully active, then:
-    if !hooks::is_fully_active(main_thread, document) {
+    if !is_fully_active(document) {
         // 1. Let reason be a string from user-agent specific blocking reasons. If none apply, then let reason be
         //    "masked".
         // FIXME: user-agent specific blocking reasons.
@@ -766,9 +773,11 @@ fn destroy_a_document_and_its_descendants(
 }
 
 fn active_document_of(navigable: &ForeignCellRoot) -> Option<NodeRef> {
-    rooted_navigable(navigable)
-        .as_local()
-        .and_then(LocalNavigableRef::active_document)
+    let navigable = rooted_navigable(navigable);
+    if !is_local(navigable) {
+        return None;
+    }
+    navigable_active_document(navigable)
 }
 
 /// # Safety
@@ -891,26 +900,24 @@ fn abort_a_document_and_its_descendants(main_thread: &mut MainThread<'_>, docume
         //     that process, on the descendant's document, whose descendants that process aborts in turn; the
         //     salvageable state it finds does not come back here, and Ladybird keeps no document alive on it.
         let navigable = rooted_navigable(&descendant_navigable);
-        let Some(local_navigable) = navigable.as_local() else {
-            if navigable.parent().is_some_and(|parent| parent.as_local().is_some()) {
+        if !is_local(navigable) {
+            if parent_of(navigable).is_some_and(is_local) {
                 // SAFETY: The document and the navigable are live.
                 unsafe { web_html_request_remote_document_abort(document, navigable) };
             }
             continue;
-        };
+        }
 
-        let active_document = local_navigable
-            .active_document()
-            .expect("a descendant navigable has an active document");
+        let active_document =
+            navigable_active_document(navigable).expect("a descendant navigable has an active document");
         let document = root_document(document);
         queue_a_global_task(
             main_thread,
             active_document,
             TaskSource::NavigationAndTraversal,
             move |main_thread, _| {
-                let local_navigable = rooted_navigable(&descendant_navigable)
-                    .as_local()
-                    .expect("a local navigable stays one");
+                let local_navigable = rooted_navigable(&descendant_navigable);
+                assert!(is_local(local_navigable), "a local navigable stays one");
 
                 // NOTE: This is not in the spec but we need to abort ongoing navigations in all descendant navigables.
                 //       See https://github.com/whatwg/html/issues/9711
@@ -918,8 +925,7 @@ fn abort_a_document_and_its_descendants(main_thread: &mut MainThread<'_>, docume
                 unsafe { web_html_local_navigable_stop_ongoing_navigation(local_navigable) };
 
                 // 1. Abort descendantNavigable's active document.
-                let active_document = local_navigable
-                    .active_document()
+                let active_document = navigable_active_document(local_navigable)
                     .expect("the task only runs while the navigable has an active document");
                 abort(main_thread, active_document);
 
@@ -1030,4 +1036,16 @@ pub unsafe extern "C" fn rust_html_steps_to_fire_beforeunload(
 ) -> StepsToFireBeforeunloadResult {
     let (mut main_thread, document) = document.enter();
     steps_to_fire_beforeunload(&mut main_thread, document, unload_prompt_shown, check_id)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::should_copy_unload_timing;
+
+    #[test]
+    fn unload_timing_is_copied_only_for_same_origin_documents_without_cross_origin_redirects() {
+        assert!(should_copy_unload_timing(false, || true));
+        assert!(!should_copy_unload_timing(false, || false));
+        assert!(!should_copy_unload_timing(true, || panic!("must not check the origin")));
+    }
 }

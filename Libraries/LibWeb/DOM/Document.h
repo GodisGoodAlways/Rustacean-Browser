@@ -993,14 +993,12 @@ public:
     GC::Ptr<HTML::HTMLParser> active_parser() const;
 
     // https://html.spec.whatwg.org/multipage/dom.html#load-timing-info
-    RustFFI::DocumentLoadTimingInfo& load_timing_info() { return m_document_core.load_timing_info; }
-    RustFFI::DocumentLoadTimingInfo const& load_timing_info() const { return m_document_core.load_timing_info; }
-    void set_load_timing_info(RustFFI::DocumentLoadTimingInfo const& load_timing_info) { m_document_core.load_timing_info = load_timing_info; }
+    using LoadTimingInfo = decltype(RustFFI::DocumentCore::load_timing_info);
+    LoadTimingInfo& load_timing_info() { return m_document_core.load_timing_info; }
+    LoadTimingInfo const& load_timing_info() const { return m_document_core.load_timing_info; }
+    void set_load_timing_info(LoadTimingInfo const& load_timing_info) { m_document_core.load_timing_info = load_timing_info; }
 
     bool was_created_via_cross_origin_redirects() const { return m_was_created_via_cross_origin_redirects; }
-
-    GC::Ptr<NavigationTiming::PerformanceNavigationTiming> navigation_timing_entry() const { return m_navigation_timing_entry; }
-    void set_navigation_timing_entry(GC::Ref<NavigationTiming::PerformanceNavigationTiming> entry) { m_navigation_timing_entry = entry; }
 
     // Whether the user changed the value of a text control or the content of an editing host in this document, which
     // they would lose if the document were unloaded without asking them.
@@ -1289,7 +1287,8 @@ public:
     void set_needs_to_record_display_list();
     void set_needs_to_record_display_list_keeping_hit_test_items_on_screen();
 
-    RustFFI::StepsToFireBeforeunloadResult steps_to_fire_beforeunload(bool unload_prompt_shown, HTML::CrossProcessId check_id);
+    using BeforeunloadPromptResult = decltype(RustFFI::rust_html_steps_to_fire_beforeunload(nullptr, false, nullptr));
+    BeforeunloadPromptResult steps_to_fire_beforeunload(bool unload_prompt_shown, HTML::CrossProcessId check_id);
 
     bool has_active_view_transition() const;
     void perform_pending_transition_operations();

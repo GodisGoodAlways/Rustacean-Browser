@@ -172,8 +172,6 @@ impl WeakCppDocument {
     }
 }
 
-}
-
 /// The node document of the node.
 pub(crate) fn document_of(vm: &Vm, node: &NodeCell) -> CppDocument {
     // SAFETY: The node is live.

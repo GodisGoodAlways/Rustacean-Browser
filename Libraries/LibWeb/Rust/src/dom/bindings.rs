@@ -1124,7 +1124,7 @@ pub fn check_if_a_text_directive_can_be_scrolled(
     cx: impl OnMainThread,
     document: &NodeCell,
     initiator_origin: Option<&liburl_rust::origin::Origin>,
-    user_involvement: Option<html_navigable::UserNavigationInvolvement>,
+    user_involvement: Option<crate::html::navigable::UserNavigationInvolvement>,
 ) -> bool {
     let (mut main_thread, document) = main_thread_and_node(cx, document);
     fragment_scrolling::check_if_a_text_directive_can_be_scrolled(

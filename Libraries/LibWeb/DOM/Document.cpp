@@ -3916,7 +3916,7 @@ void Document::run_lifecycle_operation(RustFFI::DocumentLifecycleOperation opera
             m_active_refresh_timer->start();
         return;
     case ReportCompletelyFinishedLoading:
-        web_page_did_completely_load_document(*this);
+        page().did_completely_load_document(*this);
         navigable()->page().client().page_did_completely_finish_loading(navigable()->id(), *this);
         return;
     case TellObserversDocumentCompletelyLoaded:
@@ -3939,17 +3939,17 @@ void Document::run_lifecycle_operation(RustFFI::DocumentLifecycleOperation opera
         return;
 
     case ForciblyCloseAllEventSources:
-        HTML::forcibly_close_all_event_sources(relevant_settings_object());
+        HTML::relevant_window_or_worker_global_scope(*this).forcibly_close_all_event_sources();
         return;
     case ClearMapOfActiveTimers:
-        HTML::clear_map_of_active_timers(relevant_settings_object());
+        HTML::relevant_window_or_worker_global_scope(*this).clear_map_of_active_timers();
         return;
     case CloseConnections:
-        HTML::close_all_idb_connections(relevant_settings_object());
+        HTML::relevant_window_or_worker_global_scope(*this).close_all_idb_connections();
         web_rust_rtc_close_peer_connections(relevant_settings_object());
         return;
     case ClearObjectsWithPendingActivity:
-        HTML::clear_objects_with_pending_activity(relevant_settings_object());
+        HTML::relevant_window_or_worker_global_scope(*this).clear_objects_with_pending_activity();
         return;
     case RunUnloadingCleanupStepsOfOtherSpecifications:
         run_unloading_cleanup_steps_of_other_specifications();
@@ -3995,10 +3995,10 @@ void Document::run_lifecycle_operation(RustFFI::DocumentLifecycleOperation opera
         WebExtensions::document_stopped_being_active(*this);
 
         page().active_media_session_tracker().document_became_inactive(*this);
-        page().client().page_did_cancel_web_authentication_requests_of_document(id());
+        page().cancel_web_authentication_requests_of_document(id());
         return;
     case StopActivity:
-        web_page_abandon_notifications_of(*this);
+        page().notifications_document_destroyed(*this);
         if (auto find_in_page_session = m_page->find_in_page_session())
             web_page_find_in_page_forget_document(find_in_page_session.ptr(), this);
         stop_compositor_animation_timers();
@@ -4024,8 +4024,8 @@ void Document::run_lifecycle_operation(RustFFI::DocumentLifecycleOperation opera
         });
         return;
     case TellResizeObserversDocumentWasDestroyed:
-        if (m_resize_observers)
-            web_rust_document_resize_observers_document_was_destroyed(m_resize_observers.ptr());
+        if (m_document_core.resize_observers)
+            web_rust_document_resize_observers_document_was_destroyed(m_document_core.resize_observers.ptr());
         return;
     case ClearBrowsingContext:
         m_browsing_context = nullptr;
@@ -4040,7 +4040,6 @@ void Document::run_lifecycle_operation(RustFFI::DocumentLifecycleOperation opera
             // AD-HOC: A mouse interaction that began in this navigable holds input state outside the DOM, which goes
             //         away with the document it began in.
             page().navigable_document_destroyed({}, *navigable);
-            web_page_close_select_dropdown_of_destroyed_document(*this);
         }
         return;
     case RemoveFromOwnerSetsOfWorkers:
@@ -4126,9 +4125,9 @@ void Document::run_unloading_cleanup_steps_of_other_specifications()
 
 void Document::destroy_navigables_of_containers()
 {
-    for (auto navigable_container : HTML::all_navigable_containers()) {
-        if (&navigable_container->document() == this && HTML::content_navigable(*navigable_container)) {
-            auto& child_navigable = *HTML::content_navigable(*navigable_container);
+    for (auto navigable_container : HTML::NavigableContainer::all_instances()) {
+        if (&navigable_container->document() == this && navigable_container->content_navigable()) {
+            auto& child_navigable = *navigable_container->content_navigable();
             // The document's nested histories are kept for a later traversal back to it.
             page().client().page_did_destroy_child_frame(child_navigable.id(), {});
             child_navigable.set_has_been_destroyed();
@@ -4217,8 +4216,8 @@ void Document::report_container_state_of_child_navigables()
     // NB: Navigable containers in shadow trees have child navigables too.
     for_each_shadow_including_descendant([&](Node& node) {
         if (auto* container = as_if<HTML::NavigableContainer>(node)) {
-            if (auto content_navigable = HTML::content_navigable(*container))
-                page().client().page_did_change_navigable_container_state(content_navigable->id(), HTML::replicated_container_state(*container));
+            if (auto content_navigable = container->content_navigable())
+                page().client().page_did_change_navigable_container_state(content_navigable->id(), container->replicated_container_state());
         }
         return TraversalDecision::Continue;
     });
@@ -6721,7 +6720,8 @@ bool web_dom_document_answer_lifecycle_query(Node* document, DocumentLifecycleQu
 
 bool web_dom_document_make_disappear_all_web_sockets(Node* document)
 {
-    return HTML::make_disappear_all_web_sockets(as<Document>(*document).relevant_settings_object()) == HTML::AffectedAnyWebSockets::Yes;
+    auto& global_scope = HTML::relevant_window_or_worker_global_scope(as<Document>(*document));
+    return global_scope.make_disappear_all_web_sockets() == HTML::WindowOrWorkerGlobalScopeMixin::AffectedAnyWebSockets::Yes;
 }
 
 bool web_dom_document_cancel_navigation_fetch(Node* document)

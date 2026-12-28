@@ -16,6 +16,9 @@ use super::document_lifecycle::DocumentLifecycleOperation as Operation;
 use super::document_lifecycle::run;
 use super::event_loop::task::TaskSource;
 use super::event_loop::task::queue_a_global_task;
+use super::navigable::active_document;
+use super::navigable::container_of;
+use super::navigable::is_top_level_traversable;
 use super::navigable_container::content_navigable_completely_finished_loading;
 use super::navigable_container::node_navigable;
 use super::title::document_title;
@@ -43,14 +46,14 @@ fn make_active(main_thread: &mut MainThread<'_>, document: NodeRef) {
         // NB: A document whose title element was parsed before it became active, such as an error page made from
         //     inline content, hasn't reported its title yet. It's reported in a task, after the page has learned of
         //     the new active document, which resets the title it shows.
-        if navigable.is_top_level_traversable() {
+        if is_top_level_traversable(navigable) {
             queue_a_global_task(
                 main_thread,
                 document,
                 TaskSource::NavigationAndTraversal,
                 |main_thread, document| {
                     let is_shown_by_page = node_navigable(document).is_some_and(|navigable| {
-                        navigable.is_top_level_traversable() && navigable.active_document() == Some(document)
+                        is_top_level_traversable(navigable) && active_document(navigable) == Some(document)
                     });
                     if is_shown_by_page && !document_title(main_thread, document).is_empty() {
                         hooks::document_title_changed(main_thread, document);
@@ -110,7 +113,7 @@ pub(super) fn completely_finish_loading(main_thread: &mut MainThread<'_>, docume
     run(main_thread, document, Operation::StartActiveRefreshTimer);
 
     // 3. Let container be document's node navigable's container.
-    let container = navigable.container();
+    let container = container_of(navigable);
 
     // NB: The container runs steps 4 and 5 where its document is: here, or in the process hosting the parent's
     //     document, reached through the UI process, which mirrors that the document is completely loaded.
