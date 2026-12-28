@@ -300,6 +300,11 @@ void web_html_remote_navigable_for_each_child_navigable(void* navigable, void* c
         receive(context, child.ptr());
 }
 
+void web_html_local_navigable_reload(HTML::LocalNavigable* navigable)
+{
+    navigable->reload();
+}
+
 static_assert(to_underlying(NavigationHistoryBehavior::Auto) == to_underlying(Bindings::NavigationHistoryBehavior::Auto));
 static_assert(to_underlying(NavigationHistoryBehavior::Push) == to_underlying(Bindings::NavigationHistoryBehavior::Push));
 static_assert(to_underlying(NavigationHistoryBehavior::Replace) == to_underlying(Bindings::NavigationHistoryBehavior::Replace));

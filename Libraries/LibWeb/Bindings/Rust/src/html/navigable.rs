@@ -15,7 +15,7 @@ use crate::dom::document::CppDocument;
 unsafe extern "C" {
     fn web_html_navigable_container_document(navigable: *mut c_void) -> *mut c_void;
     fn web_html_navigable_is_top_level_traversable(navigable: *mut c_void) -> bool;
-    fn web_html_navigable_reload(navigable: *mut c_void);
+    fn web_html_local_navigable_reload(navigable: *mut c_void);
 }
 
 /// https://html.spec.whatwg.org/multipage/document-sequences.html#navigable
@@ -60,6 +60,6 @@ impl CppNavigable {
     /// https://html.spec.whatwg.org/multipage/browsing-the-web.html#reload
     pub(crate) fn reload(&self) {
         // SAFETY: The navigable is live.
-        unsafe { web_html_navigable_reload(self.0.as_ptr()) };
+        unsafe { web_html_local_navigable_reload(self.0.as_ptr()) };
     }
 }
