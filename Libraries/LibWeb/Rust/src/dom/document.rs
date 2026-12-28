@@ -650,6 +650,28 @@ pub extern "C" fn rust_dom_document_first_base_element_with_target(document: Ent
     document.document_core().first_base_element_with_target().into()
 }
 
+/// https://html.spec.whatwg.org/multipage/dom.html#cookie-averse-document-object
+pub(crate) fn is_cookie_averse(document: NodeRef) -> bool {
+    // A Document object that falls into one of the following conditions is a cookie-averse Document object:
+
+    // * A Document object whose browsing context is null.
+    if !document.document_core().has_browsing_context() {
+        return true;
+    }
+
+    // * A Document whose URL's scheme is not an HTTP(S) scheme.
+    let url = lend_document_url(document.cell());
+    // SAFETY: The document keeps its URL for the call.
+    let url = unsafe { url.borrow() };
+    !matches!(url.scheme(), "http" | "https")
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_dom_document_is_cookie_averse(document: EntryNode<'_>) -> bool {
+    let (_, document) = document.enter();
+    is_cookie_averse(document)
+}
+
 /// https://html.spec.whatwg.org/multipage/browsers.html#active-sandboxing-flag-set
 pub(crate) fn active_sandboxing_flag_set(document: NodeRef) -> SandboxingFlagSet {
     // SAFETY: The document is live.

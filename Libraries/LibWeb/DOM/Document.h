@@ -387,8 +387,10 @@ public:
     bool has_spelling_markers() const { return m_document_core.style_flags & RustFFI::DOCUMENT_STYLE_HAS_SPELLING_MARKERS; }
     bool editing_follows_caret() const { return m_document_core.style_flags & RustFFI::DOCUMENT_STYLE_EDITING_FOLLOWS_CARET; }
 
-    WebIDL::ExceptionOr<Utf16String> cookie();
-    WebIDL::ExceptionOr<void> set_cookie(Utf16View);
+    // The cookie-string for the document's URL for a "non-HTTP" API.
+    Utf16String cookie_string();
+    // Receives a set-cookie-string for the document's URL via a "non-HTTP" API.
+    void receive_set_cookie_string(Utf16View);
     bool is_cookie_averse() const;
 
     void set_cookie_version_index(Core::SharedVersionIndex cookie_version_index) { m_cookie_version_index = cookie_version_index; }
@@ -734,7 +736,7 @@ public:
     void report_finished_loading();
     void notify_of_readiness();
 
-    Utf16String last_modified() const;
+    Optional<AK::UnixDateTime> last_modified() const { return m_last_modified; }
 
     [[nodiscard]] GC::Ptr<HTML::Window> window() const { return m_document_core.window; }
 
@@ -992,9 +994,6 @@ public:
 
     // https://dom.spec.whatwg.org/#document-base-url-override
     void set_base_url_override(URL::URL const&);
-
-    Utf16String domain() const;
-    WebIDL::ExceptionOr<void> set_domain(Utf16View);
 
     // https://html.spec.whatwg.org/multipage/document-lifecycle.html#completely-loaded
     // https://html.spec.whatwg.org/multipage/document-lifecycle.html#completely-loaded
