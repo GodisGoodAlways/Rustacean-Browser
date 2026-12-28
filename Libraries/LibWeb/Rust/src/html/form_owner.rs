@@ -692,18 +692,6 @@ pub unsafe extern "C" fn rust_html_reposition_associated_elements_after_move(roo
     reposition_associated_elements_after_move(&mut main_thread, root);
 }
 
-/// Tells the form owner of `element` that whether `element` is a submit button may have changed, for C++.
-///
-/// # Safety
-///
-/// The element must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_submit_button_state_changed(element: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { main_thread_and_node(element) };
-    submit_button_state_changed(&mut main_thread, element);
-}
-
 pub(crate) fn form_associated_element_was_inserted(main_thread: &mut MainThread<'_>, element: NodeRef) {
     let document = element.document();
     let subtree_insertion = parent_of_inserted_subtree(document).map(|parent| SubtreeInsertion {

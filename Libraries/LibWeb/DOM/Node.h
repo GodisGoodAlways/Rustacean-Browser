@@ -92,7 +92,6 @@ enum class SetNeedsLayoutReason {
     X(CharacterDataReplaceData)                           \
     X(DetailsElementOpenedOrClosed)                       \
     X(HTMLImageElementUpdateTheImageData)                 \
-    X(HTMLInputElementTypeAttribute)                      \
     X(HTMLEmbedElementRepresentationChanged)              \
     X(HTMLObjectElementUpdateLayoutAndChildObjects)       \
     X(KeyframeEffect)                                     \

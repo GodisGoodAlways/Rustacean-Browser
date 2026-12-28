@@ -60,8 +60,6 @@ public:
 protected:
     FormAssociatedElement() = default;
     ~FormAssociatedElement() = default;
-
-    void submit_button_state_changed();
 };
 
 // NB: libweb_rust has these in the same order, see Rust/src/html/text_control.rs.

@@ -28,12 +28,6 @@ inline ReadonlySpan<GC::Member<DOM::Node>> form_associated_elements_in_tree_orde
     return { elements, count };
 }
 
-// Restyles the old and the new default button of the form and the element, whose :default state was was_default.
-inline void form_default_button_state_maybe_changed(HTMLFormElement& form, DOM::Element& element, bool was_default)
-{
-    DOM::RustFFI::rust_html_form_default_button_state_maybe_changed(&form, &element, was_default);
-}
-
 // https://html.spec.whatwg.org/multipage/forms.html#dom-form-item
 inline DOM::Element* form_item(HTMLFormElement const& form, WebIDL::UnsignedLong index)
 {
