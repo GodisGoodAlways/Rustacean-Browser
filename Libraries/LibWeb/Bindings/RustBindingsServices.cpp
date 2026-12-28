@@ -69,7 +69,6 @@ DOM::Document* web_bindings_window_associated_document(HTML::Window*);
 PageClient* web_bindings_window_page_client(HTML::Window*);
 bool web_bindings_window_pdf_viewer_supported(HTML::Window*);
 bool web_bindings_window_is_webdriver_active(HTML::Window*);
-MediaCapture::MediaDevices* web_bindings_window_media_devices(HTML::Window*);
 bool web_bindings_window_has_sticky_activation(HTML::Window*);
 bool web_bindings_window_has_transient_activation(HTML::Window*);
 void web_bindings_window_consume_user_activation(HTML::Window*);
@@ -122,7 +121,6 @@ URL::FFI::RustUrl web_bindings_document_url(DOM::Document*);
 HTML::PolicyContainer* web_bindings_document_policy_container(DOM::Document*);
 HTML::PolicyContainer* web_bindings_policy_container_clone(HTML::PolicyContainer const*);
 void web_bindings_policy_container_unref(HTML::PolicyContainer const*);
-bool web_paint_timing_has_dispatched_scroll_event(HTML::Window*);
 bool web_bindings_is_a_registrable_domain_suffix_of_or_is_equal_to(FlatPtr host_suffix_string, URL::FFI::FfiUrlHost const* original_host);
 HTML::WorkerGlobalScope* web_bindings_wrappable_as_worker_global_scope(Wrappable*);
 HTML::EnvironmentSettingsObject* web_bindings_principal_realm_settings_object(HostDefined*);
@@ -210,11 +208,6 @@ bool web_bindings_window_pdf_viewer_supported(HTML::Window* window)
 bool web_bindings_window_is_webdriver_active(HTML::Window* window)
 {
     return window->page().is_webdriver_active();
-}
-
-MediaCapture::MediaDevices* web_bindings_window_media_devices(HTML::Window* window)
-{
-    return window->media_devices().ptr();
 }
 
 bool web_bindings_window_has_sticky_activation(HTML::Window* window)
@@ -372,10 +365,6 @@ void web_bindings_policy_container_unref(HTML::PolicyContainer const* policy_con
     policy_container->unref();
 }
 
-bool web_paint_timing_has_dispatched_scroll_event(HTML::Window* window)
-{
-    return window->has_dispatched_scroll_event();
-}
 bool web_bindings_is_a_registrable_domain_suffix_of_or_is_equal_to(FlatPtr host_suffix_string, URL::FFI::FfiUrlHost const* original_host)
 {
     return DOM::is_a_registrable_domain_suffix_of_or_is_equal_to(Utf16String::from_raw(host_suffix_string), URL::RustIntegration::host_from_ffi(*original_host).value());
