@@ -10,6 +10,8 @@ use ak::Span;
 use libjs_rust::api::Trace;
 
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
+use crate::dom::document::CppDocument;
+use crate::html::window::UserActivationConsumption;
 
 /// Gamepad::ReceivedDualRumbleEffect.
 #[repr(C)]
@@ -38,6 +40,11 @@ type ReceiveRumbleEffects =
 
 unsafe extern "C" {
     fn web_page_client_id(page_client: *mut c_void) -> u64;
+    fn web_page_client_page_did_consume_user_activation(
+        page_client: *mut c_void,
+        consumption: UserActivationConsumption,
+    );
+    fn web_page_client_page_did_notify_about_user_activation(page_client: *mut c_void, document: *mut c_void);
     fn web_page_client_set_virtual_gamepad_button(page_client: *mut c_void, handle: u32, button: i32, down: bool);
     fn web_page_client_set_virtual_gamepad_axis(page_client: *mut c_void, handle: u32, axis: i32, value: i16);
     fn web_page_client_disconnect_virtual_gamepad(page_client: *mut c_void, handle: u32);
@@ -68,6 +75,16 @@ impl CppPageClient {
     pub(crate) fn id(&self) -> u64 {
         // SAFETY: The page client is live.
         unsafe { web_page_client_id(self.0.as_ptr()) }
+    }
+
+    pub(crate) fn page_did_consume_user_activation(&self, consumption: UserActivationConsumption) {
+        // SAFETY: The page client is live.
+        unsafe { web_page_client_page_did_consume_user_activation(self.0.as_ptr(), consumption) };
+    }
+
+    pub(crate) fn page_did_notify_about_user_activation(&self, document: &CppDocument) {
+        // SAFETY: The page client and the document are live.
+        unsafe { web_page_client_page_did_notify_about_user_activation(self.0.as_ptr(), document.as_ptr()) };
     }
 
     pub(crate) fn set_virtual_gamepad_button(&self, handle: u32, button: i32, down: bool) {

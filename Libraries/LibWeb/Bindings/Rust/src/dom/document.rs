@@ -81,7 +81,7 @@ use crate::html::html_all_collection::HTMLAllCollection;
 use crate::html::html_insertion::is_in_xml_document;
 use crate::html::location::Location;
 use crate::html::message_event::MessageEvent;
-use crate::html::navigable::CppNavigable;
+use crate::html::navigable::{CppNavigable, append_navigable};
 use crate::html::navigator::maximum_touch_points;
 use crate::html::policy_container::CppPolicyContainer;
 use crate::html::sanitizer::{ParseHTMLUnsafeOptions, SetHTMLOptions, SetHTMLUnsafeOptions};
@@ -132,6 +132,16 @@ unsafe extern "C" {
         origins: *mut c_void,
         on_origin: unsafe extern "C" fn(*mut c_void, *const FfiOrigin),
     ) -> bool;
+    fn web_bindings_document_ancestor_navigables(
+        document: *mut c_void,
+        navigables: *mut c_void,
+        on_navigable: unsafe extern "C" fn(*mut c_void, *mut c_void),
+    );
+    fn web_bindings_document_descendant_navigables(
+        document: *mut c_void,
+        navigables: *mut c_void,
+        on_navigable: unsafe extern "C" fn(*mut c_void, *mut c_void),
+    );
     fn web_bindings_document_window(document: *mut c_void) -> *mut c_void;
     fn web_bindings_document_is_allowed_to_use_feature(document: *mut c_void, feature: u8) -> bool;
     fn web_bindings_document_origin(
@@ -365,6 +375,24 @@ impl CppDocument {
                 });
             Gc::from_non_null(history.cast())
         }
+    }
+
+    /// https://html.spec.whatwg.org/multipage/document-sequences.html#ancestor-navigables
+    pub(crate) fn ancestor_navigables<'vm>(&self, vm: &'vm Vm) -> MarkedVec<'vm, CppNavigable> {
+        let navigables = MarkedVec::new(vm);
+        let list = (&raw const navigables).cast_mut().cast();
+        // SAFETY: The Document is live, and the list outlives the call.
+        unsafe { web_bindings_document_ancestor_navigables(self.0.as_ptr(), list, append_navigable) };
+        navigables
+    }
+
+    /// https://html.spec.whatwg.org/multipage/document-sequences.html#descendant-navigables
+    pub(crate) fn descendant_navigables<'vm>(&self, vm: &'vm Vm) -> MarkedVec<'vm, CppNavigable> {
+        let navigables = MarkedVec::new(vm);
+        let list = (&raw const navigables).cast_mut().cast();
+        // SAFETY: The Document is live, and the list outlives the call.
+        unsafe { web_bindings_document_descendant_navigables(self.0.as_ptr(), list, append_navigable) };
+        navigables
     }
 
     /// https://html.spec.whatwg.org/multipage/dom.html#concept-document-ancestor-origins-list

@@ -16,6 +16,7 @@
 #include <LibWeb/HTML/BrowsingContext.h>
 #include <LibWeb/HTML/DedicatedWorkerGlobalScope.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
+#include <LibWeb/HTML/Navigable.h>
 #include <LibWeb/HTML/Scripting/Agent.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/StructuredSerialize.h>
@@ -66,13 +67,9 @@ u8 web_navigator_compatibility_mode();
 bool web_bindings_settings_object_exposes_experimental_member(HTML::EnvironmentSettingsObject*, ReadonlyBytes name);
 void web_bindings_for_each_active_window(void* ctx, void (*on_window)(void*, HTML::Window*));
 DOM::Document* web_bindings_window_associated_document(HTML::Window*);
-PageClient* web_bindings_window_page_client(HTML::Window*);
+Page* web_bindings_window_page(HTML::Window*);
 bool web_bindings_window_pdf_viewer_supported(HTML::Window*);
 bool web_bindings_window_is_webdriver_active(HTML::Window*);
-bool web_bindings_window_has_sticky_activation(HTML::Window*);
-bool web_bindings_window_has_transient_activation(HTML::Window*);
-void web_bindings_window_consume_user_activation(HTML::Window*);
-void web_bindings_window_give_transient_activation(HTML::Window*);
 bool web_bindings_wrappable_is_dedicated_worker_global_scope(Wrappable*);
 void web_bindings_guess_mime_type_based_on_filename(u8 const* name, size_t name_length, void* ctx, void (*on_mime_type)(void*, u8 const*, size_t));
 
@@ -111,6 +108,8 @@ struct FfiFileSystemRequest {
 void web_bindings_file_system_request(HTML::EnvironmentSettingsObject*, FfiFileSystemRequest const*, FfiFileSystemResponse*, void* ctx, void (*on_child_name)(void*, u8 const*, size_t));
 bool web_bindings_wrappable_is_service_worker_global_scope(Wrappable*);
 bool web_bindings_document_internal_ancestor_origin_objects_list(DOM::Document*, void* origins, void (*on_origin)(void*, URL::FFI::FfiOrigin const*));
+void web_bindings_document_ancestor_navigables(DOM::Document*, void* navigables, void (*on_navigable)(void*, HTML::Navigable*));
+void web_bindings_document_descendant_navigables(DOM::Document*, void* navigables, void (*on_navigable)(void*, HTML::Navigable*));
 HTML::Window* web_bindings_document_window(DOM::Document*);
 bool web_bindings_document_is_allowed_to_use_feature(DOM::Document*, u8 feature);
 void web_bindings_document_origin(DOM::Document*, void* origin, void (*on_origin)(void*, URL::FFI::FfiOrigin const*));
@@ -195,9 +194,9 @@ DOM::Document* web_bindings_window_associated_document(HTML::Window* window)
     return &window->associated_document();
 }
 
-PageClient* web_bindings_window_page_client(HTML::Window* window)
+Page* web_bindings_window_page(HTML::Window* window)
 {
-    return &window->page().client();
+    return &window->page();
 }
 
 bool web_bindings_window_pdf_viewer_supported(HTML::Window* window)
@@ -208,27 +207,6 @@ bool web_bindings_window_pdf_viewer_supported(HTML::Window* window)
 bool web_bindings_window_is_webdriver_active(HTML::Window* window)
 {
     return window->page().is_webdriver_active();
-}
-
-bool web_bindings_window_has_sticky_activation(HTML::Window* window)
-{
-    return window->has_sticky_activation();
-}
-
-bool web_bindings_window_has_transient_activation(HTML::Window* window)
-{
-    return window->has_transient_activation();
-}
-
-void web_bindings_window_consume_user_activation(HTML::Window* window)
-{
-    window->consume_user_activation();
-}
-
-void web_bindings_window_give_transient_activation(HTML::Window* window)
-{
-    window->set_last_activation_timestamp(HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(*window)));
-    window->set_has_sticky_activation(true);
 }
 
 bool web_bindings_wrappable_is_dedicated_worker_global_scope(Wrappable* wrappable)
@@ -301,6 +279,18 @@ bool web_bindings_document_internal_ancestor_origin_objects_list(DOM::Document* 
     for (auto const& origin : *list)
         URL::RustIntegration::lend_origin_to_ffi(origin, [&](auto const& ffi_origin) { on_origin(origins, &ffi_origin); });
     return true;
+}
+
+void web_bindings_document_ancestor_navigables(DOM::Document* document, void* navigables, void (*on_navigable)(void*, HTML::Navigable*))
+{
+    for (auto navigable : document->ancestor_navigables())
+        on_navigable(navigables, navigable.ptr());
+}
+
+void web_bindings_document_descendant_navigables(DOM::Document* document, void* navigables, void (*on_navigable)(void*, HTML::Navigable*))
+{
+    for (auto const& navigable : document->descendant_navigables())
+        on_navigable(navigables, navigable.ptr());
 }
 
 HTML::Window* web_bindings_document_window(DOM::Document* document)

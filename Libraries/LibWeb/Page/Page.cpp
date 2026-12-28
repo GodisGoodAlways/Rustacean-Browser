@@ -3248,8 +3248,15 @@ void web_page_schedule_translation_rescan(DOM::Node const* node);
 size_t web_page_client_make_request_for_testing(HTML::Window& window, ReadonlyBytes action, ReadonlySpan<size_t> arguments);
 void web_page_client_request_extension_change_for_testing(HTML::Window& window, size_t action, size_t argument, GC::Cell& cell, void (*on_answer)(GC::Cell*, size_t answer));
 
+// Called by Bindings/Rust/src/page/page.rs.
+PageClient* web_page_client(Page&);
+void web_page_prepare_canvas_contexts_for_compositing(Page&);
+void web_page_hosted_navigables(Page const&, void* navigables, void (*on_navigable)(void*, HTML::Navigable*));
+
 // Called by Bindings/Rust/src/page/page_client.rs.
 u64 web_page_client_id(PageClient const&);
+void web_page_client_page_did_consume_user_activation(PageClient&, HTML::UserActivationConsumption);
+void web_page_client_page_did_notify_about_user_activation(PageClient&, DOM::Document const&);
 void web_page_client_set_virtual_gamepad_button(PageClient&, Gamepad::GamepadHandle, i32 button, bool down);
 void web_page_client_set_virtual_gamepad_axis(PageClient&, Gamepad::GamepadHandle, i32 axis, i16 value);
 void web_page_client_disconnect_virtual_gamepad(PageClient&, Gamepad::GamepadHandle);
@@ -3312,9 +3319,35 @@ void DOM::RustFFI::web_page_client_did_leave_tooltip_area(void* page_client)
     static_cast<PageClient*>(page_client)->page_did_leave_tooltip_area();
 }
 
+PageClient* web_page_client(Page& page)
+{
+    return &page.client();
+}
+
+void web_page_prepare_canvas_contexts_for_compositing(Page& page)
+{
+    page.prepare_canvas_contexts_for_compositing();
+}
+
+void web_page_hosted_navigables(Page const& page, void* navigables, void (*on_navigable)(void*, HTML::Navigable*))
+{
+    for (auto const& navigable : page.hosted_navigables())
+        on_navigable(navigables, navigable.ptr());
+}
+
 u64 web_page_client_id(PageClient const& page_client)
 {
     return page_client.id().value();
+}
+
+void web_page_client_page_did_consume_user_activation(PageClient& page_client, HTML::UserActivationConsumption consumption)
+{
+    page_client.page_did_consume_user_activation(consumption);
+}
+
+void web_page_client_page_did_notify_about_user_activation(PageClient& page_client, DOM::Document const& document)
+{
+    page_client.page_did_notify_about_user_activation(document.id());
 }
 
 void web_page_client_set_virtual_gamepad_button(PageClient& page_client, Gamepad::GamepadHandle handle, i32 button, bool down)

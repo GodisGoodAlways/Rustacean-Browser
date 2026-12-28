@@ -7,5 +7,7 @@
 //! What a tab does across the documents that one process hosts of it, for Page/Page.cpp.
 
 mod find_in_page;
+#[expect(clippy::module_inception, reason = "it mirrors Page/Page.h")]
+pub(crate) mod page;
 pub(crate) mod page_client;
 pub(crate) mod pointers;
