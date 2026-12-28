@@ -187,7 +187,7 @@ TEST_CASE(browser_is_not_terminable_and_can_be_copied)
     EXPECT(!button->isEnabled());
     EXPECT_EQ(processes->topLevelItemCount(), 1);
     auto* browser = processes->topLevelItem(0);
-    EXPECT_EQ(browser->text(0), QString("ladybird"));
+    EXPECT_EQ(browser->text(0), QString("rustacean"));
     processes->setCurrentItem(browser);
     EXPECT(!button->isEnabled());
     bool inspected_menu = false;
