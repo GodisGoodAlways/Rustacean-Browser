@@ -300,6 +300,16 @@ void web_html_navigable_active_document_origin(void* navigable, void* context, R
         URL::RustIntegration::lend_origin_to_ffi(*origin, [&](auto const& ffi_origin) { receive(context, &ffi_origin); });
 }
 
+bool web_html_navigable_is_local(void* navigable)
+{
+    return static_cast<HTML::Navigable*>(navigable)->is_local_navigable();
+}
+
+Node* web_html_navigable_currently_focused_area_shown_by_focused_navigable(void* navigable)
+{
+    return static_cast<HTML::Navigable*>(navigable)->currently_focused_area_shown_by_focused_navigable().ptr();
+}
+
 u32 web_html_navigable_active_document_sandboxing_flag_set(void* navigable)
 {
     return to_underlying(static_cast<HTML::Navigable*>(navigable)->active_document_sandboxing_flag_set());

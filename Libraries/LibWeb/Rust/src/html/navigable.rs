@@ -52,6 +52,14 @@ unsafe extern "C" {
         context: *mut c_void,
         receive: ReceiveLentValue,
     );
+    /// The active document of `navigable`, or null where it has none or another process hosts it.
+    fn web_html_content_navigable_active_document(navigable: NonNull<c_void>) -> RawNullableNodeRef;
+    /// Whether `navigable`, an HTML::Navigable, is an HTML::LocalNavigable.
+    fn web_html_navigable_is_local(navigable: NonNull<c_void>) -> bool;
+    /// The currently focused area that the focused navigable of the page shows below `navigable`, or null.
+    fn web_html_navigable_currently_focused_area_shown_by_focused_navigable(
+        navigable: NonNull<c_void>,
+    ) -> RawNullableNodeRef;
     /// The bits of the active sandboxing flag set of the active document of `navigable`.
     fn web_html_navigable_active_document_sandboxing_flag_set(navigable: NonNull<c_void>) -> u32;
     /// The one permitted sandboxed navigator of the active browsing context of `navigable`, an HTML::Navigable, or null.
@@ -194,7 +202,7 @@ pub(crate) fn inclusive_ancestors(navigable: NonNull<c_void>) -> impl Iterator<I
     core::iter::successors(Some(navigable), |&navigable| core_of(navigable).parent.0.get())
 }
 
-fn is_ancestor_of(navigable: NonNull<c_void>, other: NonNull<c_void>) -> bool {
+pub(crate) fn is_ancestor_of(navigable: NonNull<c_void>, other: NonNull<c_void>) -> bool {
     inclusive_ancestors(other).skip(1).any(|ancestor| ancestor == navigable)
 }
 
@@ -236,6 +244,21 @@ pub(crate) fn active_document_origin(navigable: NonNull<c_void>) -> Option<Origi
 pub(crate) fn active_document_sandboxing_flag_set(navigable: NonNull<c_void>) -> SandboxingFlagSet {
     // SAFETY: The navigable is live.
     SandboxingFlagSet::from_bits(unsafe { web_html_navigable_active_document_sandboxing_flag_set(navigable) })
+}
+
+pub(crate) fn is_local(navigable: NonNull<c_void>) -> bool {
+    // SAFETY: The navigable is live.
+    unsafe { web_html_navigable_is_local(navigable) }
+}
+
+pub(crate) fn active_document(navigable: NonNull<c_void>) -> Option<NodeRef> {
+    // SAFETY: The navigable is live, and the document keeps it alive.
+    unsafe { web_html_content_navigable_active_document(navigable) }.into()
+}
+
+pub(crate) fn currently_focused_area_shown_by_focused_navigable(navigable: NonNull<c_void>) -> Option<NodeRef> {
+    // SAFETY: The navigable is live, and the document of the focused area keeps it alive.
+    unsafe { web_html_navigable_currently_focused_area_shown_by_focused_navigable(navigable) }.into()
 }
 
 /// https://html.spec.whatwg.org/multipage/document-sequences.html#nav-top
