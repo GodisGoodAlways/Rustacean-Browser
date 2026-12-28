@@ -1046,9 +1046,8 @@ DOM::RustFFI::EventResult EventHandler::key_input_step(EventHandler* handler, DO
         if (!DOM::RustFFI::rust_html_has_text_fragment_ranges(document))
             return DOM::RustFFI::EventResult::Accepted;
         DOM::RustFFI::rust_html_dismiss_text_fragment_indication(document);
-        document->set_needs_repaint(Badge<EventHandler> {});
+        as<DOM::Document>(*document).set_needs_repaint(Badge<EventHandler> {});
         return DOM::RustFFI::EventResult::Handled;
-    }
     }
     VERIFY_NOT_REACHED();
 }

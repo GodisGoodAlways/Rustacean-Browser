@@ -80,10 +80,9 @@ use crate::html::html_all_collection::HTMLAllCollection;
 use crate::html::html_insertion::is_in_xml_document;
 use crate::html::location::Location;
 use crate::html::message_event::MessageEvent;
-use crate::html::navigable::{CppNavigable, marked_navigables};
+use crate::html::navigable::CppNavigable;
 use crate::html::navigator::maximum_touch_points;
 use crate::html::policy_container::CppPolicyContainer;
-use crate::html::storage::{Storage, StorageType};
 use crate::html::sanitizer::{ParseHTMLUnsafeOptions, SetHTMLOptions, SetHTMLUnsafeOptions};
 use crate::html::sanitizer_configuration::{
     SanitizerConfiguration, SanitizerOptions, get_a_sanitizer_config_from_options,
@@ -198,13 +197,6 @@ pub(crate) struct DocumentLoadTimingInfo {
 pub(crate) struct DocumentUnloadTimingInfo {
     pub(crate) unload_event_start_time: f64,
     pub(crate) unload_event_end_time: f64,
-}
-
-fn storage_holder_cell(storage_type: StorageType) -> DocumentCell {
-    match storage_type {
-        StorageType::Local => DocumentCell::LocalStorageHolder,
-        StorageType::Session => DocumentCell::SessionStorageHolder,
-    }
 }
 
 /// The node document of the node.
@@ -363,30 +355,6 @@ impl CppDocument {
             .map(|navigable| unsafe { CppNavigable::from_raw(navigable.as_ptr()) })
     }
 
-    /// https://html.spec.whatwg.org/multipage/document-sequences.html#ancestor-navigables
-    pub(crate) fn ancestor_navigables<'vm>(&self, vm: &'vm Vm) -> MarkedVec<'vm, CppNavigable> {
-        // SAFETY: The bindings run on the main thread.
-        let cx = unsafe { OnMainThreadByContract::new() };
-        marked_navigables(vm, &dom_bindings::document_ancestor_navigables(cx, self.cell()))
-    }
-
-    /// https://html.spec.whatwg.org/multipage/document-sequences.html#descendant-navigables
-    pub(crate) fn descendant_navigables<'vm>(&self, vm: &'vm Vm) -> MarkedVec<'vm, CppNavigable> {
-        // SAFETY: The bindings run on the main thread.
-        let cx = unsafe { OnMainThreadByContract::new() };
-        marked_navigables(vm, &dom_bindings::document_descendant_navigables(cx, self.cell()))
-    }
-
-    /// https://html.spec.whatwg.org/multipage/document-sequences.html#document-tree-child-navigables
-    pub(crate) fn document_tree_child_navigables<'vm>(&self, vm: &'vm Vm) -> MarkedVec<'vm, CppNavigable> {
-        // SAFETY: The bindings run on the main thread.
-        let cx = unsafe { OnMainThreadByContract::new() };
-        marked_navigables(
-            vm,
-            &dom_bindings::document_document_tree_child_navigables(cx, self.cell()),
-        )
-    }
-
     /// # Safety
     ///
     /// `T` must be the class of the cell that `which` names.
@@ -424,30 +392,6 @@ impl CppDocument {
                 });
             Gc::from_non_null(history.cast())
         }
-    }
-
-    /// https://html.spec.whatwg.org/multipage/webstorage.html#local-storage-holder
-    /// https://html.spec.whatwg.org/multipage/webstorage.html#session-storage-holder
-    pub(crate) fn storage_holder(&self, storage_type: StorageType) -> Option<Ref<Storage>> {
-        // SAFETY: The storage holders are Storage objects.
-        unsafe { self.embedder_cell(storage_holder_cell(storage_type)) }
-    }
-
-    pub(crate) fn set_storage_holder(&self, storage_type: StorageType, storage: Ref<Storage>) {
-        // SAFETY: The storage holders are Storage objects.
-        unsafe { self.set_embedder_cell(storage_holder_cell(storage_type), storage) };
-    }
-
-    /// https://html.spec.whatwg.org/multipage/document-lifecycle.html#unload-counter
-    pub(crate) fn unload_counter(&self) -> u32 {
-        // SAFETY: The Document is used on the main thread.
-        dom_bindings::document_unload_counter(unsafe { OnMainThreadByContract::new() }, self.cell())
-    }
-
-    /// https://html.spec.whatwg.org/multipage/browsing-the-web.html#snapshotting-source-snapshot-params
-    pub(crate) fn snapshot_source_snapshot_params(&self) -> SourceSnapshotParams {
-        // SAFETY: The Document is used on the main thread.
-        snapshot_source_snapshot_params(unsafe { OnMainThreadByContract::new() }, self.cell())
     }
 
     /// https://html.spec.whatwg.org/multipage/dom.html#concept-document-ancestor-origins-list
@@ -518,12 +462,6 @@ impl CppDocument {
     pub(crate) fn encoding_parse_url(&self, url: &Utf16String) -> Option<Url> {
         // SAFETY: The document is accessed on the main thread.
         dom_bindings::encoding_parse_url(unsafe { OnMainThreadByContract::new() }, self.cell(), url.as_units())
-    }
-
-    /// https://html.spec.whatwg.org/multipage/dom.html#dom-document-referrer
-    pub(crate) fn referrer(&self) -> Utf16String {
-        // SAFETY: A Document is only used on the main thread.
-        dom_bindings::document_referrer(unsafe { OnMainThreadByContract::new() }, self.cell())
     }
 
     /// https://html.spec.whatwg.org/multipage/webappapis.html#relevant-settings-object

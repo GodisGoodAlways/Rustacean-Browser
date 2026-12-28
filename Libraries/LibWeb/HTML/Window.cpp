@@ -656,7 +656,7 @@ void Window::run_activation_notification_steps(DOM::Document& document)
 
     // 3. Extend windows with the active window of each of document's ancestor navigables.
     for (auto& ancestor : document.ancestor_navigables()) {
-        if (auto window = active_window_of_hosted_navigable(ancestor))
+        if (auto window = active_window_of_hosted_navigable(*ancestor))
             windows.append(*window);
     }
 

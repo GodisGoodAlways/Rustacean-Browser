@@ -395,6 +395,7 @@ public:
     void set_cookie_version_index(Core::SharedVersionIndex cookie_version_index) { m_cookie_version_index = cookie_version_index; }
     void reset_cookie_version() { m_cookie_version = Core::INVALID_SHARED_VERSION; }
 
+    Utf16String const& referrer() const { return m_document_core.referrer; }
     void set_referrer(Utf16String);
 
     void set_url(URL::URL const& url);
@@ -1344,6 +1345,12 @@ public:
     bool has_command_overrides() const { return m_document_core.editing_flags & RustFFI::DOCUMENT_EDITING_HAS_COMMAND_OVERRIDES; }
 
     GC::Ptr<DOM::Document> container_document() const;
+
+    GC::Ptr<HTML::Storage> session_storage_holder() const;
+    void set_session_storage_holder(GC::Ptr<HTML::Storage> storage);
+
+    GC::Ptr<HTML::Storage> local_storage_holder() const;
+    void set_local_storage_holder(GC::Ptr<HTML::Storage> storage);
 
     // https:// html.spec.whatwg.org/multipage/dom.html#render-blocked
     [[nodiscard]] bool is_render_blocked() const;

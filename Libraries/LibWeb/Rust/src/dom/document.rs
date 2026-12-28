@@ -830,14 +830,34 @@ fn compute_is_fully_active(document: NodeRef) -> bool {
 
     // NB: The container document is the parent navigable's active document. Asking the parent navigable lets a parent
     //     hosted in another process answer from its replicated state.
-    is_top_level_traversable(navigable)
-        || parent_of(navigable).is_some_and(active_document_is_fully_active)
+    is_top_level_traversable(navigable) || parent_of(navigable).is_some_and(active_document_is_fully_active)
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_dom_document_is_fully_active(document: EntryNode<'_>) -> bool {
     let (_, document) = document.enter();
     is_fully_active(document)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_dom_document_storage_holder(document: EntryNode<'_>, is_session: bool) -> *mut c_void {
+    let (_, document) = document.enter();
+    document
+        .document_core()
+        .storage_holder(is_session)
+        .map_or(core::ptr::null_mut(), NonNull::as_ptr)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_dom_document_set_storage_holder(
+    document: EntryNode<'_>,
+    is_session: bool,
+    storage: *mut c_void,
+) {
+    let (_, document) = document.enter();
+    document
+        .document_core()
+        .set_storage_holder(is_session, NonNull::new(storage));
 }
 
 /// https://html.spec.whatwg.org/multipage/document-sequences.html#node-navigable
@@ -989,8 +1009,7 @@ pub(crate) fn document_tree_child_navigables(document: NodeRef) -> Vec<ForeignCe
         let index = navigables
             .iter()
             .position(|navigable| {
-                let container = container_of(rooted_navigable(navigable))
-                    .expect("a content navigable has a container");
+                let container = container_of(rooted_navigable(navigable)).expect("a content navigable has a container");
                 is_before(navigable_container, container)
             })
             .unwrap_or(navigables.len());

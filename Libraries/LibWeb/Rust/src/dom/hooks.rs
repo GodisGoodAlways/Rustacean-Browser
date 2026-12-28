@@ -479,9 +479,6 @@ pub struct ElementStepHooks {
     pub invalidate_style_after_validity_change: unsafe extern "C" fn(element: RawNodeRef),
     /// See [`invalidate_style_after_form_control_left`].
     pub invalidate_style_after_form_control_left: unsafe extern "C" fn(old_parent: RawNodeRef),
-    /// See [`set_associated_shadow_host_pseudo_element`].
-    pub set_associated_shadow_host_pseudo_element:
-        unsafe extern "C" fn(element: RawNodeRef, pseudo_element: ShadowHostPseudoElement),
     /// See [`input_step`].
     pub input_step:
         unsafe extern "C" fn(input: RawNodeRef, step: InputStep, flag: bool, other: RawNullableNodeRef) -> bool,
@@ -1011,40 +1008,6 @@ pub(crate) fn invalidate_style_after_form_control_left(main_thread: &mut MainThr
             .element_steps
             .invalidate_style_after_form_control_left)(old_parent)
     };
-}
-
-/// A pseudo-element of a shadow host that an element of its internal shadow tree can be, see
-/// [`set_associated_shadow_host_pseudo_element`].
-#[repr(u8)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ShadowHostPseudoElement {
-    Placeholder,
-    WebkitSearchCancelButton,
-    WebkitColorSwatchWrapper,
-    ColorSwatch,
-    SliderTrack,
-    SliderFill,
-    SliderThumb,
-    FileSelectorButton,
-    DetailsContent,
-}
-
-/// Makes `element`, an element of the internal shadow tree of its shadow host, the element of `pseudo_element` of that
-/// host.
-///
-/// Runs no script, and leaves the tree as it is.
-#[inline]
-pub(crate) fn set_associated_shadow_host_pseudo_element(
-    main_thread: &mut MainThread<'_>,
-    element: NodeRef,
-    pseudo_element: ShadowHostPseudoElement,
-) {
-    // SAFETY: The callback is called on the main thread with a live element.
-    unsafe {
-        (hooks(main_thread)
-            .element_steps
-            .set_associated_shadow_host_pseudo_element)(element, pseudo_element);
-    }
 }
 
 /// A step that C++ takes for an input element, whose user interface C++ keeps, see [`input_step`].
@@ -2923,7 +2886,6 @@ pub(crate) fn enforce_meta_content_security_policy(
     // SAFETY: The callback is called on the main thread with a live document and a live string.
     unsafe { (hooks(main_thread).element_steps.enforce_meta_content_security_policy)(document, input.raw_identity()) }
 }
-
 
 /// Tells the pointers of the page that nodes left `old_parent`, which they may have been over.
 ///

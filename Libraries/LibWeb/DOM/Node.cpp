@@ -1508,34 +1508,6 @@ public:
         document.report_container_state_of_child_navigables();
     }
 
-    static void set_associated_shadow_host_pseudo_element(Node* element, RustFFI::ShadowHostPseudoElement pseudo_element)
-    {
-        auto pseudo = [&] {
-            switch (pseudo_element) {
-            case RustFFI::ShadowHostPseudoElement::Placeholder:
-                return CSS::PseudoElement::Placeholder;
-            case RustFFI::ShadowHostPseudoElement::WebkitSearchCancelButton:
-                return CSS::PseudoElement::WebkitSearchCancelButton;
-            case RustFFI::ShadowHostPseudoElement::WebkitColorSwatchWrapper:
-                return CSS::PseudoElement::WebkitColorSwatchWrapper;
-            case RustFFI::ShadowHostPseudoElement::ColorSwatch:
-                return CSS::PseudoElement::ColorSwatch;
-            case RustFFI::ShadowHostPseudoElement::SliderTrack:
-                return CSS::PseudoElement::SliderTrack;
-            case RustFFI::ShadowHostPseudoElement::SliderFill:
-                return CSS::PseudoElement::SliderFill;
-            case RustFFI::ShadowHostPseudoElement::SliderThumb:
-                return CSS::PseudoElement::SliderThumb;
-            case RustFFI::ShadowHostPseudoElement::FileSelectorButton:
-                return CSS::PseudoElement::FileSelectorButton;
-            case RustFFI::ShadowHostPseudoElement::DetailsContent:
-                return CSS::PseudoElement::DetailsContent;
-            }
-            VERIFY_NOT_REACHED();
-        }();
-        as<Element>(*element).set_associated_shadow_host_pseudo_element(pseudo);
-    }
-
     static void disabled_state_may_have_changed(Node* element)
     {
         auto& html_element = as<HTML::HTMLElement>(*element);
@@ -2322,7 +2294,6 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .repaint_images_associated_with_area = RustDOMHooks::repaint_images_associated_with_area,
         .invalidate_style_after_validity_change = [](Node* element) { CSS::StyleEngineFFI::style_engine_invalidate_after_validity_change(element); },
         .invalidate_style_after_form_control_left = [](Node* parent) { CSS::StyleEngineFFI::style_engine_invalidate_after_form_control_left(parent); },
-        .set_associated_shadow_host_pseudo_element = RustDOMHooks::set_associated_shadow_host_pseudo_element,
         .input_step = RustDOMHooks::input_step,
         .format_date_time_parts = HTML::format_date_time_parts,
         .text_control_step = RustDOMHooks::text_control_step,

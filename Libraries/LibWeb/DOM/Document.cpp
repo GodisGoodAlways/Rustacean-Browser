@@ -1389,7 +1389,7 @@ void Document::store_url(URL::URL url)
 
 bool RustFFI::web_dom_document_base_is_blocked(Node* document, URL::FFI::RustUrl const* base)
 {
-    return ContentSecurityPolicy::base_is_blocked_for_document(url_from_rust(*base), as<Document>(*document));
+    return ContentSecurityPolicy::is_base_allowed_for_document(url_from_rust(*base), as<Document>(*document)) == ContentSecurityPolicy::Directives::Directive::Result::Blocked;
 }
 
 u32 RustFFI::web_dom_document_active_sandboxing_flag_set(Node* document)
@@ -3399,6 +3399,26 @@ void Document::set_referrer(Utf16String referrer)
     m_document_core.referrer = move(referrer);
 }
 
+GC::Ptr<HTML::Storage> Document::session_storage_holder() const
+{
+    return GC::Ptr<HTML::Storage> { static_cast<HTML::Storage*>(RustFFI::rust_dom_document_storage_holder(this, true)) };
+}
+
+void Document::set_session_storage_holder(GC::Ptr<HTML::Storage> storage)
+{
+    RustFFI::rust_dom_document_set_storage_holder(this, true, storage.ptr());
+}
+
+GC::Ptr<HTML::Storage> Document::local_storage_holder() const
+{
+    return GC::Ptr<HTML::Storage> { static_cast<HTML::Storage*>(RustFFI::rust_dom_document_storage_holder(this, false)) };
+}
+
+void Document::set_local_storage_holder(GC::Ptr<HTML::Storage> storage)
+{
+    RustFFI::rust_dom_document_set_storage_holder(this, false, storage.ptr());
+}
+
 // https://html.spec.whatwg.org/multipage/document-sequences.html#fully-active
 bool Document::is_fully_active() const
 {
@@ -4952,7 +4972,7 @@ void Document::restore_the_history_object_state(NonnullRefPtr<HTML::SessionHisto
     // 2. Let state be StructuredDeserialize(entry's classic history API state, targetRealm). If this throws an exception, catch it and let state be null.
     // 3. Set document's history object's state to state.
     // NB: The Rust bindings of History do these steps.
-    history().restore_state(entry->classic_history_api_state(), *this);
+    history()->restore_state(entry->classic_history_api_state(), *this);
 }
 
 // The longest that a document waits for the embedder to release its held parser start.
@@ -7183,6 +7203,7 @@ void web_dom_document_set_navigation_id_for_webdriver_bidi_for_open(Document*);
 void web_html_navigable_inform_the_navigation_api_about_aborting_navigation(HTML::LocalNavigable*);
 bool web_html_navigable_ongoing_navigation_is_navigation_id(HTML::LocalNavigable const*);
 void web_html_navigable_stop_loading(HTML::LocalNavigable*);
+void web_dom_document_node_navigable_changed(Node*, void*, void*);
 }
 
 // NB: The entry global object's associated Document. The entry global object is the global object of the entry

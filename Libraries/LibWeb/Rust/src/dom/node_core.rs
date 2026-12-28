@@ -1071,6 +1071,7 @@ impl DocumentCore {
     }
 
     /// https://dom.spec.whatwg.org/#concept-document-encoding
+    #[cfg_attr(test, allow(dead_code))]
     pub(crate) fn set_encoding(&self, encoding: ak::Utf16String) {
         // SAFETY: The field holds a live AK::Optional<AK::Utf16String>, whose code units nothing borrows across a write.
         drop(unsafe { self.encoding.replace(Some(encoding)) });
@@ -1084,6 +1085,28 @@ impl DocumentCore {
 
     pub(crate) fn last_modified(&self) -> Option<i64> {
         self.has_last_modified.get().then(|| self.last_modified.get())
+    }
+
+    pub(crate) fn storage_holder(&self, session: bool) -> Option<NonNull<core::ffi::c_void>> {
+        (if session {
+            &self.session_storage_holder
+        } else {
+            &self.local_storage_holder
+        })
+        .get()
+    }
+
+    pub(crate) fn set_storage_holder(&self, session: bool, cell: Option<NonNull<core::ffi::c_void>>) {
+        let holder = if session {
+            &self.session_storage_holder
+        } else {
+            &self.local_storage_holder
+        };
+        if let Some(cell) = cell {
+            holder.set(cell);
+        } else {
+            holder.clear();
+        }
     }
 
     pub(crate) fn cell(&self, which: DocumentCell) -> Option<NonNull<core::ffi::c_void>> {
@@ -1377,13 +1400,6 @@ impl DocumentCore {
         self.full_activity_epoch.set(epoch);
     }
 
-    pub(crate) fn increment_unload_counter(&self) {
-        self.unload_counter.set(self.unload_counter.get() + 1);
-    }
-
-    pub(crate) fn decrement_unload_counter(&self) {
-        self.unload_counter.set(self.unload_counter.get() - 1);
-    }
     /// How deeply calls of document.write() on the document nest.
     #[inline(always)]
     pub(crate) fn document_write_depth(&self) -> &Cell<u8> {

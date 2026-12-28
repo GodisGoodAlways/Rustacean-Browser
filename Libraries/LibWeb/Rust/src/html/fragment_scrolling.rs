@@ -628,7 +628,8 @@ fn run_the_ancestor_revealing_algorithm(main_thread: &mut MainThread<'_>, target
                 }
 
                 // 5. Remove the hidden attribute from ancestorToReveal.
-                let hidden = const { BorrowedString::constant("hidden") };
+                // SAFETY: The literal names an interned fly string, which lives for the whole process.
+                let hidden = unsafe { BorrowedString::from_raw(ak::fly_string_raw!("hidden")) };
                 crate::dom::attributes::remove_an_attribute_by_name(main_thread, ancestor_to_reveal, hidden);
             }
             // 3. Otherwise:
@@ -642,8 +643,12 @@ fn run_the_ancestor_revealing_algorithm(main_thread: &mut MainThread<'_>, target
                 }
 
                 // 3. Set ancestorToReveal's open attribute to the empty string.
-                let open = const { BorrowedString::constant("open") };
-                set_attribute_value(main_thread, ancestor_to_reveal, open, ak::Utf16String::default());
+                set_attribute_value(
+                    main_thread,
+                    ancestor_to_reveal,
+                    ak::fly_string_raw!("open"),
+                    ak::Utf16String::default(),
+                );
             }
         }
     });
@@ -922,4 +927,28 @@ pub unsafe extern "C" fn rust_html_check_if_a_text_directive_can_be_scrolled(
         initiator_origin.as_ref(),
         user_involvement.copied(),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn utf16(value: &str) -> Vec<u16> {
+        value.encode_utf16().collect()
+    }
+
+    #[test]
+    fn pending_text_directives_follow_the_fragment_directive_syntax() {
+        let directives = parse_the_fragment_directive(b"foo=1&text=pre-,hello%20world,end,-post&text=works");
+        assert_eq!(directives.len(), 2);
+        assert_eq!(directives[0].prefix, Some(utf16("pre")));
+        assert_eq!(directives[0].start, utf16("hello world"));
+        assert_eq!(directives[0].end, Some(utf16("end")));
+        assert_eq!(directives[0].suffix, Some(utf16("post")));
+        assert_eq!(directives[1].prefix, None);
+        assert_eq!(directives[1].start, utf16("works"));
+        assert_eq!(directives[1].end, None);
+        assert_eq!(directives[1].suffix, None);
+        assert!(parse_the_fragment_directive("text=\u{e9}".as_bytes()).is_empty());
+    }
 }

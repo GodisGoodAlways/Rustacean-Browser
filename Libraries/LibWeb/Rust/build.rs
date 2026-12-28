@@ -871,6 +871,11 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
         ("EventTargetOwnerStepsField", "void const*"),
         ("WindowMember", "GC::Member<Web::HTML::Window>"),
         ("SelectionMember", "GC::Member<Web::Selection::Selection>"),
+        ("DomStringListMember", "GC::Member<Web::HTML::DOMStringList>"),
+        (
+            "PerformanceNavigationTimingMember",
+            "GC::Member<Web::NavigationTiming::PerformanceNavigationTiming>",
+        ),
         (
             "CustomElementRegistryMember",
             "GC::Member<Web::HTML::CustomElementRegistry>",

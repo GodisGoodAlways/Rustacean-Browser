@@ -28,7 +28,6 @@ use smallvec::SmallVec;
 
 use crate::dom::attributes::changed_attribute_value;
 use crate::dom::attributes::set_an_attribute_value;
-use crate::dom::document::active_sandboxing_flag_set;
 use crate::dom::element::Element;
 use crate::dom::element_objects::PayloadClass;
 use crate::dom::element_objects::RustPayload;
@@ -288,7 +287,7 @@ pub(crate) fn svg_href_after_change(
 
 /// The value of the attribute of `element` that its url comes from: its href attribute, or for an SVG a element without
 /// one, its xlink:href attribute.
-fn href_value<'a>(main_thread: &'a MainThread<'_>, element: NodeRef) -> Option<&'a StringField> {
+pub(crate) fn href_value<'a>(main_thread: &'a MainThread<'_>, element: NodeRef) -> Option<&'a StringField> {
     let element_view = as_element(main_thread, element);
     if element.class_id() != NodeClassId::SVGAElement {
         return attribute(element_view, ak::fly_string_raw!("href"));

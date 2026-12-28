@@ -1771,7 +1771,9 @@ impl HtmlParser {
         }
 
         if self.document().document_core().parser() == Some(NonNull::from(self)) {
-            schedule_text_fragment_search_after_parser_progress(&mut run.main_thread, self.document());
+            // SAFETY: Running the parser happens on the main thread.
+            let mut main_thread = unsafe { main_thread() };
+            schedule_text_fragment_search_after_parser_progress(&mut main_thread, self.document());
         }
     }
 
@@ -2304,6 +2306,7 @@ pub extern "C" fn rust_html_active_parser(document: &NodeCell) -> Option<NonNull
     active_parser(document)
 }
 
+#[cfg_attr(test, allow(dead_code))]
 pub(crate) fn set_document_encoding(document: NodeRef, encoding: &str) {
     document
         .document_core()

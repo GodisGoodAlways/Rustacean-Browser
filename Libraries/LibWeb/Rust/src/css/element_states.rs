@@ -32,6 +32,7 @@ use crate::html::focus::{focused_area, should_indicate_focus};
 use crate::html::form_controls::{is_actually_disabled, is_disabled_form_control, is_submit_button};
 use crate::html::form_owner::{associated_elements, default_button, form_owner, is_form_associated_element};
 use crate::html::gauges::{MeterValueState, meter_values};
+use crate::html::hyperlink::href_value;
 use crate::html::input::{InputRangeState, range_state};
 use crate::html::input_state::{
     INPUT_FACT_CHECKED_APPLIES, INPUT_FACT_PLACEHOLDER_APPLIES, INPUT_FACT_READONLY_APPLIES,

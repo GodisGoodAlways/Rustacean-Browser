@@ -38,6 +38,7 @@ use crate::dom::element_core::{
 };
 use crate::dom::element_steps::element_steps;
 use crate::dom::element_visibility::is_in_content_visibility_hidden_skipped_contents;
+use crate::dom::entry_node::EntryNode;
 use crate::dom::highlight_states::next_in_pre_order;
 use crate::dom::hooks;
 use crate::dom::hooks::FocusAction;
