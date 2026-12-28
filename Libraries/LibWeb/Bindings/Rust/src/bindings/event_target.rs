@@ -28,16 +28,12 @@ use crate::bindings::world::{BrandedCallContext, on_main_thread};
 use crate::dom::event::AnyEvent;
 use crate::dom::event_handlers::{event_handler_idl_attribute_value, other_world_of_running_script};
 use crate::dom::event_target::{FlattenedOptions, add_an_event_listener, dispatch};
+use crate::html::window_or_worker_global_scope::{global_scope_objects, global_scope_objects_if_any};
 use libweb_rust::dom::node::NodeCell;
 
 unsafe extern "C" {
     fn web_bindings_create_event_target() -> *mut c_void;
     fn web_high_resolution_time_current_high_resolution_time(settings_object: *mut c_void) -> f64;
-    fn web_bindings_set_has_pending_activity(
-        settings_object: *mut c_void,
-        event_target: *mut c_void,
-        has_pending_activity: bool,
-    );
 }
 
 /// The current high resolution time of the global object of the realm, which is the time stamp of an event that is
@@ -219,9 +215,17 @@ impl CppEventTarget {
     }
 
     pub(crate) fn set_has_pending_activity(&self, realm: Gc<Realm>, has_pending_activity: bool) {
-        let settings_object = settings_object_of_realm(Vm::of_this_thread(), realm);
-        // SAFETY: The settings object and the EventTarget are live.
-        unsafe { web_bindings_set_has_pending_activity(settings_object.as_ptr(), self.as_ptr(), has_pending_activity) };
+        let vm = Vm::of_this_thread();
+        let realm = settings_object_of_realm(vm, realm).realm();
+        let address = self.as_ptr().addr();
+        if has_pending_activity {
+            global_scope_objects(vm, realm)
+                .objects_with_pending_activity
+                .borrow_mut(vm)
+                .insert(address, self.clone());
+        } else if let Some(objects) = global_scope_objects_if_any(vm, realm) {
+            objects.objects_with_pending_activity.borrow_mut(vm).remove(&address);
+        }
     }
 
     /// Returns the legacyOutputDidListenersThrowFlag.

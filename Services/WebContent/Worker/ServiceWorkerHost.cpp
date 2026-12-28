@@ -33,6 +33,7 @@
 #include <LibWeb/HTML/WorkerDebugConsoleClient.h>
 #include <LibWeb/HighResolutionTime/TimeOrigin.h>
 #include <LibWeb/ServiceWorker/ServiceWorkerContainer.h>
+#include <LibWeb/ServiceWorker/RustIntegration.h>
 #include <LibWeb/ServiceWorker/ServiceWorkerGlobalScope.h>
 #include <LibWeb/Streams/ReadableStream.h>
 #include <LibWeb/Streams/ReadableStreamDefaultReader.h>
@@ -517,8 +518,7 @@ void ServiceWorkerHost::lifecycle_event_finished(bool failed)
 
 void ServiceWorkerHost::skip_waiting_finished(Web::ServiceWorker::ServiceWorkerRequestId request_id)
 {
-    if (m_global_scope)
-        m_global_scope->skip_waiting_finished(request_id);
+    Web::ServiceWorker::service_worker_skip_waiting_finished(request_id);
 }
 
 void ServiceWorkerHost::connect_fetch_channel(IPC::TransportHandle handle, Optional<Web::HTML::EnvironmentId> client, Optional<Web::HTML::EnvironmentId> script_request_client)

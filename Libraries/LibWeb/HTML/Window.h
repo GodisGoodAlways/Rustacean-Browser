@@ -46,16 +46,13 @@ WEB_API WebIDL::ExceptionOr<void> initialize_window_web_interfaces(HTML::Window&
 
 namespace Web::HTML {
 
-// NB: Rust reads a Window as a WindowPrefix whose core starts right after the EventTarget prefix. Keeping the EventTarget
-//     and the core together in the primary base lets the WindowOrWorkerGlobalScopeMixin base follow them without moving
-//     the core.
-struct WindowCoreState : public DOM::EventTarget {
+// NB: Rust reads a Window as a WindowPrefix whose core starts right after the EventTarget prefix. WindowOrWorkerGlobalScopeMixin
+//     is the EventTarget base, so the core stays at that offset.
+struct WindowCoreState : public WindowOrWorkerGlobalScopeMixin {
     DOM::RustFFI::WindowCore m_state {};
 };
 
-class WEB_API AK_COMPACT_EMPTY_BASES Window final
-    : public WindowCoreState
-    , public WindowOrWorkerGlobalScopeMixin {
+class WEB_API Window final : public WindowCoreState {
     WEB_WRAPPABLE(Window, DOM::EventTarget);
     GC_DECLARE_ALLOCATOR(Window);
 
@@ -68,10 +65,6 @@ public:
 
     EnvironmentSettingsObject& relevant_settings_object() const;
     void set_environment_settings_object(Badge<WindowEnvironmentSettingsObject>, WindowEnvironmentSettingsObject&);
-
-    // ^WindowOrWorkerGlobalScopeMixin
-    virtual DOM::EventTarget& this_impl() override { return *this; }
-    virtual DOM::EventTarget const& this_impl() const override { return *this; }
 
     Page& page();
     Page const& page() const;

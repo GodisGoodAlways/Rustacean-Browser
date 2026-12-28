@@ -15,7 +15,7 @@
 #include <AK/Utf16View.h>
 #include <AK/Variant.h>
 #include <LibCore/Forward.h>
-#include <LibGC/Weak.h>
+#include <LibWeb/DOM/EventTarget.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/Forward.h>
 #include <LibWeb/HTML/ImageBitmap.h>
@@ -24,12 +24,12 @@
 namespace Web::HTML {
 
 // https://html.spec.whatwg.org/multipage/webappapis.html#windoworworkerglobalscope
-class WEB_API WindowOrWorkerGlobalScopeMixin {
+class WEB_API WindowOrWorkerGlobalScopeMixin : public DOM::EventTarget {
 public:
-    virtual ~WindowOrWorkerGlobalScopeMixin();
+    virtual ~WindowOrWorkerGlobalScopeMixin() override;
 
-    virtual DOM::EventTarget& this_impl() = 0;
-    virtual DOM::EventTarget const& this_impl() const = 0;
+    DOM::EventTarget& this_impl() { return *this; }
+    DOM::EventTarget const& this_impl() const { return *this; }
 
     void clear_map_of_active_timers();
 
@@ -41,7 +41,6 @@ public:
     void queue_performance_entry(GC::Ref<PerformanceTimeline::PerformanceEntry> new_entry);
     void add_performance_entry(GC::Ref<PerformanceTimeline::PerformanceEntry> new_entry, CheckIfPerformanceBufferIsFull check_if_performance_buffer_is_full = CheckIfPerformanceBufferIsFull::No);
 
-    void register_permission_status(DOM::EventTarget&);
     void forcibly_close_all_event_sources();
 
     void close_all_idb_connections();
@@ -52,23 +51,13 @@ public:
     };
     AffectedAnyWebSockets make_disappear_all_web_sockets();
 
-    void set_has_pending_activity(DOM::EventTarget&, bool);
-    bool has_pending_activity(DOM::EventTarget const&) const;
-    void clear_objects_with_pending_activity() { m_objects_with_pending_activity.clear(); }
-
     static void set_experimental_interfaces_exposed(bool);
     static bool expose_experimental_interfaces();
     static bool expose_experimental_interface(EnvironmentSettingsObject const&, StringView name);
-
-protected:
-    void visit_edges(GC::Cell::Visitor&);
-
-private:
-    Vector<GC::Weak<DOM::EventTarget>> m_permission_statuses;
-
-    // Objects with pending activity, such as a WebSocket with a listener for events still to come, which this global
-    // keeps alive. They're held here rather than rooted, so they can't keep their global alive.
-    HashTable<GC::Ref<DOM::EventTarget>> m_objects_with_pending_activity;
 };
+
+void set_has_pending_activity(EnvironmentSettingsObject& global_settings_object, DOM::EventTarget&, bool has_pending_activity);
+bool has_pending_activity(EnvironmentSettingsObject& global_settings_object, DOM::EventTarget const&);
+void clear_objects_with_pending_activity(EnvironmentSettingsObject& global_settings_object);
 
 }

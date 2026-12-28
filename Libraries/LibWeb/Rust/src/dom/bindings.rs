@@ -514,7 +514,19 @@ pub unsafe fn wrappable_is_event_target(wrappable: NonNull<c_void>) -> bool {
     prefix.class_id().is_a(NodeClassId::Node) || unsafe { prefix.is_event_target_that_is_no_node() }
 }
 
-/// The event target a live Bindings::Wrappable is, if it is one whose core has any of `flags`.
+#[inline(always)]
+pub fn event_target_as_node(cx: impl OnMainThread, this: &EventTargetCell) -> Option<NodeRef> {
+    event_target(cx, this).as_node()
+}
+
+/// Whether the event target is a node.
+#[inline(always)]
+pub fn event_target_is_node(cx: impl OnMainThread, this: &EventTargetCell) -> bool {
+    let target = event_target(cx, this);
+    target.as_node().is_some()
+}
+
+/// The event target that the C++ object a wrapper wraps is, if it is one that has any of the EVENT_TARGET_* flags.
 ///
 /// # Safety
 ///
@@ -532,38 +544,6 @@ pub unsafe fn wrappable_as_event_target_with_flag(
             && event_target_has_flag(cx, wrappable.cast::<EventTargetCell>().as_ref(), flags)
     };
     has_flag.then_some(wrappable.cast())
-}
-
-#[inline(always)]
-pub fn event_target_as_node(cx: impl OnMainThread, this: &EventTargetCell) -> Option<NodeRef> {
-    event_target(cx, this).as_node()
-}
-
-/// Whether the event target is a node.
-#[inline(always)]
-pub fn event_target_is_node(cx: impl OnMainThread, this: &EventTargetCell) -> bool {
-    let target = event_target(cx, this);
-    target.as_node().is_some()
-}
-
-/// The Window object that the C++ object a wrapper wraps is, as an event target, if it is one.
-///
-/// # Safety
-///
-/// `wrappable` must be the start of a live Bindings::Wrappable, such as the cell in the wrappable slot of a platform
-/// object.
-#[inline(always)]
-pub unsafe fn wrappable_as_window(
-    cx: impl OnMainThread,
-    wrappable: NonNull<c_void>,
-) -> Option<NonNull<EventTargetCell>> {
-    // NB: A Window is an event target whose cell starts where the Window's does, as EventTarget is its primary base
-    //     class, and which has the EVENT_TARGET_IS_WINDOW flag from its construction on.
-    // SAFETY: Guaranteed by the caller.
-    let is_window = unsafe {
-        wrappable_is_event_target(wrappable) && event_target_is_window(cx, wrappable.cast::<EventTargetCell>().as_ref())
-    };
-    is_window.then_some(wrappable.cast())
 }
 
 /// Whether the event target is a Window object.

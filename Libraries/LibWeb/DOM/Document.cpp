@@ -3938,7 +3938,7 @@ void Document::run_lifecycle_operation(RustFFI::DocumentLifecycleOperation opera
         web_rust_rtc_close_peer_connections(relevant_settings_object());
         return;
     case ClearObjectsWithPendingActivity:
-        HTML::relevant_window_or_worker_global_scope(*this).clear_objects_with_pending_activity();
+        HTML::clear_objects_with_pending_activity(relevant_settings_object());
         return;
     case RunUnloadingCleanupStepsOfOtherSpecifications:
         run_unloading_cleanup_steps_of_other_specifications();

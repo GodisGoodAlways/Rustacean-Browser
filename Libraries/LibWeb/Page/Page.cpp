@@ -65,6 +65,7 @@
 #include <LibWeb/Platform/EventLoopPlugin.h>
 #include <LibWeb/PointerLock/PointerLock.h>
 #include <LibWeb/Selection/Selection.h>
+#include <LibWeb/ServiceWorker/ServiceWorkerGlobalScope.h>
 #include <LibWeb/WebIDL/Promise.h>
 #include <LibWebCommon/Clipboard/SystemClipboard.h>
 #include <LibWebCommon/Fetch/Engine/NetworkActivity.h>
@@ -3259,6 +3260,13 @@ void web_page_hosted_navigables(Page const&, void* navigables, void (*on_navigab
 
 // Called by Bindings/Rust/src/page/page_client.rs.
 u64 web_page_client_id(PageClient const&);
+void web_page_client_page_did_close_shared_worker(PageClient&);
+double web_page_client_maximum_frames_per_second(PageClient const&);
+bool web_page_client_wait_for_display_tick(PageClient&);
+void web_page_client_page_did_report_worker_exception(PageClient&, FlatPtr message, FlatPtr filename, u32 lineno, u32 colno);
+void web_page_client_page_did_import_service_worker_script(PageClient&, URL::FFI::RustUrl const&, Fetch::Infrastructure::ResponseView const&, Core::ImmutableBytes const& body);
+void web_page_client_page_did_use_service_worker_script(PageClient&, URL::FFI::RustUrl const&);
+void web_page_client_page_did_fetch_imported_service_worker_script_from_network(PageClient&);
 double web_page_client_device_pixels_per_css_pixel(PageClient const&);
 void web_page_client_page_did_consume_user_activation(PageClient&, HTML::UserActivationConsumption);
 void web_page_client_page_did_notify_about_user_activation(PageClient&, DOM::Document const&);
@@ -3363,6 +3371,45 @@ void web_page_hosted_navigables(Page const& page, void* navigables, void (*on_na
 u64 web_page_client_id(PageClient const& page_client)
 {
     return page_client.id().value();
+}
+
+void web_page_client_page_did_close_shared_worker(PageClient& page_client)
+{
+    page_client.page_did_close_shared_worker();
+}
+
+double web_page_client_maximum_frames_per_second(PageClient const& page_client)
+{
+    return page_client.maximum_frames_per_second();
+}
+
+bool web_page_client_wait_for_display_tick(PageClient& page_client)
+{
+    return page_client.wait_for_display_tick();
+}
+
+void web_page_client_page_did_report_worker_exception(PageClient& page_client, FlatPtr message, FlatPtr filename, u32 lineno, u32 colno)
+{
+    page_client.page_did_report_worker_exception(Utf16String::from_raw(message), Utf16String::from_raw(filename), lineno, colno);
+}
+
+void web_page_client_page_did_import_service_worker_script(PageClient& page_client, URL::FFI::RustUrl const& rust_url, Fetch::Infrastructure::ResponseView const& response, Core::ImmutableBytes const& body)
+{
+    URL::URL url;
+    url.set_from_rust(rust_url);
+    page_client.page_did_import_service_worker_script(ServiceWorker::script_resource_from_response(move(url), response, body.bytes()));
+}
+
+void web_page_client_page_did_use_service_worker_script(PageClient& page_client, URL::FFI::RustUrl const& rust_url)
+{
+    URL::URL url;
+    url.set_from_rust(rust_url);
+    page_client.page_did_use_service_worker_script(url);
+}
+
+void web_page_client_page_did_fetch_imported_service_worker_script_from_network(PageClient& page_client)
+{
+    page_client.page_did_fetch_imported_service_worker_script_from_network();
 }
 
 double web_page_client_device_pixels_per_css_pixel(PageClient const& page_client)

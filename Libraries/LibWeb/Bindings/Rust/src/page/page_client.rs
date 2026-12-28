@@ -6,11 +6,14 @@
 
 use core::ffi::c_void;
 
-use ak::Span;
+use ak::{Span, Utf16String};
 use libjs_rust::api::Trace;
+use liburl_rust::{RustUrl, Url};
 
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
 use crate::dom::document::CppDocument;
+use crate::fetch::infrastructure::http::response_view::CppResponseView;
+use crate::fetch::infrastructure::http::responses::ImmutableBytes;
 use crate::html::window::UserActivationConsumption;
 
 /// Gamepad::ReceivedDualRumbleEffect.
@@ -40,6 +43,24 @@ type ReceiveRumbleEffects =
 
 unsafe extern "C" {
     fn web_page_client_id(page_client: *mut c_void) -> u64;
+    fn web_page_client_maximum_frames_per_second(page_client: *mut c_void) -> f64;
+    fn web_page_client_wait_for_display_tick(page_client: *mut c_void) -> bool;
+    fn web_page_client_page_did_report_worker_exception(
+        page_client: *mut c_void,
+        message: usize,
+        filename: usize,
+        lineno: u32,
+        colno: u32,
+    );
+    fn web_page_client_page_did_close_shared_worker(page_client: *mut c_void);
+    fn web_page_client_page_did_import_service_worker_script(
+        page_client: *mut c_void,
+        url: &RustUrl,
+        response: *mut c_void,
+        body: &ImmutableBytes,
+    );
+    fn web_page_client_page_did_use_service_worker_script(page_client: *mut c_void, url: &RustUrl);
+    fn web_page_client_page_did_fetch_imported_service_worker_script_from_network(page_client: *mut c_void);
     fn web_page_client_device_pixels_per_css_pixel(page_client: *mut c_void) -> f64;
     fn web_page_client_page_did_consume_user_activation(
         page_client: *mut c_void,
@@ -76,6 +97,68 @@ impl CppPageClient {
     pub(crate) fn id(&self) -> u64 {
         // SAFETY: The page client is live.
         unsafe { web_page_client_id(self.0.as_ptr()) }
+    }
+
+    pub(crate) fn maximum_frames_per_second(&self) -> f64 {
+        // SAFETY: The page client is live.
+        unsafe { web_page_client_maximum_frames_per_second(self.0.as_ptr()) }
+    }
+
+    /// Whether the dedicated worker of the client will hear of a display tick, or of a refusal to wait for one.
+    pub(crate) fn wait_for_display_tick(&self) -> bool {
+        // SAFETY: The page client is live.
+        unsafe { web_page_client_wait_for_display_tick(self.0.as_ptr()) }
+    }
+
+    pub(crate) fn page_did_report_worker_exception(
+        &self,
+        message: &Utf16String,
+        filename: &Utf16String,
+        lineno: u32,
+        colno: u32,
+    ) {
+        // SAFETY: The page client is live, and the strings are lent for the call.
+        unsafe {
+            web_page_client_page_did_report_worker_exception(
+                self.0.as_ptr(),
+                message.raw_identity(),
+                filename.raw_identity(),
+                lineno,
+                colno,
+            );
+        }
+    }
+
+    pub(crate) fn page_did_close_shared_worker(&self) {
+        // SAFETY: The page client is live.
+        unsafe { web_page_client_page_did_close_shared_worker(self.0.as_ptr()) };
+    }
+
+    pub(crate) fn page_did_import_service_worker_script(
+        &self,
+        url: &Url,
+        response: &CppResponseView,
+        body: &ImmutableBytes,
+    ) {
+        // SAFETY: The page client and the response are live, and the URL and the body are lent for the call.
+        unsafe {
+            web_page_client_page_did_import_service_worker_script(
+                self.0.as_ptr(),
+                &RustUrl::from_url(url),
+                response.as_ptr(),
+                body,
+            );
+        }
+    }
+
+    pub(crate) fn page_did_use_service_worker_script(&self, url: &Url) {
+        // SAFETY: The page client is live, and the URL is lent for the call.
+        unsafe { web_page_client_page_did_use_service_worker_script(self.0.as_ptr(), &RustUrl::from_url(url)) };
+    }
+
+    pub(crate) fn page_did_fetch_imported_service_worker_script_from_network(&self) {
+        // SAFETY: The page client is live.
+        unsafe { web_page_client_page_did_fetch_imported_service_worker_script_from_network(self.0.as_ptr()) };
     }
 
     pub(crate) fn device_pixels_per_css_pixel(&self) -> f64 {

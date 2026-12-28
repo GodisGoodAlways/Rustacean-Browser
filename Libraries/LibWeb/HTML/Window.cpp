@@ -111,7 +111,6 @@ EnvironmentSettingsObject& Window::relevant_settings_object() const
 void Window::visit_edges(GC::Cell::Visitor& visitor)
 {
     Base::visit_edges(visitor);
-    WindowOrWorkerGlobalScopeMixin::visit_edges(visitor);
     DOM::RustFFI::rust_html_trace_window(&this->WindowCoreState::m_state, reinterpret_cast<GCVisitor*>(&visitor));
 }
 

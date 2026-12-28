@@ -185,6 +185,7 @@ pub(crate) enum ServiceWorkerRequestKind {
     ClientsMatchAll,
     ClientsClaim,
     ClientNavigate,
+    SkipWaiting,
     CacheMatchAll,
     CacheKeys,
     CachePut,

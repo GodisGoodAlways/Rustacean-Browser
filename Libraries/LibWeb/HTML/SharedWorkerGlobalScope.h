@@ -26,8 +26,6 @@ public:
     Fetch::Infrastructure::Request::CredentialsMode credentials() const { return m_credentials; }
     void set_credentials(Fetch::Infrastructure::Request::CredentialsMode credentials) { m_credentials = credentials; }
 
-    void close();
-
 private:
     explicit SharedWorkerGlobalScope(GC::Ref<Web::Page>);
 

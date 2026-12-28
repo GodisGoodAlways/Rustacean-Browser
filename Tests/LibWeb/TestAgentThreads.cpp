@@ -468,7 +468,7 @@ public:
 
         m_global_scope = &as<Web::HTML::WorkerGlobalScope>(Web::Bindings::global_of_realm_execution_context(execution_context));
         m_global_scope->set_url(url);
-        m_global_scope->owner_set().append(outside.global.get<Web::HTML::SerializedWorkerGlobalScope>());
+        m_global_scope->append_to_owner_set(outside.global.get<Web::HTML::SerializedWorkerGlobalScope>());
 
         m_settings = Web::HTML::WorkerEnvironmentSettingsObject::setup(page, move(execution_context), outside, Web::HighResolutionTime::unsafe_shared_current_time(), url.origin(), Web::HTML::EnvironmentId::generate());
         m_settings->execution_ready = true;
@@ -493,7 +493,7 @@ public:
     // What happens when a worker closes, as far as the host of the worker has a part in it.
     void close_and_shut_down()
     {
-        as<Web::HTML::DedicatedWorkerGlobalScope>(*m_global_scope).close();
+        (void)Web::Bindings::evaluate_script_for_testing(*m_settings, "close()"_utf16);
         Core::EventLoop::current().exec();
         shut_down();
     }
@@ -507,10 +507,10 @@ public:
         request->set_client(m_settings->address());
         auto algorithms = Web::Fetch::Infrastructure::FetchAlgorithms::create(move(input));
 
-        auto steps = GC::create_function(GC::Heap::the(), GC::captures(*m_settings, *m_global_scope, request, algorithms), [](auto& settings, auto& global_scope, auto& request, auto& algorithms) {
+        auto steps = GC::create_function(GC::Heap::the(), GC::captures(*m_settings, request, algorithms), [](auto& settings, auto& request, auto& algorithms) {
             Web::HTML::TemporaryExecutionContext execution_context { settings, Web::HTML::TemporaryExecutionContext::CallbacksEnabled::Yes };
             (void)Web::Fetch::Fetching::fetch(settings, request, algorithms);
-            as<Web::HTML::DedicatedWorkerGlobalScope>(global_scope).close();
+            (void)Web::Bindings::evaluate_script_for_testing(settings, "close()"_utf16);
         });
         Web::HTML::queue_global_task(Web::HTML::Task::Source::Unspecified, *m_settings, steps);
         Core::EventLoop::current().exec();
@@ -551,7 +551,7 @@ public:
     {
         m_global_scope->clear_map_of_active_timers();
         Web::HTML::MessagePort::disentangle_ports_of_environment(Web::HTML::relevant_settings_object(*m_global_scope));
-        m_global_scope->owner_set().clear();
+        m_global_scope->clear_owner_set();
         Web::FileAPI::remove_entries_of_environment(*m_settings, *m_page);
 
         Web::Bindings::shut_down_agent();

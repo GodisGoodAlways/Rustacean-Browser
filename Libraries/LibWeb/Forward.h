@@ -741,7 +741,6 @@ namespace Web::ServiceWorker {
 struct CacheStorageRequest;
 
 class ServiceWorker;
-class ServiceWorkerRegistration;
 
 using ServiceWorkerState = Bindings::ServiceWorkerState;
 using ServiceWorkerUpdateViaCache = Bindings::ServiceWorkerUpdateViaCache;

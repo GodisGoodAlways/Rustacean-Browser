@@ -28,7 +28,6 @@
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/EventTiming/PerformanceEventTiming.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
-#include <LibWeb/HTML/EventNames.h>
 #include <LibWeb/HTML/HTMLImageElement.h>
 #include <LibWeb/HTML/LocalNavigable.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
@@ -55,24 +54,6 @@
 namespace Web::HTML {
 
 WindowOrWorkerGlobalScopeMixin::~WindowOrWorkerGlobalScopeMixin() = default;
-
-void WindowOrWorkerGlobalScopeMixin::register_permission_status(DOM::EventTarget& status)
-{
-    m_permission_statuses.append(status);
-}
-
-void WindowOrWorkerGlobalScopeMixin::visit_edges(GC::Cell::Visitor& visitor)
-{
-    visitor.visit(m_objects_with_pending_activity);
-
-    // A PermissionStatus with a change listener must stay alive while its global does, so the listener can hear of a
-    // change even when nothing else refers to the status.
-    m_permission_statuses.remove_all_matching([](auto const& status) { return !status; });
-    for (auto const& status : m_permission_statuses) {
-        if (status->has_event_listener(EventNames::change))
-            visitor.visit(*status);
-    }
-}
 
 extern "C" {
 // Defined in Bindings/Rust/src/html/exports.rs.
@@ -173,17 +154,26 @@ void WindowOrWorkerGlobalScopeMixin::close_all_idb_connections()
     web_rust_indexed_db_close_all_connections(relevant_settings_object(*this));
 }
 
-void WindowOrWorkerGlobalScopeMixin::set_has_pending_activity(DOM::EventTarget& object, bool has_pending_activity)
-{
-    if (has_pending_activity)
-        m_objects_with_pending_activity.set(object);
-    else
-        m_objects_with_pending_activity.remove(object);
+extern "C" {
+// Defined in Bindings/Rust/src/html/window_or_worker_global_scope.rs.
+void web_html_set_has_pending_activity(EnvironmentSettingsObject&, DOM::EventTarget&, bool has_pending_activity);
+bool web_html_has_pending_activity(EnvironmentSettingsObject&, DOM::EventTarget const&);
+void web_html_clear_objects_with_pending_activity(EnvironmentSettingsObject&);
 }
 
-bool WindowOrWorkerGlobalScopeMixin::has_pending_activity(DOM::EventTarget const& object) const
+void set_has_pending_activity(EnvironmentSettingsObject& global_settings_object, DOM::EventTarget& event_target, bool has_pending_activity)
 {
-    return m_objects_with_pending_activity.contains(const_cast<DOM::EventTarget&>(object));
+    web_html_set_has_pending_activity(global_settings_object, event_target, has_pending_activity);
+}
+
+bool has_pending_activity(EnvironmentSettingsObject& global_settings_object, DOM::EventTarget const& event_target)
+{
+    return web_html_has_pending_activity(global_settings_object, event_target);
+}
+
+void clear_objects_with_pending_activity(EnvironmentSettingsObject& global_settings_object)
+{
+    web_html_clear_objects_with_pending_activity(global_settings_object);
 }
 
 // Defined in Bindings/Rust/src/web_sockets/web_socket.rs.
@@ -279,14 +269,6 @@ u8 web_html_window_timer_document_state(Window& window, double* wake_up_grid_ori
         return relevant_settings_object(document).time_origin();
     }();
     return state;
-}
-
-extern "C" void web_html_window_or_worker_global_scope_register_permission_status(EnvironmentSettingsObject& global_settings_object, DOM::EventTarget* status);
-
-void web_html_window_or_worker_global_scope_register_permission_status(EnvironmentSettingsObject& global_settings_object, DOM::EventTarget* status)
-{
-    if (auto* global_scope = HTML::global_window_or_worker_global_scope_if_any(global_settings_object))
-        global_scope->register_permission_status(*status);
 }
 
 }
