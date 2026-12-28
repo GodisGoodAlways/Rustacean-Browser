@@ -73,10 +73,10 @@ def run_test(webdriver_binary):
             assert responses[0][0] == 200, responses[0][2]
             webdriver_helpers.wait_for_compositor(port, session)
 
-            compositors = compositor_helpers.descendants_named(webdriver.pid, "ladybird-gpu")
-            assert len(compositors) == 1, f"Expected one ladybird-gpu, found {len(compositors)}"
+            compositors = compositor_helpers.descendants_named(webdriver.pid, "rustacean-gpu")
+            assert len(compositors) == 1, f"Expected one rustacean-gpu, found {len(compositors)}"
             compositor = compositors[0]
-            processes = set(compositor_helpers.descendants_named(webdriver.pid, "ladybird-render"))
+            processes = set(compositor_helpers.descendants_named(webdriver.pid, "rustacean-render"))
 
             # A stopped Compositor answers nothing, so the browser waits on it from when it starts to connect the
             # new document's process until the Compositor is killed.
@@ -85,7 +85,7 @@ def run_test(webdriver_binary):
             navigation = threading.Thread(target=navigate, args=("localhost", responses))
             navigation.start()
             wait_until(
-                lambda: set(compositor_helpers.descendants_named(webdriver.pid, "ladybird-render")) - processes,
+                lambda: set(compositor_helpers.descendants_named(webdriver.pid, "rustacean-render")) - processes,
                 "No process was launched for the document of the other site",
             )
             os.kill(compositor, signal.SIGKILL)

@@ -18,7 +18,7 @@ profile directory, and report files have the read-only attribute.
 Reports awaiting review are always kept; of the reports that have already been
 offered, the newest 20 are kept. Filenames start with a UTC date and time,
 for example
-`2026-09-06T12-34-56Z-ladybird-render-a1B2c3.txt`, so they sort chronologically.
+`2026-09-06T12-34-56Z-rustacean-render-a1B2c3.txt`, so they sort chronologically.
 Hyphens in the time keep filenames compatible with Windows; the random suffix
 avoids collisions. Retention includes reports saved with the older filenames.
 Nothing is uploaded automatically.
@@ -139,7 +139,7 @@ loaded whenever it lists them, and the report names a binary by the last part of
 its path. A path comes from a process that may have been compromised, and could
 lead to a crafted binary, a FIFO or a device, so the browser never opens one. It
 passes the unnamed frames in binaries that it has not loaded itself, with the
-paths of those binaries, to the `ladybird-symbolizer` helper. The symbolizer
+paths of those binaries, to the `rustacean-symbolizer` helper. The symbolizer
 opens the regular files that those paths lead to before it enters its sandbox,
 which leaves it no access to the file system or the network, and reads nothing
 from them until then. It bounds every read, and only reads the symbols of a file

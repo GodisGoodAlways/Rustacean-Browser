@@ -26,21 +26,21 @@ Ladybird uses a multi-process architecture to improve stability and security in 
 | Process | Executable | How many | Launched |
 | --- | --- | --- | --- |
 | **UI** | `ladybird` | One | By the user |
-| **Hub** | `ladybird-hub` | One | By **UI**, as it starts |
-| **Compositor** | `ladybird-gpu` | One | At startup, and again if it crashes |
-| **WebContent** | `ladybird-render` | One per set of documents that must share a process, see [site isolation](#site-isolation) | When a document needs one, with a spare kept ready for the next tab |
-| **RequestServer** | `ladybird-net` | One per browsing session and top-level site, plus one per session with no site | The default session's one with no site at startup, the others on first use |
-| **ImageDecoder** | `ladybird-image` | One per browsing session and site, or one for a single process | When a renderer first has an image to decode |
-| **MediaServer** | `ladybird-media` | One per renderer | When the renderer first needs one |
-| **AudioServer** | `ladybird-audio` | One per renderer | When the renderer first needs one |
-| **CameraServer** | `ladybird-camera` | One per renderer | When a page of the renderer first looks for a camera |
-| **ScreenCaptureServer** | `ladybird-screen` | One per renderer | When a page of the renderer first asks to capture a display |
-| **VideoDecoderServer** | `ladybird-video` | One per MediaServer | When its **MediaServer** asks for one |
-| **WebRTCClient** | `ladybird-webrtc` | One per **WebContent** process | When the renderer first needs one |
+| **Hub** | `rustacean-hub` | One | By **UI**, as it starts |
+| **Compositor** | `rustacean-gpu` | One | At startup, and again if it crashes |
+| **WebContent** | `rustacean-render` | One per set of documents that must share a process, see [site isolation](#site-isolation) | When a document needs one, with a spare kept ready for the next tab |
+| **RequestServer** | `rustacean-net` | One per browsing session and top-level site, plus one per session with no site | The default session's one with no site at startup, the others on first use |
+| **ImageDecoder** | `rustacean-image` | One per browsing session and site, or one for a single process | When a renderer first has an image to decode |
+| **MediaServer** | `rustacean-media` | One per renderer | When the renderer first needs one |
+| **AudioServer** | `rustacean-audio` | One per renderer | When the renderer first needs one |
+| **CameraServer** | `rustacean-camera` | One per renderer | When a page of the renderer first looks for a camera |
+| **ScreenCaptureServer** | `rustacean-screen` | One per renderer | When a page of the renderer first asks to capture a display |
+| **VideoDecoderServer** | `rustacean-video` | One per MediaServer | When its **MediaServer** asks for one |
+| **WebRTCClient** | `rustacean-webrtc` | One per **WebContent** process | When the renderer first needs one |
 
-On macOS, the kernel does not end a process when its parent dies, so a small **ProcessReaper** helper ends the others when **Hub** is gone; its executable is `ladybird-reaper`.
+On macOS, the kernel does not end a process when its parent dies, so a small **ProcessReaper** helper ends the others when **Hub** is gone; its executable is `rustacean-reaper`.
 
-The executables share the `ladybird` prefix, so that `pgrep -l ladybird` lists all of them. Each name fits in the 15 characters that Linux keeps of a process name.
+The executables share the `rustacean` prefix, so that `pgrep -l rustacean` lists all of them.
 
 ### Process: UI
 
@@ -118,7 +118,7 @@ This process runs the WebRTC connections of a **WebContent** process, outside of
 
 ## Site isolation
 
-A renderer may be taken over by a page it hosts, so documents of different sites, cross-site frames included, are kept in different processes. The Memory section of `about:settings` chooses whether tabs of one origin or one site share a process. `--debug-process ladybird-render` turns isolation off, so that every document of a tab stays in the process a debugger is attached to.
+A renderer may be taken over by a page it hosts, so documents of different sites, cross-site frames included, are kept in different processes. The Memory section of `about:settings` chooses whether tabs of one origin or one site share a process. `--debug-process rustacean-render` turns isolation off, so that every document of a tab stays in the process a debugger is attached to.
 
 Documents that can script each other synchronously belong to one agent, and an agent runs in one process. A document with an opaque origin goes with the document that created it. Local file content and WebUI documents are kept in processes of their own, because those processes hold privileges that a website must not get.
 

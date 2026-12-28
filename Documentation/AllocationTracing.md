@@ -39,7 +39,7 @@ leave a truncated trace. Check for an end record in each renderer.
 
 Each process image writes a new file named
 `<pid>-<monotonic seconds>-<nanoseconds>.aktrace` in the directory.
-Match renderers to `ladybird-render.<pid>.jsonl` by PID and time
+Match renderers to `rustacean-render.<pid>.jsonl` by PID and time
 interval. An exec can reuse a PID. Linux starts renderers independently
 during a recording so that their traces include allocations they would
 otherwise inherit from the zygote.

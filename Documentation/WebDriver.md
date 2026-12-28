@@ -34,9 +34,9 @@ import time
 from pathlib import Path
 
 build = Path.cwd()
-webdriver = build / "bin/ladybird-driver"
+webdriver = build / "bin/rustacean-driver"
 if not webdriver.is_file():
-    webdriver = build / "bin/Ladybird.app/Contents/MacOS/ladybird-driver"
+    webdriver = build / "bin/Ladybird.app/Contents/MacOS/rustacean-driver"
 
 with socket.socket() as listener:
     listener.bind(("127.0.0.1", 0))
@@ -168,9 +168,9 @@ startup polling interval only waits for the WebDriver listening socket.
 
 To inspect a visible browser, remove `--headless` and set `ladybird:headless` to
 `false`. For a browser process waiting for a debugger, add, for example,
-`--debug-process ladybird-render` and allow enough request time to attach. Use
+`--debug-process rustacean-render` and allow enough request time to attach. Use
 `--force-cpu-painting` when investigating differences involving GPU painting.
 
 For authenticated investigations, `--profile-path /absolute/path/to/profile`
 selects a persistent profile. WebDriver otherwise uses its own temporary profile.
-See `./bin/ladybird-driver --help` (or the bundle path above on macOS) for other options.
+See `./bin/rustacean-driver --help` (or the bundle path above on macOS) for other options.
