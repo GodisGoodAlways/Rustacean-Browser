@@ -24,7 +24,7 @@
 #if !defined(AK_OS_MACOS)
 TEST_CASE(each_helper_process_is_at_one_of_its_paths)
 {
-    for (auto process_name : { "ladybird-gpu"sv, "ladybird-image"sv, "ladybird-net"sv, "ladybird-probe"sv, "ladybird-render"sv }) {
+    for (auto process_name : { "rustacean-gpu"sv, "rustacean-image"sv, "rustacean-net"sv, "rustacean-probe"sv, "rustacean-render"sv }) {
         auto paths = TRY_OR_FAIL(WebView::get_paths_for_helper_process(process_name));
         if (!any_of(paths, [](auto const& path) { return FileSystem::exists(path); }))
             FAIL(ByteString::formatted("No file at any path for {}: {}", process_name, paths));
@@ -42,7 +42,7 @@ enum class RendererAtStartup {
 static void check_renderer_launch(RendererAtStartup renderer_at_startup)
 {
     Test::HeadlessTestEnvironment environment { "TestHelperProcessPaths"sv };
-    for (auto name : { "ladybird-gpu"sv, "ladybird-net"sv, "ladybird-probe"sv, "ladybird-render"sv }) {
+    for (auto name : { "rustacean-gpu"sv, "rustacean-net"sv, "rustacean-probe"sv, "rustacean-render"sv }) {
         for (auto const& path : TRY_OR_FAIL(WebView::get_paths_for_helper_process(name))) {
             if (!FileSystem::exists(path))
                 continue;
@@ -50,7 +50,7 @@ static void check_renderer_launch(RendererAtStartup renderer_at_startup)
             break;
         }
     }
-    auto renderer = LexicalPath::join(environment.directory(), "ladybird-render"sv).string();
+    auto renderer = LexicalPath::join(environment.directory(), "rustacean-render"sv).string();
     auto binary = ByteString::formatted("{}.bin", renderer);
     if (renderer_at_startup != RendererAtStartup::Present)
         TRY_OR_FAIL(Core::System::rename(renderer, binary));

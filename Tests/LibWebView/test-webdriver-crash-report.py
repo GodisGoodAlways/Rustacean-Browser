@@ -92,13 +92,13 @@ def run_test(webdriver_binary, process_name):
                 {"url": "data:text/html,<title>PRIVATE_CRASH_TITLE</title>PRIVATE_CRASH_CONTENT"},
             )
             assert status == 200, body
-            if process_name == "ladybird-render":
+            if process_name == "rustacean-render":
                 status, _, body = webdriver_helpers.request(
                     port, "POST", f"/session/{session}/ladybird/crash-current-page", {}
                 )
                 assert status == 200, body
             else:
-                if process_name == "ladybird-image":
+                if process_name == "rustacean-image":
                     # A process gets its decoder when it first has an image to decode.
                     status, payload, body = webdriver_helpers.request(
                         port,
@@ -116,7 +116,7 @@ def run_test(webdriver_binary, process_name):
                         },
                     )
                     assert status == 200 and payload == {"value": None}, body
-                elif process_name == "ladybird-gpu":
+                elif process_name == "rustacean-gpu":
                     webdriver_helpers.wait_for_compositor(port, session)
                 crash_helper(webdriver.pid, process_name)
             directory = profile / "data/CrashReports"
@@ -144,7 +144,7 @@ def run_test(webdriver_binary, process_name):
                 captured_signal = re.search(r"^Captured signal: (.+)$", text, re.MULTILINE)
                 assert captured_signal is not None, text
                 assert f"Termination signal: {captured_signal.group(1)}\n" in text, text
-            if process_name == "ladybird-render":
+            if process_name == "rustacean-render":
                 assert "Verification failed: false at Services/WebContent/WebDriverConnection.cpp:" in text, text
             else:
                 assert "Verification failed:" not in text and "Assertion failed:" not in text, text
@@ -181,8 +181,8 @@ if __name__ == "__main__":
     parser.add_argument("webdriver_binary")
     parser.add_argument(
         "--process",
-        default="ladybird-render",
-        choices=["ladybird-render", "ladybird-net", "ladybird-image", "ladybird-gpu"],
+        default="rustacean-render",
+        choices=["rustacean-render", "rustacean-net", "rustacean-image", "rustacean-gpu"],
     )
     args = parser.parse_args()
     run_test(args.webdriver_binary, args.process)
