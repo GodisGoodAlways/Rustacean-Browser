@@ -60,20 +60,6 @@ GC::Ref<WindowProxy> RemoteWindow::window() const
     return *m_navigable->active_window_proxy();
 }
 
-// https://html.spec.whatwg.org/multipage/window-object.html#dom-self
-GC::Ref<WindowProxy> RemoteWindow::self() const
-{
-    // The window, frames, and self getter steps are to return this's relevant realm.[[GlobalEnv]].[[GlobalThisValue]].
-    return window();
-}
-
-// https://html.spec.whatwg.org/multipage/window-object.html#dom-frames
-GC::Ref<WindowProxy> RemoteWindow::frames() const
-{
-    // The window, frames, and self getter steps are to return this's relevant realm.[[GlobalEnv]].[[GlobalThisValue]].
-    return window();
-}
-
 // https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-location
 GC::Ref<Location> RemoteWindow::location()
 {
@@ -209,12 +195,6 @@ void RemoteWindow::focus()
     //    indicate to the user that the page is attempting to gain focus.
     // NB: current's active document is in the process hosting it, which runs these steps.
     m_navigable->page().client().request_window_focus_of_remote_navigable(*current);
-}
-
-// https://html.spec.whatwg.org/multipage/interaction.html#dom-window-blur
-void RemoteWindow::blur()
-{
-    // The Window blur() method steps are to do nothing.
 }
 
 extern "C" void web_window_post_message_send_remote(RemoteNavigable* target, EnvironmentSettingsObject* settings, SerializedTransferRecord* record, URL::FFI::FfiOrigin const* target_origin, URL::FFI::FfiOrigin const* source_origin, WindowProxy* source);

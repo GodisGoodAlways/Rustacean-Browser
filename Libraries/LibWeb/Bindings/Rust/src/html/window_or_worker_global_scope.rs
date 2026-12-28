@@ -19,20 +19,21 @@ use ak::{Base64Alphabet, LastChunkHandling, Utf16String, Utf16StringUnits, decod
 use libjs_rust::api::{
     EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell, MarkedVec, Object, Realm, Trace, Value, Vm,
 };
-use libweb_rust::dom::bindings::{self as dom_bindings, HookException};
+use libweb_rust::dom::bindings as dom_bindings;
 
 use crate::bindings::callback::CallbackFunction;
 use crate::bindings::conversions::{ByteString, UsvString};
 use crate::bindings::dom_event_target::DomEventTarget;
 use crate::bindings::dom_node::{hook_exception, wrap_wrappable};
-use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject, relevant_settings_object};
+use crate::bindings::environment_settings_object::{
+    CppEnvironmentSettingsObject, relevant_settings_object, settings_object_argument,
+};
 use crate::bindings::event_target::CppEventTarget;
 use crate::bindings::interface::{Interface, Ref, wrap};
 use crate::bindings::promise::OnceSteps;
 use crate::bindings::realm_data::{realm_data, wrapper_world_of};
 use crate::bindings::world::{self, BrandedCallContext, StoredPromise, StoredValue, ToWorldValue};
 use crate::bindings::wrapper::main_world_wrapper;
-use crate::bindings::wrapper::wrap_rust_interface_object;
 use crate::bindings::{Exception, WebIdlResult};
 use crate::cookie_store::cookie_store::CookieStore;
 use crate::crypto::crypto::Crypto;
@@ -244,25 +245,19 @@ pub(crate) enum TimerHandler {
     TrustedScript(Ref<TrustedScript>),
 }
 
-/// The objects that a Window or a worker global scope holds, which web_html_global_scope_object() wraps.
+/// The objects that a worker global scope holds, which web_html_global_scope_object() wraps.
 #[derive(Clone, Copy)]
 #[repr(u8)]
 pub(crate) enum GlobalScopeObject {
-    History = 0,
-    FrameElement = 1,
-    LocalStorage = 2,
-    SessionStorage = 3,
-    Document = 4,
-    ServiceWorkerRegistration = 5,
-    ServiceWorker = 6,
+    ServiceWorkerRegistration = 0,
+    ServiceWorker = 1,
 }
 
-/// The strings of a Window or a worker global scope that web_html_global_scope_string() reads.
+/// The strings of a worker global scope that web_html_global_scope_string() reads.
 #[derive(Clone, Copy)]
 #[repr(u8)]
 pub(crate) enum GlobalScopeString {
-    WindowName = 0,
-    WorkerName = 1,
+    WorkerName = 0,
 }
 
 unsafe extern "C" {

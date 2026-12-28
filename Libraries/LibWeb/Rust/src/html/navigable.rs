@@ -458,8 +458,15 @@ pub fn is_document_too_deeply_nested_to_load(cx: impl OnMainThread, document: &N
     node_navigable(document).is_some_and(|navigable| is_too_deeply_nested_to_load(navigable, url, true))
 }
 
+/// https://html.spec.whatwg.org/multipage/browsing-the-web.html#snapshotting-source-snapshot-params
+pub fn snapshot_source_snapshot_params(cx: impl OnMainThread, source_document: &NodeCell) -> SourceSnapshotParams {
+    let (_, source_document) = main_thread_and_node_of_call(cx, source_document);
+    // SAFETY: The document is live.
+    unsafe { web_html_snapshot_source_snapshot_params(Some(source_document).into()) }
+}
+
 /// https://html.spec.whatwg.org/multipage/browsing-the-web.html#allowed-to-navigate
-fn allowed_by_sandboxing_to_navigate(
+pub fn allowed_by_sandboxing_to_navigate(
     source: NonNull<c_void>,
     target: NonNull<c_void>,
     source_snapshot_params: &SourceSnapshotParams,

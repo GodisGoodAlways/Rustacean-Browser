@@ -40,6 +40,7 @@ type ReceiveRumbleEffects =
 
 unsafe extern "C" {
     fn web_page_client_id(page_client: *mut c_void) -> u64;
+    fn web_page_client_device_pixels_per_css_pixel(page_client: *mut c_void) -> f64;
     fn web_page_client_page_did_consume_user_activation(
         page_client: *mut c_void,
         consumption: UserActivationConsumption,
@@ -75,6 +76,11 @@ impl CppPageClient {
     pub(crate) fn id(&self) -> u64 {
         // SAFETY: The page client is live.
         unsafe { web_page_client_id(self.0.as_ptr()) }
+    }
+
+    pub(crate) fn device_pixels_per_css_pixel(&self) -> f64 {
+        // SAFETY: The page client is live.
+        unsafe { web_page_client_device_pixels_per_css_pixel(self.0.as_ptr()) }
     }
 
     pub(crate) fn page_did_consume_user_activation(&self, consumption: UserActivationConsumption) {

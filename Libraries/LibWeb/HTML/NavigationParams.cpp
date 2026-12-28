@@ -8,10 +8,15 @@
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/Fetch/Infrastructure/HTTP/ResponseView.h>
 #include <LibWeb/HTML/BrowsingContext.h>
+#include <LibWeb/HTML/DocumentState.h>
 #include <LibWeb/HTML/LocalNavigable.h>
+#include <LibWeb/HTML/LocalTraversableNavigable.h>
 #include <LibWeb/HTML/NavigationParams.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
+#include <LibWeb/HTML/SessionHistoryEntry.h>
 #include <LibWeb/HTML/Window.h>
+#include <LibWeb/HTML/WindowProxy.h>
+#include <LibWeb/Page/Page.h>
 #include <LibWebCommon/ContentSecurityPolicy/Directives/Names.h>
 #include <LibWebCommon/ContentSecurityPolicy/PolicyList.h>
 
@@ -26,6 +31,22 @@ Fetch::Infrastructure::ResponseView* web_html_navigation_params_response(Navigat
 DOM::Document* web_html_navigable_container_document(LocalNavigable const&);
 bool web_html_navigable_is_top_level_traversable(LocalNavigable const&);
 Window* web_html_navigable_active_window(LocalNavigable&);
+FlatPtr web_html_navigable_target_name(Navigable const&);
+void web_html_navigable_set_target_name(LocalNavigable&, FlatPtr name);
+bool web_html_navigable_is_closing(LocalNavigable const&);
+void web_html_navigable_set_closing(LocalNavigable&, bool);
+bool web_html_navigable_is_script_closable(LocalNavigable&);
+bool web_html_navigable_is_familiar_with(LocalNavigable&, Navigable&);
+void web_html_navigable_definitely_close(LocalNavigable&);
+void web_html_navigable_report_opener_browsing_context(LocalNavigable&);
+void web_html_navigable_viewport_rect(LocalNavigable const&, CSSPixelRect&);
+DOM::Document* web_html_browsing_context_active_document(BrowsingContext const&);
+WindowProxy* web_html_browsing_context_opener_browsing_context_window_proxy(BrowsingContext const&);
+void web_html_browsing_context_set_opener_browsing_context(BrowsingContext&, BrowsingContext* opener);
+void* web_html_navigable_parent(Navigable const&);
+void* web_html_navigable_container(Navigable const&);
+WindowProxy* web_html_navigable_active_window_proxy(Navigable&);
+BrowsingContext* web_html_navigable_active_browsing_context(LocalNavigable&);
 }
 
 GC_DEFINE_ALLOCATOR(NavigationParams);
@@ -73,12 +94,96 @@ Window* web_html_navigable_active_window(LocalNavigable& navigable)
     return navigable.active_window().ptr();
 }
 
+FlatPtr web_html_navigable_target_name(Navigable const& navigable)
+{
+    return Utf16String { navigable.target_name() }.to_raw_leaked();
+}
+
+void web_html_navigable_set_target_name(LocalNavigable& navigable, FlatPtr raw_name)
+{
+    auto name = Utf16String::from_raw(raw_name);
+    navigable.active_session_history_entry()->document_state()->set_navigable_target_name(name);
+    navigable.page().client().page_did_set_navigable_target_name(navigable.id(), navigable.active_document()->id(), name);
+}
+
+bool web_html_navigable_is_closing(LocalNavigable const& navigable)
+{
+    return navigable.is_closing();
+}
+
+void web_html_navigable_set_closing(LocalNavigable& navigable, bool is_closing)
+{
+    navigable.set_closing(is_closing);
+}
+
+bool web_html_navigable_is_script_closable(LocalNavigable& navigable)
+{
+    return navigable.is_script_closable();
+}
+
+bool web_html_navigable_is_familiar_with(LocalNavigable& navigable, Navigable& other)
+{
+    return navigable.is_familiar_with(other);
+}
+
+void web_html_navigable_definitely_close(LocalNavigable& navigable)
+{
+    as<LocalTraversableNavigable>(navigable).definitely_close_top_level_traversable();
+}
+
+void web_html_navigable_report_opener_browsing_context(LocalNavigable& navigable)
+{
+    navigable.report_opener_browsing_context();
+}
+
+void web_html_navigable_viewport_rect(LocalNavigable const& navigable, CSSPixelRect& viewport_rect)
+{
+    viewport_rect = navigable.viewport_rect();
+}
+
+void* web_html_navigable_parent(Navigable const& navigable)
+{
+    return navigable.parent().ptr();
+}
+
+void* web_html_navigable_container(Navigable const& navigable)
+{
+    return navigable.container().ptr();
+}
+
+WindowProxy* web_html_navigable_active_window_proxy(Navigable& navigable)
+{
+    return navigable.active_window_proxy().ptr();
+}
+
+BrowsingContext* web_html_navigable_active_browsing_context(LocalNavigable& navigable)
+{
+    if (navigable.has_been_destroyed())
+        return nullptr;
+    return navigable.active_browsing_context().ptr();
+}
+
+DOM::Document* web_html_browsing_context_active_document(BrowsingContext const& browsing_context)
+{
+    return const_cast<DOM::Document*>(browsing_context.active_document());
+}
+
 bool stop_body_delivery(RefPtr<Fetch::Engine::NetworkTransportHandle> const& network_transport)
 {
     if (!network_transport)
         return false;
     network_transport->post_stop();
     return true;
+}
+
+WindowProxy* web_html_browsing_context_opener_browsing_context_window_proxy(BrowsingContext const& browsing_context)
+{
+    return browsing_context.opener_browsing_context_window_proxy().ptr();
+}
+
+void web_html_browsing_context_set_opener_browsing_context(BrowsingContext& browsing_context, BrowsingContext* opener)
+{
+    browsing_context.set_opener_browsing_context(opener);
 }
 
 }
