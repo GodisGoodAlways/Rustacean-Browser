@@ -700,6 +700,38 @@ pub enum DocumentCell {
     ViewTransitions,
 }
 
+/// https://html.spec.whatwg.org/multipage/dom.html#document-load-timing-info
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct DocumentLoadTimingInfo {
+    /// https://html.spec.whatwg.org/multipage/dom.html#navigation-start-time
+    pub navigation_start_time: f64,
+    /// https://html.spec.whatwg.org/multipage/dom.html#dom-interactive-time
+    pub dom_interactive_time: f64,
+    /// https://html.spec.whatwg.org/multipage/dom.html#dom-content-loaded-event-start-time
+    pub dom_content_loaded_event_start_time: f64,
+    /// https://html.spec.whatwg.org/multipage/dom.html#dom-content-loaded-event-end-time
+    pub dom_content_loaded_event_end_time: f64,
+    /// https://html.spec.whatwg.org/multipage/dom.html#dom-complete-time
+    pub dom_complete_time: f64,
+    /// https://html.spec.whatwg.org/multipage/dom.html#load-event-start-time
+    pub load_event_start_time: f64,
+    /// https://html.spec.whatwg.org/multipage/dom.html#load-event-end-time
+    pub load_event_end_time: f64,
+    /// AD-HOC: When the current document readiness first became "loading", for PerformanceTiming's domLoading.
+    pub dom_loading_time: f64,
+}
+
+/// https://html.spec.whatwg.org/multipage/dom.html#document-unload-timing-info
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct DocumentUnloadTimingInfo {
+    /// https://html.spec.whatwg.org/multipage/dom.html#unload-event-start-time
+    pub unload_event_start_time: f64,
+    /// https://html.spec.whatwg.org/multipage/dom.html#unload-event-end-time
+    pub unload_event_end_time: f64,
+}
+
 /// https://html.spec.whatwg.org/multipage/dom.html#documentreadystate
 /// NB: Laid out as C++'s HTML::DocumentReadyState.
 #[repr(u8)]
@@ -839,6 +871,12 @@ pub struct DocumentCore {
     resize_observers: ForeignCellMember,
     /// https://drafts.csswg.org/css-view-transitions-1/#additions-to-document
     view_transitions: ForeignCellMember,
+    /// https://html.spec.whatwg.org/multipage/dom.html#load-timing-info
+    #[gc(untraced = "the times hold no cells")]
+    load_timing_info: Cell<DocumentLoadTimingInfo>,
+    /// https://html.spec.whatwg.org/multipage/dom.html#previous-document-unload-timing
+    #[gc(untraced = "the times hold no cells")]
+    previous_document_unload_timing: Cell<DocumentUnloadTimingInfo>,
     /// The stamp of the last change to the set of style sheets of the document or of any of its shadow roots.
     style_sheet_set_generation: Cell<u64>,
     /// The stamp of the last change to what the style environment of the document gives the rules of its sheets.
@@ -882,6 +920,9 @@ pub struct DocumentCore {
     subtree_insertion_scope: SubtreeInsertionScopeField,
     /// https://html.spec.whatwg.org/multipage/document-sequences.html#fully-active
     is_fully_active: Cell<bool>,
+    /// https://html.spec.whatwg.org/multipage/parsing.html#ready-for-post-load-tasks
+    ready_for_post_load_tasks: Cell<bool>,
+    is_decoded_svg: Cell<bool>,
     has_last_modified: Cell<bool>,
     /// The observable array of the adopted style sheets of the document, or none where script did not ask for it, see
     /// Bindings/Rust/src/dom/adopted_style_sheets.rs.
@@ -926,7 +967,7 @@ const _: () = assert!(
 );
 // NB: The unload counter, the depth of document.write() calls, the open flags, the visibility state, the lifecycle flags
 //     and the number of things delaying the load event take what was padding.
-const _: () = assert!(size_of::<DocumentCore>() == 576);
+const _: () = assert!(size_of::<DocumentCore>() == 656);
 
 impl DocumentCore {
     pub(super) const CURRENT_SCRIPT_OFFSET: usize = core::mem::offset_of!(DocumentCore, current_script);
@@ -997,6 +1038,8 @@ impl DocumentCore {
             intersection_observers: ForeignCellMember::null(),
             resize_observers: ForeignCellMember::null(),
             view_transitions: ForeignCellMember::null(),
+            load_timing_info: Cell::default(),
+            previous_document_unload_timing: Cell::default(),
             style_sheet_set_generation: Cell::new(0),
             style_environment_version: Cell::new(0),
             style_scope: StyleScopeField::new(),
@@ -1014,6 +1057,8 @@ impl DocumentCore {
             highlight_flags: Cell::new(DOCUMENT_HIGHLIGHT_ALL_STYLES_NEED_UPDATE),
             subtree_insertion_scope: SubtreeInsertionScopeField::null(),
             is_fully_active: Cell::new(false),
+            ready_for_post_load_tasks: Cell::new(false),
+            is_decoded_svg: Cell::new(false),
             has_last_modified: Cell::new(false),
             adopted_style_sheets: WrappableMember::null(),
             shadow_roots: ShadowRootLists::default(),
@@ -1114,6 +1159,30 @@ impl DocumentCore {
         } else {
             holder.clear();
         }
+    }
+
+    /// https://html.spec.whatwg.org/multipage/dom.html#load-timing-info
+    pub(crate) fn load_timing_info(&self) -> DocumentLoadTimingInfo {
+        self.load_timing_info.get()
+    }
+
+    /// https://html.spec.whatwg.org/multipage/dom.html#previous-document-unload-timing
+    pub(crate) fn previous_document_unload_timing(&self) -> DocumentUnloadTimingInfo {
+        self.previous_document_unload_timing.get()
+    }
+
+    /// https://html.spec.whatwg.org/multipage/dom.html#previous-document-unload-timing
+    pub(crate) fn set_previous_document_unload_timing(&self, unload_timing: DocumentUnloadTimingInfo) {
+        self.previous_document_unload_timing.set(unload_timing);
+    }
+
+    /// https://html.spec.whatwg.org/multipage/parsing.html#ready-for-post-load-tasks
+    pub(crate) fn is_ready_for_post_load_tasks(&self) -> bool {
+        self.ready_for_post_load_tasks.get()
+    }
+
+    pub(crate) fn is_decoded_svg(&self) -> bool {
+        self.is_decoded_svg.get()
     }
 
     pub(crate) fn cell(&self, which: DocumentCell) -> Option<NonNull<core::ffi::c_void>> {

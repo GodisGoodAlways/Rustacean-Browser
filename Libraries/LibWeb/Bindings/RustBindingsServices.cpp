@@ -122,10 +122,7 @@ URL::FFI::RustUrl web_bindings_document_url(DOM::Document*);
 HTML::PolicyContainer* web_bindings_document_policy_container(DOM::Document*);
 HTML::PolicyContainer* web_bindings_policy_container_clone(HTML::PolicyContainer const*);
 void web_bindings_policy_container_unref(HTML::PolicyContainer const*);
-bool web_bindings_document_is_decoded_svg(DOM::Document*);
 bool web_paint_timing_has_dispatched_scroll_event(HTML::Window*);
-void web_bindings_document_load_timing_info(DOM::Document const*, DOM::DocumentLoadTimingInfo*);
-void web_bindings_document_previous_document_unload_timing(DOM::Document const*, DOM::DocumentUnloadTimingInfo*);
 bool web_bindings_is_a_registrable_domain_suffix_of_or_is_equal_to(FlatPtr host_suffix_string, URL::FFI::FfiUrlHost const* original_host);
 HTML::WorkerGlobalScope* web_bindings_wrappable_as_worker_global_scope(Wrappable*);
 HTML::EnvironmentSettingsObject* web_bindings_principal_realm_settings_object(HostDefined*);
@@ -375,26 +372,10 @@ void web_bindings_policy_container_unref(HTML::PolicyContainer const* policy_con
     policy_container->unref();
 }
 
-bool web_bindings_document_is_decoded_svg(DOM::Document* document)
-{
-    return document->is_decoded_svg();
-}
-
 bool web_paint_timing_has_dispatched_scroll_event(HTML::Window* window)
 {
     return window->has_dispatched_scroll_event();
 }
-
-void web_bindings_document_load_timing_info(DOM::Document const* document, DOM::DocumentLoadTimingInfo* load_timing_info)
-{
-    *load_timing_info = document->load_timing_info();
-}
-
-void web_bindings_document_previous_document_unload_timing(DOM::Document const* document, DOM::DocumentUnloadTimingInfo* unload_timing)
-{
-    *unload_timing = document->previous_document_unload_timing();
-}
-
 bool web_bindings_is_a_registrable_domain_suffix_of_or_is_equal_to(FlatPtr host_suffix_string, URL::FFI::FfiUrlHost const* original_host)
 {
     return DOM::is_a_registrable_domain_suffix_of_or_is_equal_to(Utf16String::from_raw(host_suffix_string), URL::RustIntegration::host_from_ffi(*original_host).value());
