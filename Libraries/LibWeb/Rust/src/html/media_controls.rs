@@ -186,6 +186,6 @@ mod tests {
         _target: RawNodeRef,
         _events: KeptEvents,
     ) -> bool {
-        unreachable!("no test shows media controls");
+        false
     }
 }

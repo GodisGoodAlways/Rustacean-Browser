@@ -905,7 +905,7 @@ fn upon_current_playback_position_possibly_changed(main_thread: &mut MainThread<
     // position changes while the steps are running, then the user agent must wait for the steps to complete, and then
     // must immediately rerun the steps. These steps are thus run as often as possible or needed.
     // FIXME: Detect "the current playback position changes while the steps are running".
-    (ops().time_marches_on)(element.cell(), TimeMarchesOnReason::Other);
+    (ops().time_marches_on)(element.cell(), TimeMarchesOnReason::NormalPlayback);
     upon_has_ended_playback_possibly_changed(main_thread, element);
 
     // AD-HOC: Run the SourceBuffer monitoring algorithm to update readyState based on buffered data relative to the
