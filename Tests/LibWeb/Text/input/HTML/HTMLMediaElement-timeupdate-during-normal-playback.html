@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<video id="video" width="64" height="64"></video>
+<script>
+    asyncTest(async done => {
+        const video = document.getElementById("video");
+        video.src = "../../../Assets/test-webm.webm";
+
+        println(`document.hidden: ${document.hidden}`);
+
+        await video.play();
+
+        let lastCurrentTime = video.currentTime;
+        let timeupdateCount = 0;
+        println(`playing from ${lastCurrentTime}`);
+        video.addEventListener("timeupdate", () => {
+            if (video.currentTime <= lastCurrentTime) {
+                println(`time went backwards: ${video.currentTime} <= ${lastCurrentTime}`);
+                done();
+                return;
+            }
+            lastCurrentTime = video.currentTime;
+            println("timeupdate fired");
+            if (++timeupdateCount == 2) {
+                video.pause();
+                done();
+            }
+        });
+        setTimeout(() => {
+            println(`timed out with current time: ${video.currentTime}`);
+            done();
+        }, 1000);
+    });
+</script>

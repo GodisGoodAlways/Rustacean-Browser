@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<video id="video" width="50" height="50"></video>
+<script>
+    promiseTest(async () => {
+        const video = document.getElementById("video");
+        const messages = [];
+
+        await new Promise(resolve => window.addEventListener("load", resolve, { once: true }));
+        await animationFrame();
+        await animationFrame();
+        messages.push(`contentful paints before poster: ${performance.getEntriesByName("first-contentful-paint").length}`);
+
+        video.poster = "../../../Assets/120.png";
+
+        const deadline = performance.now() + 5000;
+        let painted = false;
+        while (performance.now() < deadline) {
+            if (performance.getEntriesByName("first-contentful-paint").length > 0) {
+                painted = true;
+                break;
+            }
+            await timeout(10);
+        }
+        messages.push(`poster decoded and painted: ${painted}`);
+
+        for (const message of messages)
+            println(message);
+    });
+</script>

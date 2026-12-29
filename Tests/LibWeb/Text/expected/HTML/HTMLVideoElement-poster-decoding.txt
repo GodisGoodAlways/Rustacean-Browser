@@ -1,0 +1,2 @@
+contentful paints before poster: 0
+poster decoded and painted: true
