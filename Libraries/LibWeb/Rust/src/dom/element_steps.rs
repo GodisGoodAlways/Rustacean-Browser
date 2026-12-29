@@ -73,6 +73,7 @@ use crate::html::html_image_element;
 use crate::html::html_input_element;
 use crate::html::html_text_area_element;
 use crate::html::html_track_element;
+use crate::html::html_video_element;
 use crate::html::hyperlink;
 use crate::html::iframe;
 use crate::html::image;
@@ -749,13 +750,25 @@ const LISTED_CLASSES: &[(NodeClassId, ElementSteps)] = &[
     (
         NodeClassId::HTMLAudioElement,
         ElementSteps::box_kind(ElementBoxKind::Audio)
+            .with_payload(&media::AUDIO_PAYLOAD)
+            .with_creation_steps(media::creation_steps)
+            .with_finalizer(media::finalize)
+            .with_removing_steps(media::removing_steps)
+            .with_adopting_steps(media::adopting_steps)
             .with_children_changed_steps(media::children_changed_steps)
+            .with_attribute_change_steps(media::attribute_change_steps)
             .with_focusability(meets_focusable_area_rendering_requirements),
     ),
     (
         NodeClassId::HTMLVideoElement,
         ElementSteps::box_kind(ElementBoxKind::Video)
+            .with_payload(&html_video_element::PAYLOAD)
+            .with_creation_steps(media::creation_steps)
+            .with_finalizer(media::finalize)
+            .with_removing_steps(media::removing_steps)
+            .with_adopting_steps(html_video_element::adopting_steps)
             .with_children_changed_steps(media::children_changed_steps)
+            .with_attribute_change_steps(html_video_element::attribute_change_steps)
             .with_focusability(meets_focusable_area_rendering_requirements),
     ),
     (
@@ -1557,7 +1570,7 @@ pub(super) fn run_children_changed_steps(
     }
     element::children_changed_steps(main_thread, node);
     if node.class_id().is_a(NodeClassId::SVGElement) {
-        svg::svg_element::children_changed_steps(main_thread, node, kind, removed_child);
+        svg::svg_element::children_changed_steps(main_thread, node, kind, removed_child, old_previous_sibling);
     }
     if let Some(children_changed_steps) = element_steps(node.class_id()).children_changed_steps {
         children_changed_steps(main_thread, node, kind, removed_child, old_previous_sibling);

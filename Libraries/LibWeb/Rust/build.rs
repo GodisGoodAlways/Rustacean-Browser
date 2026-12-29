@@ -335,19 +335,25 @@ fn collect_node_classes(
                     .and_then(shell_kind)
                     .is_some() =>
             {
+                let subclasses = entries[1..]
+                    .iter()
+                    .find_map(|entry| entry.as_object())
+                    .unwrap_or(&empty);
                 has_inlines = entries[1..].iter().any(|entry| entry.as_str() == Some("inlines"));
                 has_named_properties = entries[1..]
                     .iter()
                     .any(|entry| entry.as_str() == Some("named properties"));
                 let steps = entries[1..]
                     .iter()
-                    .filter(|entry| !matches!(entry.as_str(), Some("inlines" | "named properties")))
+                    .filter(|entry| {
+                        !entry.is_object() && !matches!(entry.as_str(), Some("inlines" | "named properties"))
+                    })
                     .map(|step| step.as_str().and_then(ForwardedStep::from_name))
                     .collect::<Option<Vec<_>>>()
                     .ok_or_else(|| {
                         format!("{qualified_name} in DOM/NodeClasses.json names a step that a shell cannot forward to")
                     })?;
-                (&empty, entries[0].as_str().and_then(shell_kind), steps)
+                (subclasses, entries[0].as_str().and_then(shell_kind), steps)
             }
             _ => {
                 return Err(format!(
@@ -1156,6 +1162,7 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
             manifest_dir.join("src/html/media.rs"),
             manifest_dir.join("src/html/media_data.rs"),
             manifest_dir.join("src/html/media_statistics.rs"),
+            manifest_dir.join("src/html/html_video_element.rs"),
             manifest_dir.join("src/html/script.rs"),
             manifest_dir.join("src/html/option.rs"),
             manifest_dir.join("src/html/options_collection.rs"),
