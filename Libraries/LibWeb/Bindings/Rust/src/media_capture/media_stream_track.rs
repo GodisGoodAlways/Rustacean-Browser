@@ -268,10 +268,6 @@ impl MediaStreamTrack {
         Ok(self.muted.get())
     }
 
-    pub(crate) fn is_muted(&self) -> bool {
-        self.muted.get()
-    }
-
     /// https://w3c.github.io/mediacapture-main/#set-track-muted
     pub(crate) fn set_muted(&self, vm: &Vm, muted: bool) {
         // 1. If track.[[Muted]] is already newState, then abort these steps.

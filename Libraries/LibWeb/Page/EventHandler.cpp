@@ -815,6 +815,16 @@ void EventHandler::scroll_for_key(EventHandler* handler, DOM::Node* document_nod
     HTML::web_navigable_scrolling_scroll_for_key(handler->m_navigable->scrolling(), as<DOM::Document>(*document_node), handler->scroll_target_for_key_input().ptr(), key_code, to_underlying(scroll));
 }
 
+void EventHandler::add_key_kept_by_media_controls(EventHandler* handler, u32 key)
+{
+    web_page_pointers_add_key_kept_by_media_controls(handler->pointers(), key);
+}
+
+bool EventHandler::take_key_kept_by_media_controls(EventHandler* handler, u32 key)
+{
+    return web_page_pointers_take_key_kept_by_media_controls(handler->pointers(), key);
+}
+
 EventResult EventHandler::handle_keyup(UIEvents::KeyCode key, u32 modifiers, u32 code_point, bool repeat, UIEvents::KeyCode physical_key, UIEvents::KeyCode unmodified_key)
 {
     TemporaryChange handling_user_key_press { s_is_handling_user_key_press_or_paste, true };

@@ -1109,7 +1109,7 @@ fn play_with_promise(vm: &Vm, this: &NodeCell, promise: StoredPromise) {
     // 2. If the media element's error attribute is not null and its code is MEDIA_ERR_SRC_NOT_SUPPORTED, then return a
     //    promise rejected with a "NotSupportedError" DOMException.
     // SAFETY: The node is a live media element, and the bindings run on the main thread.
-    if let Some(error) = (unsafe { dom_bindings::media_object(this, MediaObject::Error) }) {
+    if let Some(error) = unsafe { dom_bindings::media_object(this, MediaObject::Error) } {
         // SAFETY: The object is the live cell of a MediaError.
         let error: Ref<MediaError> = unsafe { cell_from_abi(error.as_ptr()) };
         if error.code == u16::from(MEDIA_ERR_SRC_NOT_SUPPORTED) {

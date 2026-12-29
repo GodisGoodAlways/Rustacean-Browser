@@ -8,7 +8,7 @@
 
 #pragma once
 
-// NB: The shell HTMLVideoElement.h, which Rust/build.rs generates, ends by including this.
+// NB: HTMLVideoElement.h ends by including this.
 
 #include <AK/Function.h>
 #include <AK/Optional.h>

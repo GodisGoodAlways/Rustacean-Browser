@@ -141,6 +141,7 @@ impl Pointers {
 
     /// Ends the press, whose clicks are counted on from `click_count`.
     pub(super) fn clear_press(&self, click_count: i32) {
+        self.mouse.end_media_controls_slider_drag(Vm::of_this_thread());
         let press = &self.press;
         if let Some(target) = press.target.get() {
             // SAFETY: The pointer code runs on the main thread, which owns the DOM it reaches.

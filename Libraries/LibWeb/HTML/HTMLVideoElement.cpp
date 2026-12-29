@@ -10,7 +10,6 @@
 #include <LibGC/Heap.h>
 #include <LibGfx/Bitmap.h>
 #include <LibGfx/DecodedImageFrame.h>
-#include <LibImageDecoderClient/Client.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/Fetch/Fetching/Fetching.h>
 #include <LibWeb/Fetch/Infrastructure/FetchAlgorithms.h>
@@ -25,7 +24,7 @@
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/PictureInPicture/PictureInPictureController.h>
 #include <LibWeb/PictureInPicture/PictureInPictureWindow.h>
-#include <LibWeb/Platform/ImageCodecPlugin.h>
+#include <LibWeb/Platform/ImageDecoder.h>
 #include <LibWeb/WebIDL/Promise.h>
 
 namespace Web::HTML {
@@ -181,19 +180,18 @@ Fetch::Infrastructure::FetchController* web_html_video_element_fetch_poster_fram
 void web_html_video_element_decode_poster_frame(HTMLVideoElement* video, u8 const* image_data, size_t image_data_length, size_t raw_poster_url)
 {
     // 7. If an image is thus obtained, the poster frame is that image. Otherwise, there is no poster frame.
-    (void)Platform::ImageCodecPlugin::the().decode_image(
-        ImageDecoderClient::share_encoded_data({ image_data, image_data_length }),
-        {},
-        [weak_video = GC::Weak { *video }, poster_url = Utf16String::adopt_raw(raw_poster_url)](Platform::DecodedImage& image) -> ErrorOr<void> {
+    Platform::decode_first_frame(
+        { image_data, image_data_length },
+        [weak_video = GC::Weak { *video }, poster_url = Utf16String::adopt_raw(raw_poster_url)](Gfx::DecodedImageFrame const* frame) {
             if (!weak_video)
-                return {};
-            RefPtr<Gfx::Bitmap> bitmap;
-            if (!image.frames.is_empty())
-                bitmap = move(image.frames[0].bitmap);
+                return;
+            RefPtr<Gfx::Bitmap const> bitmap;
+            if (frame)
+                bitmap = frame->bitmap_sharing_pixels();
             Gfx::DecodedImageFrame* poster_frame = nullptr;
             if (bitmap) {
-                if (auto frame = Gfx::DecodedImageFrame::create(*bitmap); !frame.is_error())
-                    poster_frame = new Gfx::DecodedImageFrame(frame.release_value());
+                if (auto decoded_frame = Gfx::DecodedImageFrame::create(*bitmap); !decoded_frame.is_error())
+                    poster_frame = new Gfx::DecodedImageFrame(decoded_frame.release_value());
             }
             DOM::RustFFI::rust_html_video_element_set_poster_frame(weak_video.ptr().ptr(), poster_frame);
 
@@ -203,11 +201,6 @@ void web_html_video_element_decode_poster_frame(HTMLVideoElement* video, u8 cons
             // request as inputs.
             if (bitmap)
                 web_rust_paint_timing_process_an_image_that_finished_loading(*weak_video, Utf16String { poster_url }.into_raw(), nullptr, true, bitmap->width(), bitmap->height());
-            return {};
-        },
-        [weak_video = GC::Weak { *video }](auto&) {
-            if (weak_video)
-                DOM::RustFFI::rust_html_video_element_set_poster_frame(weak_video.ptr().ptr(), nullptr);
         });
 }
 

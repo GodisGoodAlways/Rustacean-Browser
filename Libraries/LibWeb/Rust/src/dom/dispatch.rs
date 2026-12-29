@@ -59,6 +59,7 @@ use crate::html::form_owner::form_owner;
 use crate::html::key_input::InputType;
 use crate::html::key_input::TargetRange;
 use crate::html::label;
+use crate::html::media_controls;
 use crate::html::press_targets::is_disabled_form_control;
 use crate::html::radio_button_group::forget_legacy_pre_activation_state;
 use crate::html::window::WindowCore;
@@ -792,6 +793,7 @@ fn run_legacy_canceled_activation_behavior(main_thread: &mut MainThread<'_>, act
 struct PathFacts {
     composed: bool,
     type_is_load: bool,
+    type_raw: usize,
 }
 
 /// How dispatch reached the next invocation target.
@@ -849,7 +851,18 @@ fn get_the_parent(
         {
             return None;
         }
-        return node.host().map(|host| EventParent::Other(host.into()));
+        let host = node.host()?;
+        // INTEROP: Other browsers keep the clicks on the controls of a media element from the page, and some also the
+        //          presses, touches and keys, so that a page that acts on those of the element, or a link around it, does
+        //          not take the use of a control for one. The event's path ends here, before the capturing listeners of
+        //          the page.
+        if first_invocation_target
+            .as_node()
+            .is_some_and(|first| media_controls::keep_event(main_thread, host, first, facts.type_raw))
+        {
+            return None;
+        }
+        return Some(EventParent::Other(host.into()));
     }
 
     // A node's get the parent algorithm, given an event, returns the node's assigned slot, if node is assigned;
@@ -1001,6 +1014,7 @@ pub(crate) fn dispatch(
     let facts = PathFacts {
         composed: event.core().composed(),
         type_is_load: flags & DISPATCH_TYPE_IS_LOAD != 0,
+        type_raw: event.type_raw(),
     };
     let is_trusted = event.core().is_trusted();
     let had_touch_targets = event.core().touch_target_list().len() != 0;
@@ -1401,6 +1415,7 @@ pub(super) fn event_path_has_non_passive_listener(
     let facts = PathFacts {
         composed: event.core().composed(),
         type_is_load: type_raw == ak::fly_string_raw!("load"),
+        type_raw,
     };
     let mut ancestor = Some(target);
     while let Some(current) = ancestor {
@@ -2066,6 +2081,7 @@ pub unsafe extern "C" fn rust_dom_get_the_parent(
     let facts = PathFacts {
         composed: event.core().composed(),
         type_is_load,
+        type_raw: event.type_raw(),
     };
     get_the_parent(&mut main_thread, facts, target, origin).map_or(core::ptr::null(), |parent| parent.target().as_ptr())
 }
@@ -2125,6 +2141,7 @@ mod tests {
     const FACTS: PathFacts = PathFacts {
         composed: false,
         type_is_load: false,
+        type_raw: 0,
     };
 
     #[test]

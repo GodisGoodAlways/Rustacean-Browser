@@ -88,21 +88,13 @@
                     "HTML::HTMLMarqueeElement": [
                         "shell"
                     ],
-                    "HTML::HTMLMediaElement": [
-                        "shell",
-                        "inlines",
-                        {
-                            "HTML::HTMLAudioElement": [
-                                "shell",
-                                "adopting steps"
-                            ],
-                            "HTML::HTMLVideoElement": [
-                                "shell",
-                                "inlines",
-                                "adopting steps"
-                            ]
-                        }
-                    ],
+                    "HTML::HTMLMediaElement": {
+                        "HTML::HTMLAudioElement": [
+                            "shell",
+                            "adopting steps"
+                        ],
+                        "HTML::HTMLVideoElement": {}
+                    },
                     "HTML::HTMLMenuElement": "shell",
                     "HTML::HTMLMetaElement": [
                         "shell"

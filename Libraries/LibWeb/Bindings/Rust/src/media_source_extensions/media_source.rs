@@ -30,8 +30,8 @@ use libmedia_rust::track_type::TrackType;
 use libmediaclient_rust::client::Client;
 use libmediaclient_rust::remote_playback_manager::RemotePlaybackManager;
 use libweb_rust::dom::bindings::{
-    HAVE_NOTHING, InterfaceObjectRef, MediaNumber, MediaObject, MediaSourceFailureSteps, OnMainThreadByContract,
-    media_number, media_object, media_ready_state, queue_media_source_failure_steps, set_media_duration,
+    HAVE_NOTHING, InterfaceObjectRef, MediaNumber, MediaObject, MediaSourceFailureSteps, media_number, media_object,
+    media_ready_state, queue_media_source_failure_steps, set_media_duration,
 };
 use libweb_rust::dom::node::NodeCell;
 use libweb_rust::media_element_playback_manager;

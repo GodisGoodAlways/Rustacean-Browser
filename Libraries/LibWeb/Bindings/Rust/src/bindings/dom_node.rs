@@ -24,6 +24,7 @@ use libweb_rust::dom::bindings::{
 };
 use libweb_rust::dom::node::NodeCell;
 use libweb_rust::dom::node_class::{NodeClass, NodeClassId, NodeSubclass, node_classes};
+use libweb_rust::dom::node_ref::NodeRef;
 use libweb_rust::dom::qualified_name;
 
 use crate::bindings::conversions::{CppInterface, ToJs};

@@ -276,8 +276,9 @@ enum ShellInterface {
 const ELEMENT_LAYOUT_CLASSES: [&str; 4] = ["Element", "HTMLElement", "MathMLElement", "SVGElement"];
 
 /// The classes other than the layout classes that add no member to theirs, and from which shells derive.
-const MEMBERLESS_BASE_CLASSES: [&str; 9] = [
+const MEMBERLESS_BASE_CLASSES: [&str; 10] = [
     "FormAssociatedTextControlElement",
+    "HTMLMediaElement",
     "NavigableContainer",
     "SVGAnimationElement",
     "SVGComponentTransferFunctionElement",

@@ -232,6 +232,9 @@ void web_page_pointers_did_change_browser_zoom(GC::ForeignCell&, double previous
 void web_page_pointers_did_remove_nodes_from(GC::ForeignCell&, DOM::Node& parent);
 DOM::RustFFI::EventResult web_page_pointers_handle_input(GC::ForeignCell&, PointerInput const&, PointerInputOutcome&);
 
+void web_page_pointers_add_key_kept_by_media_controls(GC::ForeignCell&, u32 key);
+bool web_page_pointers_take_key_kept_by_media_controls(GC::ForeignCell&, u32 key);
+
 // Defined in Page/PointersExports.cpp.
 void web_page_note_press_event(DOM::Document*, PressEvent);
 void web_page_note_hover_may_be_stale(DOM::Document*);

@@ -349,6 +349,7 @@ pub(crate) unsafe extern "C" fn web_page_pointers_release_mouse(pointers: &LentP
     let mouse = &pointers.mouse;
     match release {
         MouseRelease::PointerLock => {
+            mouse.end_media_controls_slider_drag(Vm::of_this_thread());
             mouse.slider_drag.replace(None);
             mouse.pending_capture_target.set(None);
         }
@@ -363,6 +364,7 @@ pub(crate) unsafe extern "C" fn web_page_pointers_release_mouse(pointers: &LentP
         MouseRelease::PrimaryButtonReleasedElsewhere => {
             pointers.press.is_drag_candidate.set(false);
             pointers.stop_selection();
+            mouse.end_media_controls_slider_drag(Vm::of_this_thread());
         }
         MouseRelease::MiddleButtonScrollEnds => pointers.clear_press(pointers.press.click_count.get()),
         MouseRelease::NavigableDestroyed => pointers.drop_drag_feedback(),
@@ -427,6 +429,28 @@ pub(crate) extern "C" fn web_page_pointers_did_change_browser_zoom(
 pub(crate) unsafe extern "C" fn web_page_pointers_did_remove_nodes_from(pointers: &LentPointers, parent: &NodeCell) {
     // SAFETY: Guaranteed by the caller.
     pointers.did_remove_nodes_from(Vm::of_this_thread(), unsafe { DomNode::from_cell(parent) });
+}
+
+/// Notes that media controls keep the press of the key from the page.
+#[unsafe(no_mangle)]
+pub(crate) extern "C" fn web_page_pointers_add_key_kept_by_media_controls(pointers: &LentPointers, key: u32) {
+    pointers.keys_kept_by_media_controls.borrow_mut().insert(key);
+}
+
+/// Forgets that media controls keep the press of the key from the page, and answers whether they did.
+///
+/// The focus may have moved to another navigable of the page since the press.
+#[unsafe(no_mangle)]
+pub(crate) extern "C" fn web_page_pointers_take_key_kept_by_media_controls(pointers: &LentPointers, key: u32) -> bool {
+    let vm = Vm::of_this_thread();
+    let Some(document) = pointers.active_document.get() else {
+        return false;
+    };
+    let mut was_kept = false;
+    for pointers in super::pointers_of_page(vm, document).values().iter() {
+        was_kept |= pointers.keys_kept_by_media_controls.borrow_mut().remove(&key);
+    }
+    was_kept
 }
 
 /// See [`Pointers::handle_pointer_input`].

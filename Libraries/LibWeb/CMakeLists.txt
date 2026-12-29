@@ -604,7 +604,6 @@ generate_rust_ffi_headers(
         HTML/HTMLLinkElement.h
         HTML/HTMLMapElement.h
         HTML/HTMLMarqueeElement.h
-        HTML/HTMLMediaElement.h
         HTML/HTMLMenuElement.h
         HTML/HTMLMetaElement.h
         HTML/HTMLMeterElement.h
@@ -640,7 +639,6 @@ generate_rust_ffi_headers(
         HTML/HTMLTrackElement.h
         HTML/HTMLUListElement.h
         HTML/HTMLUnknownElement.h
-        HTML/HTMLVideoElement.h
         MathML/MathMLAnchorElement.h
         MathML/MathMLMiElement.h
         MathML/MathMLMspaceElement.h

@@ -137,6 +137,8 @@ public:
     static bool content_navigable_event_handler(DOM::Node* container, EventHandler** handler);
     static EventHandler* hosted_focused_navigable_event_handler(EventHandler*);
     static DOM::Node* keyboard_activation_target(EventHandler*, DOM::RustFFI::KeyboardActivationStep, DOM::Node* element);
+    static void add_key_kept_by_media_controls(EventHandler*, u32 key);
+    static bool take_key_kept_by_media_controls(EventHandler*, u32 key);
     static void show_the_picker_if_applicable(DOM::Node* input);
     static void scroll_for_key(EventHandler*, DOM::Node* document, u32 key, DOM::RustFFI::KeyScroll);
 
