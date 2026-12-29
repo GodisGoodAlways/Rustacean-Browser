@@ -33,6 +33,7 @@ use libjs_rust::api::{
 
 use libweb_rust::dom::direct_getters::{self, Field, node_class_id_range};
 use libweb_rust::dom::node_class::NodeClassId;
+use libweb_rust::dom::trace::InterfaceObjectRef;
 
 use crate::bindings::CallContext;
 use crate::bindings::conversions::implements_cpp_interface;
@@ -656,6 +657,13 @@ fn create_wrapper<T: Interface>(vm: &Vm, realm: Gc<Realm>, object: Ref<T>) -> Gc
 /// Web::Bindings::RustInterfaceCell.
 pub(crate) fn cell_into_abi<T: Interface>(object: Ref<T>) -> *mut c_void {
     object.as_ptr().cast()
+}
+
+/// The interface object of a live Rust binding object, held on the stack.
+pub(crate) fn interface_object_ref<T: Interface>(object: Ref<T>) -> InterfaceObjectRef {
+    let cell = NonNull::new(cell_into_abi(object)).expect("a cell has an address");
+    // SAFETY: The object is live, and the bindings implement its interface.
+    unsafe { InterfaceObjectRef::from_cell(cell) }
 }
 
 /// The cell of an object of an interface implemented in Rust, which LibWeb's C++ code holds as a pointer to a class that

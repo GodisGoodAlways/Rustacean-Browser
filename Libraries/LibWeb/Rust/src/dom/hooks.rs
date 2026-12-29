@@ -1731,9 +1731,6 @@ pub enum MediaStep {
     InvalidateStyleAfterReadyStateChange,
     /// Keeps fetching the media resource of the element once it has its first frame.
     StopSuspendingTheDownloadAfterFirstFrame,
-    /// Whether the element has an assigned media provider object.
-    /// https://html.spec.whatwg.org/multipage/media.html#assigned-media-provider-object
-    HasAssignedMediaProviderObject,
     /// Runs the steps of the resource selection algorithm of the element for its object mode.
     LoadAssignedMediaProviderObject,
     /// Runs the steps of the resource selection algorithm of the element for its attribute mode.
@@ -1811,8 +1808,8 @@ pub enum MediaStep {
     /// Whether the element delays the load event of its node document.
     /// https://html.spec.whatwg.org/multipage/media.html#delaying-the-load-event-flag
     IsDelayingTheLoadEvent,
-    /// Whether a MediaSource is attached to the element.
-    HasAttachedMediaSource,
+    /// Whether the element's playback is still adding tracks of the MediaStream that the element plays.
+    IsAddingMediaStreamTracks,
 }
 
 /// Runs `step` for `element`, a media element, with `argument` where it takes one, and answers what the step asks, or

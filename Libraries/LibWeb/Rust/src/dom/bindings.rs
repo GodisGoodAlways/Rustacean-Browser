@@ -293,7 +293,7 @@ pub use crate::html::key_input::produces_keypress;
 use crate::html::label;
 use crate::html::legend;
 use crate::html::marquee;
-pub use crate::html::media::MediaException;
+pub use crate::html::media::{HAVE_ENOUGH_DATA, MediaException, MediaProviderKind};
 use crate::html::named_properties;
 use crate::html::navigable::{self as html_navigable, NavigateParams, SecurityError};
 use crate::html::navigable_container::node_navigable;
@@ -6328,6 +6328,8 @@ pub enum MediaObject {
     VideoTracks,
     /// https://html.spec.whatwg.org/multipage/media.html#dom-media-texttracks
     TextTracks,
+    /// https://w3c.github.io/media-source/#mediasource-attach
+    AttachedMediaSource,
 }
 
 /// The live cell of the object `object` of `this`, a media element, if it has one.
@@ -6344,7 +6346,36 @@ pub unsafe fn media_object(this: &NodeCell, object: MediaObject) -> Option<NonNu
         MediaObject::AudioTracks => core.audio_tracks.get(),
         MediaObject::VideoTracks => core.video_tracks.get(),
         MediaObject::TextTracks => core.text_tracks.get(),
+        MediaObject::AttachedMediaSource => core.attached_media_source.get(),
     }
+}
+
+/// https://html.spec.whatwg.org/multipage/media.html#dom-media-srcobject
+///
+/// # Safety
+///
+/// The node must be a live media element, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn media_src_object(this: &NodeCell) -> Option<(MediaProviderKind, NonNull<c_void>)> {
+    // SAFETY: Guaranteed by the caller.
+    let core = unsafe { media_core_of(this) };
+    let object = core.assigned_media_provider_object.get()?;
+    Some((core.assigned_media_provider_object_kind.get(), object))
+}
+
+/// https://html.spec.whatwg.org/multipage/media.html#dom-media-srcobject
+///
+/// # Safety
+///
+/// The node must be a live media element, and the call must be made on the main thread.
+pub unsafe fn set_media_src_object(
+    this: &NodeCell,
+    kind: MediaProviderKind,
+    object: Option<crate::dom::trace::InterfaceObjectRef>,
+) -> MediaException {
+    // SAFETY: Guaranteed by the caller.
+    let (mut main_thread, element) = unsafe { crate::html::media::media_element(this) };
+    crate::html::media::set_src_object(&mut main_thread, element, kind, object)
 }
 
 /// # Safety
@@ -6430,10 +6461,9 @@ pub unsafe fn media_number(this: &NodeCell, number: MediaNumber) -> f64 {
         MediaNumber::Duration => core.duration.get(),
         // NB: A media element whose assigned media provider object is a MediaStream always plays at the rate 1.0.
         //     https://w3c.github.io/mediacapture-main/#mediastreams-in-media-elements
-        MediaNumber::DefaultPlaybackRate if core.has(crate::html::media::MEDIA_HAS_MEDIA_STREAM_PROVIDER) => 1.0,
-        MediaNumber::PlaybackRate if core.has(crate::html::media::MEDIA_HAS_MEDIA_STREAM_PROVIDER) => 1.0,
+        MediaNumber::DefaultPlaybackRate if core.has_media_stream_provider() => 1.0,
         MediaNumber::DefaultPlaybackRate => core.default_playback_rate.get(),
-        MediaNumber::PlaybackRate => core.playback_rate.get(),
+        MediaNumber::PlaybackRate => core.effective_playback_rate(),
         MediaNumber::Volume => core.volume.get(),
     }
 }
