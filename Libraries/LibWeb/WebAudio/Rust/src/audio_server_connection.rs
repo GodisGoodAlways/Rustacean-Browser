@@ -14,6 +14,7 @@ use libipc_rust::transport_handle_ffi::{FfiTransportHandle, request_transport_fr
 use crate::rust_panic::abort_on_panic;
 use libcore_rust::core_event_loop::CoreEventLoop;
 
+#[cfg(not(test))]
 unsafe extern "C" {
     // Asks the Browser for a connection to the AudioServer, and hands its transport to receive() before returning.
     // Nothing is handed over if the Browser connects none.
@@ -21,6 +22,15 @@ unsafe extern "C" {
         receiver: *mut c_void,
         receive: unsafe extern "C" fn(receiver: *mut c_void, handle: FfiTransportHandle),
     );
+}
+
+// The standalone cargo test binary has no C++ side to ask the Browser for a transport.
+#[cfg(test)]
+#[unsafe(no_mangle)]
+unsafe extern "C" fn web_audio_request_audio_server_transport(
+    _receiver: *mut c_void,
+    _receive: unsafe extern "C" fn(receiver: *mut c_void, handle: FfiTransportHandle),
+) {
 }
 
 fn request_audio_server_transport(callback: TransportCallback) {

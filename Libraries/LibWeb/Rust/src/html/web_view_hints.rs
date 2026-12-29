@@ -112,8 +112,8 @@ fn set_up_browsing_context_features(target: &mut WebViewHints, tokenized_feature
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ak::Utf16String;
     use crate::html::tokenized_features::tokenize_open_features;
+    use ak::Utf16String;
 
     #[test]
     fn parses_window_open_features_into_hints() {

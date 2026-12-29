@@ -529,8 +529,7 @@ add_custom_command(
 add_custom_target(generate_preparsed_ua_stylesheets DEPENDS "${PREPARSED_UA_STYLESHEETS_RS}")
 add_dependencies(ladybird_codegen_accumulator generate_preparsed_ua_stylesheets)
 
-# The library's Rust code: the bindings crate, which depends on the LibJS runtime and on libweb_rust, so that one archive
-# holds all three and the runtime is in the process once. The runtime's features are LibJS's.
+# The bindings archive includes the LibJS runtime once, with LibJS's features.
 import_rust_crate(
     MANIFEST_PATH Bindings/Rust/Cargo.toml
     CRATE_NAME libweb_bindings_rust
@@ -713,6 +712,7 @@ test_rust_crate(MANIFEST_PATH Bindings/Rust/Cargo.toml CRATE_NAME libweb_binding
 test_rust_crate(MANIFEST_PATH CSS/Syntax/Rust/Cargo.toml CRATE_NAME libweb_css_syntax IMPORT_LIBRARIES AK LibCore LibIPC LibUnicode LibURL WITHOUT_UNREACHED_CXX_SYMBOLS)
 test_rust_crate(MANIFEST_PATH CSS/Parser/Rust/Cargo.toml CRATE_NAME libweb_css_parser IMPORT_LIBRARIES AK LibCore LibIPC LibUnicode LibURL WITHOUT_UNREACHED_CXX_SYMBOLS)
 test_rust_crate(MANIFEST_PATH Rust/Cargo.toml CRATE_NAME libweb_rust IMPORT_LIBRARIES AK LibCore LibIPC LibUnicode LibURL WITHOUT_UNREACHED_CXX_SYMBOLS)
+test_rust_crate(MANIFEST_PATH WebAudio/Rust/Cargo.toml CRATE_NAME libweb_webaudio IMPORT_LIBRARIES AK LibCore LibIPC LibUnicode LibURL WITHOUT_UNREACHED_CXX_SYMBOLS)
 
 target_link_libraries(LibWeb PRIVATE libweb_bindings_rust)
 get_target_property(_libweb_rust_lib libweb_bindings_rust IMPORTED_LOCATION)

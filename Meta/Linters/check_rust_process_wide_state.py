@@ -10,8 +10,8 @@ So state that has to be shared lives on the C++ side, in a library there is only
 crate reaches it through `extern "C"` accessors (see Libraries/LibGfx/RustProcessState.cpp).
 Everything that stays in such a crate has to be listed below with the reason it may be per copy.
 
-It also keeps count of the state in LibWeb, whose render states are to move to a thread that
-renders, and whose Web Audio engine renders audio on other threads. A thread other than the
+It also keeps count of the state in libweb_rust, whose render states are to move to a thread that
+renders, and in libweb_webaudio, which renders audio on other threads. A thread other than the
 document's either shares a `static` with it or silently gets a fresh `thread_local!` of its own, and
 either can be wrong, so every one there has to be listed below with the reason it is fine on another
 thread.
@@ -93,7 +93,7 @@ ALLOWED = {
 
 # The crates that another crate depends on by path but that are in one library of a process all the same: the crates
 # that depend on each, which have to be exactly these for the claim to hold, and the reason. The state of libweb_rust
-# is still checked below, for the threads that share it.
+# and libweb_webaudio is still checked below, for the threads that share it.
 IN_ONE_LIBRARY = {
     "libjs_rust": (
         {"libtest_rust", "libweb_bindings_rust", "test_js_runtime", "test_wasm", "wasm_utility"},
@@ -103,6 +103,10 @@ IN_ONE_LIBRARY = {
     "libtest_rust": (
         {"test_js_runtime", "test_wasm"},
         "a dependency of the crates of the JavaScript test programs, each of which links one of its own",
+    ),
+    "libweb_test_allocations": (
+        {"libweb_rust", "libweb_webaudio"},
+        "a dev-dependency that counts allocations in each unit test binary",
     ),
     "libweb_rust": (
         {"libweb_bindings_rust"},
@@ -117,6 +121,10 @@ IN_ONE_LIBRARY = {
         "a dependency of libweb_rust, which LibWeb alone links, and of the program "
         "that parses the user agent style sheets as LibWeb is built, which links a copy of its own and is no part of "
         "the browser",
+    ),
+    "libweb_webaudio": (
+        {"libweb_bindings_rust"},
+        "a dependency of libweb_bindings_rust alone, whose archive LibWeb's library links",
     ),
     "libmediaclient_rust": (
         {"libweb_bindings_rust", "libweb_rust"},
@@ -142,8 +150,10 @@ IN_ONE_LIBRARY = {
     ),
 }
 
-# LibWeb: `file:name` -> why the state is fine on a thread other than the document's.
+# libweb_rust, libweb_webaudio and the CSS parser crates: `file:name` -> why the state is fine on a
+# thread other than the document's.
 RENDER_STATE_CRATE = "Libraries/LibWeb/Rust"
+WEB_AUDIO_CRATE = "Libraries/LibWeb/WebAudio/Rust"
 CSS_PARSER_CRATE = "Libraries/LibWeb/CSS/Parser/Rust"
 CSS_SYNTAX_CRATE = "Libraries/LibWeb/CSS/Syntax/Rust"
 
@@ -291,7 +301,6 @@ RENDER_STATE_ALLOWED = {
             "css/style_compute.rs:REMAINING_ORDER",
             "layout/counters.rs:NAME",
             "style_layout_pool.rs:THREAD_COUNT",
-            "web_audio/rendering/render_nodes.rs:COEFFICIENTS",
         ],
     ),
     **render_state_entries(
@@ -328,13 +337,6 @@ RENDER_STATE_ALLOWED = {
             "css/style/font_resolution.rs:FORK_LIST",
             "css/style/font_resolution.rs:LIST",
             "css/style/font_resolution.rs:RESOLVES",
-            "css/style/pipeline/allocation_count.rs:ALLOCATIONS",
-            "css/style/pipeline/allocation_count.rs:COUNTING",
-            "css/style/pipeline/allocation_count.rs:LIVE_BYTES",
-            "css/style/pipeline/allocation_count.rs:PRINTS_BACKTRACES",
-            "css/style/pipeline/allocation_count.rs:PRINTS_BACKTRACES_CACHE",
-            "css/style/pipeline/allocation_count.rs:STYLE_ALLOCATIONS",
-            "css/style/pipeline/allocation_count.rs:STYLE_SECTION_DEPTH",
             "css/style/pipeline/test_support.rs:NAMES",
             "css/style_compute/ffi_test_stubs.rs:NEXT",
             "gc_test_stubs.rs:VISITED",
@@ -363,6 +365,7 @@ RENDER_STATE_ALLOWED = {
     f"{RENDER_STATE_CRATE}/src/stage_thread.rs:RENDER_THREAD": "the process's one Render thread, which every thread hands its jobs to",
     f"{RENDER_STATE_CRATE}/src/paint_stage.rs:PAINT_THREAD": "the process's one Paint thread, which every thread hands its jobs to, and the stage only its own jobs reach",
     f"{RENDER_STATE_CRATE}/src/stage_thread.rs:THREAD": "test only",
+    f"{WEB_AUDIO_CRATE}/src/rendering/render_nodes.rs:COEFFICIENTS": BUILT_ONCE,
 }
 
 STATE = re.compile(r"^\s*(?:pub(?:\([^)]*\))?\s+)?static\s+(mut\s+)?([A-Z_][A-Z0-9_]*)\s*:\s*(.*)$")
@@ -473,7 +476,7 @@ def main():
 
     render_state_failures = []
     render_state_present = set()
-    for crate in (RENDER_STATE_CRATE, CSS_PARSER_CRATE, CSS_SYNTAX_CRATE):
+    for crate in (RENDER_STATE_CRATE, WEB_AUDIO_CRATE, CSS_PARSER_CRATE, CSS_SYNTAX_CRATE):
         for relative, number, name in state_in(root, root / crate / "src", every_thread_local=True):
             render_state_present.add(f"{relative}:{name}")
             if f"{relative}:{name}" not in RENDER_STATE_ALLOWED:
@@ -490,7 +493,7 @@ def main():
         print("Move it behind C++-owned storage (see Libraries/LibGfx/RustProcessState.cpp), or add it")
         print("to ALLOWED in this script with the reason a per-copy instance is harmless.")
     if render_state_failures:
-        print("A static or thread_local in LibWeb is state another thread shares or copies:")
+        print("A static or thread_local in libweb_rust, libweb_webaudio or the CSS parser crates is state another thread shares or copies:")
         for failure in render_state_failures:
             print(f"  {failure}")
         print("Move it into a document's render state, or add it to RENDER_STATE_ALLOWED in this")

@@ -668,7 +668,6 @@ pub(crate) fn forget_records(document: NodeRef) {
     }
 }
 
-
 /// Drops the records that a new style of `element` could alter, for a document whose tree an assistive technology
 /// consumes.
 ///

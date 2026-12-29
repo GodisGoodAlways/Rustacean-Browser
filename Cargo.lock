@@ -2519,6 +2519,7 @@ dependencies = [
  "libwasm_engine",
  "libweb_html_tokenizer",
  "libweb_rust",
+ "libweb_webaudio",
  "libwebcommon_rust",
  "libwebrtcclient_rust",
  "rustc-demangle",
@@ -2593,6 +2594,7 @@ dependencies = [
  "libweb_css_parser",
  "libweb_css_syntax",
  "libweb_html_tokenizer",
+ "libweb_test_allocations",
  "libwebcommon_rust",
  "libxml_rust",
  "rayon",
@@ -2608,6 +2610,21 @@ dependencies = [
  "cbindgen",
  "ladybird_build_support",
  "serde_json",
+]
+
+[[package]]
+name = "libweb_test_allocations"
+version = "0.1.0"
+
+[[package]]
+name = "libweb_webaudio"
+version = "0.1.0"
+dependencies = [
+ "ak",
+ "libaudio_rust",
+ "libcore_rust",
+ "libipc_rust",
+ "libweb_test_allocations",
 ]
 
 [[package]]
