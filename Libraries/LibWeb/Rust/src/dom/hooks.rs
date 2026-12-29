@@ -552,6 +552,8 @@ pub struct ElementStepHooks {
     ) -> u64,
     /// See [`remove_task`].
     pub remove_task: unsafe extern "C" fn(task_id: u64),
+    /// See [`main_thread_task_generation`].
+    pub main_thread_task_generation: unsafe extern "C" fn() -> u64,
     /// See [`select_step`].
     pub select_step: unsafe extern "C" fn(select: RawNodeRef, step: SelectStep, other: RawNullableNodeRef) -> bool,
     /// See [`request_select_dropdown`].
@@ -1711,9 +1713,8 @@ pub enum MediaStep {
     UpdateDownloadSuspension,
     /// Updates whether the element keeps itself alive.
     UpdatePendingActivity,
-    // Starts the timer that updates the current playback position of the element while its playback manager plays,
-    // and stops it otherwise.
-    StartOrStopPlaybackPositionUpdateTimer,
+    // The argument is the interval in milliseconds, or zero to stop the timer.
+    SetPlaybackPositionUpdateTimer,
     // Tells the media controls of the element, if any, that its seekable ranges changed.
     SeekableRangesChanged,
     // Tells the media controls that show the statistics of the element that its playback manager reported how it
@@ -1750,16 +1751,11 @@ pub enum MediaStep {
     /// Unsets the text track cue active flag of the cues of the text tracks of the element.
     /// https://html.spec.whatwg.org/multipage/media.html#text-track-cue-active-flag
     UnsetActiveFlagOfCues,
-    /// Runs the steps for when the current playback position of the element may have changed.
-    UponCurrentPlaybackPositionPossiblyChanged,
     /// Updates the ended attribute of the element when the event loop next reaches step 1.
     UponHasEndedPlaybackPossiblyChanged,
     /// Sets the delaying-the-load-event flag of the element to the argument.
     /// https://html.spec.whatwg.org/multipage/media.html#delaying-the-load-event-flag
     SetDelayingTheLoadEvent,
-    /// Sets the official playback position of the element to the argument.
-    /// https://html.spec.whatwg.org/multipage/media.html#official-playback-position
-    SetOfficialPlaybackPosition,
     /// Tells the page of the element that its duration changed.
     DurationChanged,
     /// Repaints the element.
@@ -1901,6 +1897,8 @@ pub enum MediaTask {
     // Updates the ready state of the element where it is HAVE_METADATA or more, which
     // rust_html_media_element_task_ran() runs.
     UpdateReadyStateIfHaveMetadata,
+    // Updates the ready state of the element, which rust_html_media_element_task_ran() runs.
+    UpdateReadyState,
     // Completes the remote fetch of the element if its media resource is now complete, and updates its ready state.
     RemoteBufferedRangesChanged,
     // Runs the media data processing steps list for new data of the element's attached MediaSource, and updates its
@@ -2528,6 +2526,12 @@ pub(crate) fn queue_toggle_event_task(
 pub(crate) fn remove_task(main_thread: &mut MainThread<'_>, task_id: u64) {
     // SAFETY: The callback is called on the main thread.
     unsafe { (hooks(main_thread).element_steps.remove_task)(task_id) };
+}
+
+/// The task_generation() of the main thread's event loop.
+pub(crate) fn main_thread_task_generation(main_thread: &mut MainThread<'_>) -> u64 {
+    // SAFETY: The callback is called on the main thread.
+    unsafe { (hooks(main_thread).element_steps.main_thread_task_generation)() }
 }
 
 /// The attribute that a DOMTokenList an element keeps in Rust reflects.

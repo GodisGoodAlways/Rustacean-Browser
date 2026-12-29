@@ -2309,6 +2309,7 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .marquee_step = RustDOMHooks::marquee_step,
         .queue_toggle_event_task = RustDOMHooks::queue_toggle_event_task,
         .remove_task = RustDOMHooks::remove_task,
+        .main_thread_task_generation = [] { return HTML::main_thread_event_loop().task_generation(); },
         .select_step = RustDOMHooks::select_step,
         .request_select_dropdown = RustDOMHooks::request_select_dropdown,
         .select_type_ahead = RustDOMHooks::select_type_ahead,

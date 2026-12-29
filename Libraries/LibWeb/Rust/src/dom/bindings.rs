@@ -6317,9 +6317,12 @@ pub unsafe fn media_flag(this: &NodeCell, flag: MediaFlag) -> bool {
     unsafe { media_core_of(this) }.has(flag)
 }
 
-/// The numbers of a media element that its duration, defaultPlaybackRate, playbackRate and volume attributes return.
 #[derive(Clone, Copy)]
 pub enum MediaNumber {
+    /// https://html.spec.whatwg.org/multipage/media.html#dom-media-currenttime
+    CurrentTime,
+    /// https://html.spec.whatwg.org/multipage/media.html#current-playback-position
+    CurrentPlaybackPosition,
     /// https://html.spec.whatwg.org/multipage/media.html#dom-media-duration
     Duration,
     /// https://html.spec.whatwg.org/multipage/media.html#dom-media-defaultplaybackrate
@@ -6360,8 +6363,13 @@ pub unsafe fn media_seekable_range(this: &NodeCell) -> Option<(f64, f64)> {
 #[inline(always)]
 pub unsafe fn media_number(this: &NodeCell, number: MediaNumber) -> f64 {
     // SAFETY: Guaranteed by the caller.
-    let core = unsafe { media_core_of(this) };
+    let (mut main_thread, element) = unsafe { crate::html::media::media_element(this) };
+    let core = crate::html::media::media_core(&element);
     match number {
+        MediaNumber::CurrentTime => crate::html::media::current_time(&mut main_thread, element),
+        MediaNumber::CurrentPlaybackPosition => {
+            crate::html::media::current_playback_position(&mut main_thread, element)
+        }
         MediaNumber::Duration => core.duration.get(),
         // NB: A media element whose assigned media provider object is a MediaStream always plays at the rate 1.0.
         //     https://w3c.github.io/mediacapture-main/#mediastreams-in-media-elements
@@ -6371,6 +6379,18 @@ pub unsafe fn media_number(this: &NodeCell, number: MediaNumber) -> f64 {
         MediaNumber::PlaybackRate => core.playback_rate.get(),
         MediaNumber::Volume => core.volume.get(),
     }
+}
+
+/// Queues a timeupdate event at `this`, a media element, as the time marches on steps do.
+/// https://html.spec.whatwg.org/multipage/media.html#time-marches-on
+///
+/// # Safety
+///
+/// The node must be a live media element, and the call must be made on the main thread.
+pub unsafe fn queue_media_time_update_event_if_due(this: &NodeCell) {
+    // SAFETY: Guaranteed by the caller.
+    let (mut main_thread, element) = unsafe { crate::html::media::media_element(this) };
+    crate::html::media::queue_time_update_event_if_due(&mut main_thread, element);
 }
 
 /// The steps of a media element that its setters and its load(), fastSeek() and pause() methods run.
