@@ -6317,6 +6317,63 @@ pub unsafe fn media_flag(this: &NodeCell, flag: MediaFlag) -> bool {
     unsafe { media_core_of(this) }.has(flag)
 }
 
+/// The objects of a media element.
+#[derive(Clone, Copy)]
+pub enum MediaObject {
+    /// https://html.spec.whatwg.org/multipage/media.html#dom-media-error
+    Error,
+    /// https://html.spec.whatwg.org/multipage/media.html#dom-media-audiotracks
+    AudioTracks,
+    /// https://html.spec.whatwg.org/multipage/media.html#dom-media-videotracks
+    VideoTracks,
+    /// https://html.spec.whatwg.org/multipage/media.html#dom-media-texttracks
+    TextTracks,
+}
+
+/// The live cell of the object `object` of `this`, a media element, if it has one.
+///
+/// # Safety
+///
+/// The node must be a live media element, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn media_object(this: &NodeCell, object: MediaObject) -> Option<NonNull<c_void>> {
+    // SAFETY: Guaranteed by the caller.
+    let core = unsafe { media_core_of(this) };
+    match object {
+        MediaObject::Error => core.error.get(),
+        MediaObject::AudioTracks => core.audio_tracks.get(),
+        MediaObject::VideoTracks => core.video_tracks.get(),
+        MediaObject::TextTracks => core.text_tracks.get(),
+    }
+}
+
+/// # Safety
+///
+/// The node must be a live media element, and the call must be made on the main thread.
+pub unsafe fn set_media_ready_state(this: &NodeCell, ready_state: u8) {
+    // SAFETY: Guaranteed by the caller.
+    let (mut main_thread, element) = unsafe { crate::html::media::media_element(this) };
+    crate::html::media::set_ready_state(&mut main_thread, element, ready_state);
+}
+
+/// # Safety
+///
+/// The node must be a live media element, and the call must be made on the main thread.
+pub unsafe fn set_media_paused(this: &NodeCell, paused: bool) {
+    // SAFETY: Guaranteed by the caller.
+    let (mut main_thread, element) = unsafe { crate::html::media::media_element(this) };
+    crate::html::media::set_paused(&mut main_thread, element, paused);
+}
+
+/// # Safety
+///
+/// The node must be a live media element, and the call must be made on the main thread.
+pub unsafe fn set_media_seeking(this: &NodeCell, seeking: bool) {
+    // SAFETY: Guaranteed by the caller.
+    let (mut main_thread, element) = unsafe { crate::html::media::media_element(this) };
+    crate::html::media::set_seeking(&mut main_thread, element, seeking);
+}
+
 #[derive(Clone, Copy)]
 pub enum MediaNumber {
     /// https://html.spec.whatwg.org/multipage/media.html#dom-media-currenttime
