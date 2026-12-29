@@ -165,6 +165,7 @@ set(SOURCES
     Geometry/DOMRectReadOnly.cpp
     HighResolutionTime/TimeOrigin.cpp
     HTML/AttributeNames.cpp
+    HTML/AudioTrackList.cpp
     HTML/AutoplaySettings.cpp
     HTML/BarProp.cpp
     HTML/BeforeUnloadEvent.cpp
@@ -224,8 +225,6 @@ set(SOURCES
     HTML/LocalTraversableNavigable.cpp
     HTML/Location.cpp
     HTML/MediaError.cpp
-    HTML/MediaStreamPlayback.cpp
-    HTML/MediaTrackBase.cpp
     HTML/MessageEvent.cpp
     HTML/MessagePort.cpp
     HTML/Navigable.cpp
@@ -288,6 +287,7 @@ set(SOURCES
     HTML/TrackEvent.cpp
     HTML/UserNavigationInvolvement.cpp
     HTML/UniversalGlobalScope.cpp
+    HTML/VideoTrackList.cpp
     HTML/VisibilityStateEntry.cpp
     HTML/Window.cpp
     HTML/WindowOrWorkerGlobalScope.cpp
@@ -319,7 +319,6 @@ set(SOURCES
     MediaClient/RemoteAudioEncoder.cpp
     MediaClient/RemoteLiveAudioSource.cpp
     MediaClient/RemoteLivePictureSource.cpp
-    MediaClient/RemoteLiveSource.cpp
     MediaClient/RemotePlaybackManager.cpp
     MediaClient/RemoteVideoEncoder.cpp
     MediaClient/StreamFormatTracker.cpp

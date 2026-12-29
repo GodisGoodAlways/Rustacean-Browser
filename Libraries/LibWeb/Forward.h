@@ -564,7 +564,6 @@ class LocalNavigable;
 class LocalTraversableNavigable;
 class Location;
 class MediaError;
-class MediaStreamPlayback;
 class MessagePort;
 class Navigable;
 class NavigableContainer;
