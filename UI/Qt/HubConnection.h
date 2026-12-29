@@ -49,9 +49,6 @@ public:
     u64 post_report(URL::URL const&, Vector<HTTP::Header>, ByteString body, Function<void(RequestResponse)>);
     void stop_request(u64 request_id);
 
-    void set_settings_from_hub(JsonValue const&);
-    void send_settings_changes(JsonValue const&);
-
     // What the Hub decided about the GPU and media platform features, as a report describes it.
     void fetch_platform_features_description(Function<void(ByteString)>);
 
@@ -73,15 +70,6 @@ private:
     HashMap<i64, WebView::SpellChecker::DocumentTag> m_spell_document_tags;
 
     OwnPtr<WebView::GamepadSource> m_gamepad_source;
-
-    // The Hub owns the settings. The settings here are its last word, plus the changes it has yet to confirm.
-    struct SettingsChange {
-        u64 id { 0 };
-        JsonObject changes;
-    };
-    JsonObject m_last_known_settings;
-    Vector<SettingsChange> m_unconfirmed_settings_changes;
-    u64 m_next_settings_change_id { 1 };
 
     virtual void die() override;
 

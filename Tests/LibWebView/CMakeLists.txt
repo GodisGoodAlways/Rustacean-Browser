@@ -88,21 +88,17 @@ add_dependencies(TestLibWebView Compositor ImageDecoder RequestServer SystemProb
 set(TEST_SOURCES
     TestAccessibilityTreeManager.cpp
     TestAudioServerActivity.cpp
-    TestAuthenticationStore.cpp
     TestAutocompleteMuxer.cpp
     TestAutocompleteRanker.cpp
-    TestBackgroundNetworking.cpp
     TestCanonicalBrowsingContextGroup.cpp
     TestCookieJar.cpp
     TestCrashReportDiagnostics.cpp
-    TestDNSSettings.cpp
     TestDownloadSegmentation.cpp
     TestDownloadStore.cpp
     TestExtension.cpp
     TestExtensionNewTab.cpp
     TestExternalURLHandler.cpp
     TestFaviconStore.cpp
-    TestForceDarkSettings.cpp
     TestHelperProcessEnvironment.cpp
     TestHelperProcessPaths.cpp
     TestHistoryStore.cpp
@@ -116,25 +112,22 @@ set(TEST_SOURCES
     TestNotificationFreedesktopArguments.cpp
     TestNowPlayingInfo.cpp
     TestOmnibox.cpp
-    TestPermissionManager.cpp
     TestPictureInPictureWindow.cpp
     TestPlatformFeatures.cpp
     TestProfile.cpp
     TestRecentLossCounter.cpp
-    TestScrollbarSettings.cpp
     TestServiceWorkerCacheStorage.cpp
     TestServiceWorkerStore.cpp
     TestSessionHistory.cpp
     TestSessionHistoryTraversalQueue.cpp
+    TestSettings.cpp
     TestSiteCompatibilityDataLoading.cpp
     TestSleepInhibitionReason.cpp
-    TestStartupSettings.cpp
     TestStorageAreaRegistry.cpp
     TestStorageJar.cpp
     TestSystemDescription.cpp
     TestTabIndicators.cpp
     TestTabPerformanceStats.cpp
-    TestTabSettings.cpp
     TestWebDriverBiDiNetwork.cpp
     TestWebViewURL.cpp
 )
@@ -161,7 +154,7 @@ if (LINUX)
 endif()
 
 if (WIN32)
-    list(APPEND TEST_SOURCES TestCrashReportStore.cpp TestCrashReportWindows.cpp)
+    list(APPEND TEST_SOURCES TestCrashReportStore.cpp TestCrashReportWindows.cpp TestHTTPAuthentication.cpp)
 
     add_dependencies(TestLibWebView TestLibCoreCrashHandlerChild)
 endif()
@@ -319,14 +312,12 @@ if (APPLE OR LINUX)
 endif()
 
 
-if (NOT WIN32)
-    target_sources(TestLibWebView PRIVATE HeadlessTest.cpp)
-    target_link_libraries(TestLibWebView PRIVATE LibCrypto LibDiff LibImageDecoders LibImageDecoderClient LibJS ZLIB::ZLIB)
-    add_dependencies(TestLibWebView ladybird_build_resource_files ${ladybird_helper_processes})
-    set_tests_properties(TestLibWebView PROPERTIES TIMEOUT 1800 ENVIRONMENT LADYBIRD_SOURCE_DIR=${LADYBIRD_SOURCE_DIR})
-    if (APPLE)
-        target_compile_definitions(TestLibWebView PRIVATE LADYBIRD_BINARY_PATH="$<TARGET_FILE_DIR:ladybird>")
-    endif()
+target_sources(TestLibWebView PRIVATE HeadlessTest.cpp)
+target_link_libraries(TestLibWebView PRIVATE LibCrypto LibDiff LibImageDecoders LibImageDecoderClient LibJS ZLIB::ZLIB)
+add_dependencies(TestLibWebView ladybird_build_resource_files ${ladybird_helper_processes})
+set_tests_properties(TestLibWebView PROPERTIES TIMEOUT 1800 ENVIRONMENT LADYBIRD_SOURCE_DIR=${LADYBIRD_SOURCE_DIR})
+if (APPLE)
+    target_compile_definitions(TestLibWebView PRIVATE LADYBIRD_BINARY_PATH="$<TARGET_FILE_DIR:ladybird>")
 endif()
 
 if (BUILD_TESTING AND NOT WIN32)

@@ -22,7 +22,9 @@
 #include <LibWebView/WebContentClient.h>
 #include <errno.h>
 #include <time.h>
-#include <unistd.h>
+#if !defined(AK_OS_WINDOWS)
+#    include <unistd.h>
+#endif
 
 namespace Test {
 
@@ -66,8 +68,12 @@ void HeadlessApplication::create_platform_options(WebView::BrowserOptions& brows
 HeadlessTestEnvironment::HeadlessTestEnvironment(StringView name, unsigned timeout_seconds)
     : m_directory(ByteString::formatted("{}/Ladybird-{}-{}", Core::StandardPaths::tempfile_directory(), name, generate_random_uuid()))
 {
+#if !defined(AK_OS_WINDOWS)
     // Each source suite runs in a fresh process. Keep its deadline even if its event loop stops making progress.
     alarm(timeout_seconds);
+#else
+    (void)timeout_seconds;
+#endif
 
     // NB: Other threads can post through the previous test's event loop until it's destroyed, which comes after its
     //     events are discarded. Those posts are for its application, which is gone, too.
@@ -79,9 +85,13 @@ HeadlessTestEnvironment::HeadlessTestEnvironment(StringView name, unsigned timeo
     for (auto name : { "XDG_CONFIG_HOME"sv, "XDG_DATA_HOME"sv, "XDG_CACHE_HOME"sv, "APPDATA"sv, "LOCALAPPDATA"sv })
         MUST(Core::Environment::set(name, m_directory, Core::Environment::Overwrite::Yes));
 
+#if defined(AK_OS_WINDOWS)
+    _tzset();
+#else
     tzset();
     if (auto result = Core::System::set_resource_limits(RLIMIT_NOFILE, 65536); result.is_error())
         warnln("Unable to increase open file limit: {}", result.error());
+#endif
 }
 
 HeadlessTestEnvironment::~HeadlessTestEnvironment()
@@ -98,7 +108,9 @@ HeadlessTestEnvironment::~HeadlessTestEnvironment()
         if (attempt == 10 || result.error().code() != ENOENT)
             MUST(move(result));
     }
+#if !defined(AK_OS_WINDOWS)
     alarm(0);
+#endif
 }
 
 Optional<ByteString> HeadlessTestEnvironment::ladybird_binary_path()

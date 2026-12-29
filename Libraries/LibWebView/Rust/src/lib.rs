@@ -13,6 +13,8 @@ mod rust_demangle;
 #[path = "../../../RustPanic.rs"]
 mod rust_panic;
 
+pub mod authentication_store;
+pub mod authentication_store_ffi;
 pub mod authenticator;
 pub mod authenticator_ffi;
 pub mod cbor;
@@ -22,7 +24,11 @@ pub mod display_capture;
 pub mod ffi_bytes;
 pub mod flow;
 pub mod hybrid;
+pub mod json_file;
 pub mod passkey_vault;
+pub mod permissions;
+pub mod permissions_ffi;
 pub mod qr_code;
 pub mod security_key;
+pub mod settings;
 pub mod web_extensions;

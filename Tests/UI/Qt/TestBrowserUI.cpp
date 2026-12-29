@@ -1294,13 +1294,13 @@ TEST_CASE(popup_window_without_a_url_is_not_named_after_the_extension_that_opene
 {
     auto& settings = Application::settings();
     auto new_tab_page_url = settings.new_tab_page_url();
-    settings.set_new_tab_page_url(URL::Parser::basic_parse("moz-extension://9c0f1e52-7f0b-4c55-a3f7-2f6f3d1b6c22/new-tab.html"sv).release_value());
+    settings.apply_changes(R"({"newTabPageURL":"moz-extension://9c0f1e52-7f0b-4c55-a3f7-2f6f3d1b6c22/new-tab.html"})"sv);
 
     auto request = request_for_popup_window("about:blank"sv);
     request.urls.clear();
     EXPECT(is<BrowserWindow>(open_popup_window(request)));
 
-    settings.set_new_tab_page_url(new_tab_page_url);
+    settings.apply_changes(ByteString::formatted(R"({{"newTabPageURL":"{}"}})", new_tab_page_url));
 }
 
 TEST_CASE(extensions_change_and_close_the_window_of_their_page)
@@ -2083,17 +2083,17 @@ TEST_CASE(hub_forwards_only_the_suggestions_content_type_and_cancels_stopped_req
         return Test::PageResponse { .content_type = "application/json"sv, .headers = "Retry-After: 30\r\n"sv, .body = "[]"sv };
     } };
     auto url = MUST(String::formatted("{}?q=%s", server.url("127.0.0.1"sv, "/suggest"sv)));
-    WebView::SearchEngine engine { "Local suggestions"_string, url, url };
-    Application::settings().add_custom_search_engine(engine);
+    auto engine_name = "Local suggestions"_string;
+    Application::settings().apply_changes(ByteString::formatted(R"({{"searchEngine":{{"custom":[{{"name":"{}","url":"{}","suggestionsUrl":"{}"}}]}}}})", engine_name, url, url));
 
     auto& hub = HubConnection::the();
-    auto held_id = hub.fetch_search_suggestions(engine.name, "hold"_string, WebView::IsPrivate::No, [](auto) { FAIL("Cancelled request received a response"); });
+    auto held_id = hub.fetch_search_suggestions(engine_name, "hold"_string, WebView::IsPrivate::No, [](auto) { FAIL("Cancelled request received a response"); });
     EXPECT(QTest::qWaitFor([&] { return holding_request; }));
     hub.stop_request(held_id);
     EXPECT(QTest::qWaitFor([&] { return server.held_requests_were_cancelled(); }));
 
     bool received = false;
-    auto id = hub.fetch_search_suggestions(engine.name, "a b"_string, WebView::IsPrivate::No, [&](auto response) {
+    auto id = hub.fetch_search_suggestions(engine_name, "a b"_string, WebView::IsPrivate::No, [&](auto response) {
         EXPECT(!response.had_network_error);
         EXPECT_EQ(response.response_code, 200u);
         EXPECT_EQ(response.headers.size(), 1u);
@@ -2106,5 +2106,5 @@ TEST_CASE(hub_forwards_only_the_suggestions_content_type_and_cancels_stopped_req
     });
     EXPECT(QTest::qWaitFor([&] { return received; }));
     hub.stop_request(id);
-    Application::settings().remove_custom_search_engine(engine);
+    Application::settings().apply_changes(R"({"searchEngine":{"custom":[]}})"sv);
 }

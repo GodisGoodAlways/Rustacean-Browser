@@ -4,6 +4,11 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+use std::ffi::c_void;
+use std::path::PathBuf;
+
+pub(crate) use libwebcommon_rust::ffi_bytes::path_from_bytes;
+
 /// Bytes of the other side of the C ABI, which live for as long as that side says.
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -11,6 +16,9 @@ pub struct FfiBytes {
     pub data: *const u8,
     pub length: usize,
 }
+
+/// Takes bytes that live for the call.
+pub type OnBytes = unsafe extern "C" fn(context: *mut c_void, bytes: FfiBytes);
 
 impl FfiBytes {
     pub(crate) fn from_slice(bytes: &[u8]) -> Self {
@@ -32,5 +40,12 @@ impl FfiBytes {
     pub(crate) unsafe fn to_string_lossy(self) -> String {
         // SAFETY: The caller says so.
         String::from_utf8_lossy(unsafe { self.as_slice() }).into_owned()
+    }
+
+    /// # Safety
+    /// As for `as_slice()`.
+    pub(crate) unsafe fn to_path(self) -> PathBuf {
+        // SAFETY: The caller says so.
+        path_from_bytes(unsafe { self.as_slice() })
     }
 }
