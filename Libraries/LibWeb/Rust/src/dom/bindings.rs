@@ -294,6 +294,7 @@ use crate::html::label;
 use crate::html::legend;
 use crate::html::marquee;
 pub use crate::html::media::{HAVE_ENOUGH_DATA, MediaException, MediaProviderKind};
+pub use crate::html::media_data::MEDIA_ERR_SRC_NOT_SUPPORTED;
 use crate::html::named_properties;
 use crate::html::navigable::{self as html_navigable, NavigateParams, SecurityError};
 use crate::html::navigable_container::node_navigable;
@@ -6480,9 +6481,35 @@ pub unsafe fn queue_media_time_update_event_if_due(this: &NodeCell) {
     crate::html::media::queue_time_update_event_if_due(&mut main_thread, element);
 }
 
-/// The steps of a media element that its setters and its load(), fastSeek() and pause() methods run.
+/// https://html.spec.whatwg.org/multipage/media.html#allowed-to-play
+///
+/// # Safety
+///
+/// The node must be a live media element, and the call must be made on the main thread.
+pub unsafe fn media_is_allowed_to_play(this: &NodeCell) -> bool {
+    // SAFETY: Guaranteed by the caller.
+    let (mut main_thread, element) = unsafe { crate::html::media::media_element(this) };
+    crate::html::media::step(&mut main_thread, element, crate::dom::hooks::MediaStep::IsAllowedToPlay)
+}
+
+/// Appends `promise` to the list of pending play promises of `this`, a media element.
+/// https://html.spec.whatwg.org/multipage/media.html#list-of-pending-play-promises
+///
+/// # Safety
+///
+/// The node must be a live media element, the call must be made on the main thread, and `promise` must be a live
+/// WebIDL::Promise.
+pub unsafe fn append_media_pending_play_promise(this: &NodeCell, promise: NonNull<c_void>) {
+    // SAFETY: Guaranteed by the caller.
+    let element = unsafe { crate::html::media::media_element(this) }.1;
+    crate::html::media::append_pending_play_promise(element, promise);
+}
+
+/// The steps of a media element that its setters and its load(), fastSeek(), play() and pause() methods run.
 #[derive(Clone, Copy)]
 pub enum MediaSteps {
+    /// https://html.spec.whatwg.org/multipage/media.html#internal-play-steps
+    InternalPlaySteps,
     /// https://html.spec.whatwg.org/multipage/media.html#dom-media-load
     Load,
     /// https://html.spec.whatwg.org/multipage/media.html#dom-media-currenttime
@@ -6509,8 +6536,14 @@ pub enum MediaSteps {
 pub unsafe fn media_steps(this: &NodeCell, steps: MediaSteps, value: f64) -> MediaException {
     use crate::html::media;
     // SAFETY: Guaranteed by the caller.
+    let (mut main_thread, element) = unsafe { media::media_element(this) };
+    // SAFETY: Guaranteed by the caller.
     unsafe {
         match steps {
+            MediaSteps::InternalPlaySteps => {
+                media::play_element(&mut main_thread, element);
+                MediaException::None
+            }
             MediaSteps::Load => media::rust_html_media_load_element(this, true),
             MediaSteps::SetCurrentTime => {
                 media::rust_html_media_set_current_time(this, value);
@@ -6521,14 +6554,10 @@ pub unsafe fn media_steps(this: &NodeCell, steps: MediaSteps, value: f64) -> Med
                 MediaException::None
             }
             MediaSteps::SetDefaultPlaybackRate => {
-                let (mut main_thread, element) = media::media_element(this);
                 media::set_default_playback_rate(&mut main_thread, element, value);
                 MediaException::None
             }
-            MediaSteps::SetPlaybackRate => {
-                let (mut main_thread, element) = media::media_element(this);
-                media::set_playback_rate(&mut main_thread, element, value)
-            }
+            MediaSteps::SetPlaybackRate => media::set_playback_rate(&mut main_thread, element, value),
             MediaSteps::SetVolume => media::rust_html_media_set_volume(this, value),
             MediaSteps::SetMuted => {
                 media::rust_html_media_set_muted(this, value != 0.0);
