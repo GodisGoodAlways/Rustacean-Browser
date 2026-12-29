@@ -1227,24 +1227,24 @@ void EventHandler::show_context_menu(ContextMenu const& menu, unsigned modifiers
         // A media element without a source, or one whose source does not resolve against the document's base
         // URL, has no URL to open or copy.
         Optional<URL::URL> media_url;
-        if (auto const& current_src = media_element.current_src(); !current_src.is_empty())
+        if (auto const& current_src = HTML::media_current_src(media_element); !current_src.is_empty())
             media_url = media_element.document().encoding_parse_url(current_src);
 
         Page::MediaContextMenu menu {
             .media_url = move(media_url),
             .is_video = is_video,
-            .is_playing = media_element.potentially_playing(),
-            .is_muted = media_element.muted(),
+            .is_playing = HTML::is_media_potentially_playing(media_element),
+            .is_muted = HTML::is_media_muted(media_element),
             .has_user_agent_controls = media_element.has_attribute(HTML::AttributeNames::controls),
             .is_looping = media_element.has_attribute(HTML::AttributeNames::loop),
-            .is_showing_statistics = media_element.is_showing_statistics(),
+            .is_showing_statistics = HTML::is_media_showing_statistics(media_element),
             .is_fullscreen = is_video && media_element.is_fullscreen_element(),
             .is_picture_in_picture = media_element.is_picture_in_picture_element(),
             .can_enter_picture_in_picture = is_video && video_element->can_enter_picture_in_picture(),
             .playback_rate = {},
         };
-        if (media_element.can_change_playback_rate())
-            menu.playback_rate = media_element.playback_rate();
+        if (HTML::can_change_media_playback_rate(media_element))
+            menu.playback_rate = HTML::media_playback_rate(media_element);
 
         auto navigation = menu.media_url.map([&](auto const& current_src) {
             return HTML::prepare_navigation_from_document(media_element.document(), current_src, ReferrerPolicy::ReferrerPolicy::EmptyString);

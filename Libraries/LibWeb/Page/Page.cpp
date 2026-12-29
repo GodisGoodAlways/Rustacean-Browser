@@ -2299,12 +2299,12 @@ void Page::handle_media_session_action(Bindings::MediaSessionAction action, Opti
     }));
 }
 
-void Page::register_media_element(Badge<HTML::HTMLMediaElement>, UniqueNodeID media_id)
+void Page::register_media_element(UniqueNodeID media_id)
 {
     m_media_elements.append(media_id);
 }
 
-void Page::unregister_media_element(Badge<HTML::HTMLMediaElement>, UniqueNodeID media_id)
+void Page::unregister_media_element(UniqueNodeID media_id)
 {
     m_media_elements.remove_all_matching([&](auto candidate_id) {
         return candidate_id == media_id;
@@ -2334,7 +2334,7 @@ bool Page::has_media_element_playing_audio(DOM::Document const& document) const
 {
     for (auto media_id : m_media_elements) {
         auto* node = DOM::Node::from_unique_id(media_id);
-        if (node && &node->document() == &document && as<HTML::HTMLMediaElement>(*node).is_playing_audio())
+        if (node && &node->document() == &document && HTML::is_media_playing_audio(as<HTML::HTMLMediaElement>(*node)))
             return true;
     }
     return false;
@@ -2344,7 +2344,7 @@ void Page::sync_media_element_video_sink_ticking(ReadonlySpan<GC::Root<DOM::Docu
 {
     for_each_media_element([&](auto& media_element) {
         auto document_was_laid_out = any_of(laid_out_documents, [&](auto const& document) { return document.ptr() == &media_element.document(); });
-        media_element.sync_video_sink_ticking(document_was_laid_out ? HTML::HTMLMediaElement::DocumentWasLaidOut::Yes : HTML::HTMLMediaElement::DocumentWasLaidOut::No);
+        HTML::sync_video_sink_ticking(media_element, document_was_laid_out ? HTML::DocumentWasLaidOut::Yes : HTML::DocumentWasLaidOut::No);
     });
 }
 
@@ -2411,14 +2411,14 @@ void Page::did_finish_reconnecting_compositor()
 void Page::restore_all_media_element_video_sinks()
 {
     for_each_media_element([&](auto& media_element) {
-        media_element.add_current_video_sink();
+        HTML::add_current_video_sink(media_element);
     });
 }
 
 void Page::detach_all_media_element_video_sinks_after_compositor_lost()
 {
     for_each_media_element([&](auto& media_element) {
-        media_element.detach_video_sink_edge();
+        HTML::detach_video_sink_edge(media_element);
     });
 }
 
@@ -2529,10 +2529,10 @@ void Page::toggle_media_play_state()
     if (!media_element)
         return;
 
-    if (media_element->potentially_playing())
-        media_element->pause();
+    if (HTML::is_media_potentially_playing(*media_element))
+        HTML::pause_media(*media_element);
     else
-        media_element->play_from_user_interaction();
+        HTML::play_media_from_user_interaction(*media_element);
 }
 
 void Page::toggle_media_mute_state()
@@ -2544,7 +2544,7 @@ void Page::toggle_media_mute_state()
     // AD-HOC: An execution context is required for Promise creation hooks.
     HTML::TemporaryExecutionContext execution_context { media_element->document().relevant_settings_object() };
 
-    media_element->set_muted(!media_element->muted());
+    HTML::set_media_muted(*media_element, !HTML::is_media_muted(*media_element));
 }
 
 void Page::toggle_media_loop_state()
@@ -2568,7 +2568,7 @@ void Page::toggle_media_statistics_state()
     if (!media_element || !is<HTML::HTMLVideoElement>(*media_element))
         return;
 
-    media_element->set_showing_statistics(!media_element->is_showing_statistics());
+    HTML::set_media_showing_statistics(*media_element, !HTML::is_media_showing_statistics(*media_element));
 }
 
 void Page::set_media_playback_rate(double playback_rate)
@@ -2577,7 +2577,7 @@ void Page::set_media_playback_rate(double playback_rate)
     if (!media_element)
         return;
 
-    media_element->set_playback_rate_from_user(playback_rate);
+    HTML::set_media_playback_rate_from_user(*media_element, playback_rate);
 }
 
 void Page::toggle_media_fullscreen_state()
@@ -2587,7 +2587,7 @@ void Page::toggle_media_fullscreen_state()
         return;
 
     HTML::TemporaryExecutionContext execution_context { media_element->document().relevant_settings_object() };
-    media_element->toggle_fullscreen();
+    HTML::toggle_media_fullscreen(*media_element);
 }
 
 void Page::toggle_media_picture_in_picture_state()
@@ -2636,7 +2636,7 @@ void Page::set_picture_in_picture_window_controls_in_use(bool in_use)
         return;
 
     document->for_each_in_inclusive_subtree_of_type<HTML::HTMLMediaElement>([&](auto& media_element) {
-        media_element.set_picture_in_picture_window_controls_in_use(in_use);
+        HTML::set_picture_in_picture_window_controls_in_use(media_element, in_use);
         return TraversalDecision::Continue;
     });
 }

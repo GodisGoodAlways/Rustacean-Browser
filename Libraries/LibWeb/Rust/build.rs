@@ -968,6 +968,8 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
         ("StyleRuleCache", "Web::CSS::StyleEngineFFI::StyleRuleCache"),
         // NB: The state of a media element that only Rust reads.
         ("MediaElementStateField", "void*"),
+        // NB: The MediaPresentation of a media element, a struct of HTMLMediaElement.cpp.
+        ("MediaPresentationField", "void*"),
         // NB: The style sheets of a document or shadow root, which only Rust reads.
         ("StyleScopeField", "void*"),
         // NB: The anchor names of a document or shadow root, which only Rust reads.

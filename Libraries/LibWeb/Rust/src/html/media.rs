@@ -82,8 +82,9 @@ type VideoTrackListMember = WrappableMember;
 type TextTrackListMember = WrappableMember;
 type MediaProviderMember = WrappableMember;
 type MediaSourceMember = WrappableMember;
+type DocumentObserverMember = WrappableMember;
 
-fields_without_cells!(PlaybackManagerField, MediaProviderKind);
+fields_without_cells!(PlaybackManagerField, MediaProviderKind, MediaPresentationField);
 
 /// The state of a media element that libweb_rust keeps, which C++ embeds in HTMLMediaElement.
 #[derive(Trace)]
@@ -154,7 +155,13 @@ pub struct MediaCore {
     pub(crate) attached_media_source: MediaSourceMember,
     pub(crate) assigned_media_provider_object_kind: Cell<MediaProviderKind>,
     pub(crate) state: MediaElementStateField,
+    pub(crate) document_observer: DocumentObserverMember,
+    pub(crate) presentation: MediaPresentationField,
 }
+
+/// The MediaPresentation that C++ allocates for a media element.
+#[repr(transparent)]
+pub(crate) struct MediaPresentationField(Cell<*mut c_void>);
 
 /// The state of a media element that only Rust reads.
 #[derive(Default)]
@@ -503,6 +510,16 @@ impl MediaCore {
     fn direction_of_playback_is_forwards(&self) -> bool {
         self.playback_rate.get() >= 0.0
     }
+}
+
+/// # Safety
+///
+/// As for [`media_element`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_media_core(element: &NodeCell) -> NonNull<MediaCore> {
+    // SAFETY: Guaranteed by the caller.
+    let (_, element) = unsafe { media_element(element) };
+    NonNull::from(media_core(&element))
 }
 
 /// # Safety
@@ -2590,6 +2607,67 @@ pub(crate) fn child_moved_out(
     process_next_candidate(main_thread, element);
 }
 
+/// Reports a change of the children of `element`, a media element whose resource selection algorithm runs in its
+/// children mode: the removal of `child`, whose previous sibling was `old_previous_sibling`, where `child` is not null,
+/// the removal of all its children where `all_children_removed` says so, and an insertion otherwise.
+///
+/// # Safety
+///
+/// As for [`media_element`], and the other nodes must be live.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_media_source_selection_children_changed(
+    element: &NodeCell,
+    child: Option<&NodeCell>,
+    old_previous_sibling: Option<&NodeCell>,
+    all_children_removed: bool,
+) {
+    // SAFETY: Guaranteed by the caller.
+    let (mut main_thread, element) = unsafe { media_element(element) };
+    if let Some(child) = child {
+        // SAFETY: The child node is live.
+        let child = unsafe { NodeRef::from_cell(child, &main_thread) };
+        let old_previous_sibling = old_previous_sibling.map(|node| {
+            // SAFETY: The previous sibling is live.
+            unsafe { NodeRef::from_cell(node, &main_thread) }
+        });
+        source_element_child_removed(element, child, old_previous_sibling);
+        source_element_child_left(element, child);
+    } else if all_children_removed {
+        let core = media_core(&element);
+        core.node_before_pointer.set(None);
+        core.source_candidate.set(None);
+    }
+    process_next_candidate(&mut main_thread, element);
+}
+
+/// Reports to the resource selection algorithm of `element`, which runs in its children mode, that `child`, whose
+/// previous sibling was `old_previous_sibling`, moved out of it, or within it.
+///
+/// # Safety
+///
+/// As for [`media_element`], and the other nodes must be live.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_media_source_selection_child_moved_out(
+    element: &NodeCell,
+    child: &NodeCell,
+    old_previous_sibling: Option<&NodeCell>,
+) {
+    // SAFETY: Guaranteed by the caller.
+    let (mut main_thread, element) = unsafe { media_element(element) };
+    // SAFETY: The child node is live.
+    let child = unsafe { NodeRef::from_cell(child, &main_thread) };
+    let old_previous_sibling = old_previous_sibling.map(|node| {
+        // SAFETY: The previous sibling is live.
+        unsafe { NodeRef::from_cell(node, &main_thread) }
+    });
+    source_element_child_removed(element, child, old_previous_sibling);
+    // NB: A child moved within this element is still in it, so it stays the candidate.
+    if child.parent() != Some(element) {
+        source_element_child_left(element, child);
+    }
+    process_next_candidate(&mut main_thread, element);
+}
+
 /// # Safety
 ///
 /// The node must be a live media element, and the call must be made on the main thread.
@@ -2821,28 +2899,6 @@ pub unsafe extern "C" fn rust_html_media_set_playback_rate_from_user(element: &N
     let _ = set_playback_rate(&mut main_thread, element, playback_rate);
 }
 
-/// Seeks `element` to `playback_position`.
-///
-/// # Safety
-///
-/// As for [`media_element`].
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_media_seek_element(element: &NodeCell, playback_position: f64) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { media_element(element) };
-    seek_element(&mut main_thread, element, playback_position, SeekMode::Accurate);
-}
-
-/// # Safety
-///
-/// As for [`media_element`].
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_media_finish_seeking_element(element: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { media_element(element) };
-    finish_seeking_element(&mut main_thread, element);
-}
-
 /// # Safety
 ///
 /// As for [`media_element`].
@@ -2960,16 +3016,6 @@ pub unsafe extern "C" fn rust_html_media_set_muted(element: &NodeCell, muted: bo
 ///
 /// As for [`media_element`].
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_media_set_show_poster(element: &NodeCell, show_poster: bool) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { media_element(element) };
-    set_show_poster(&mut main_thread, element, show_poster);
-}
-
-/// # Safety
-///
-/// As for [`media_element`].
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_html_media_set_paused(element: &NodeCell, paused: bool) {
     // SAFETY: Guaranteed by the caller.
     let (mut main_thread, element) = unsafe { media_element(element) };
@@ -2990,30 +3036,20 @@ pub unsafe extern "C" fn rust_html_media_set_seeking(element: &NodeCell, seeking
 ///
 /// As for [`media_element`].
 #[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_media_set_ready_state(element: &NodeCell, ready_state: u8) {
+    // SAFETY: Guaranteed by the caller.
+    let (mut main_thread, element) = unsafe { media_element(element) };
+    set_ready_state(&mut main_thread, element, ready_state);
+}
+
+/// # Safety
+///
+/// As for [`media_element`].
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_html_media_update_ended_attribute(element: &NodeCell) {
     // SAFETY: Guaranteed by the caller.
     let (mut main_thread, element) = unsafe { media_element(element) };
     update_ended_attribute(&mut main_thread, element);
-}
-
-/// # Safety
-///
-/// As for [`media_element`].
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_media_reached_end_of_media_playback(element: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { media_element(element) };
-    reached_end_of_media_playback(&mut main_thread, element);
-}
-
-/// # Safety
-///
-/// As for [`media_element`].
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_media_is_eligible_for_autoplay(element: &NodeCell) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { media_element(element) };
-    is_eligible_for_autoplay(&mut main_thread, element)
 }
 
 /// Runs the media element load algorithm of `element`, as load() does where `explicit_load` says, and answers the

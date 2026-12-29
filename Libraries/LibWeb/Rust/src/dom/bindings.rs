@@ -6475,6 +6475,8 @@ pub enum MediaNumber {
     PlaybackRate,
     /// https://html.spec.whatwg.org/multipage/media.html#dom-media-volume
     Volume,
+    /// https://html.spec.whatwg.org/multipage/media.html#timeline-offset
+    TimelineOffset,
 }
 
 /// https://html.spec.whatwg.org/multipage/media.html#dom-media-buffered
@@ -6521,6 +6523,7 @@ pub unsafe fn media_number(this: &NodeCell, number: MediaNumber) -> f64 {
         MediaNumber::DefaultPlaybackRate => core.default_playback_rate.get(),
         MediaNumber::PlaybackRate => core.effective_playback_rate(),
         MediaNumber::Volume => core.volume.get(),
+        MediaNumber::TimelineOffset => core.timeline_offset.get(),
     }
 }
 

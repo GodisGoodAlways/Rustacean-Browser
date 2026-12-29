@@ -2522,12 +2522,12 @@ bool Internals::html_parser_body_is_exhausted(DOM::Document& document)
 
 bool Internals::media_element_is_fetching(HTML::HTMLMediaElement& element)
 {
-    return element.is_fetching();
+    return HTML::is_media_fetching(element);
 }
 
 bool Internals::media_element_is_playing_audio(HTML::HTMLMediaElement& element)
 {
-    return element.is_playing_audio();
+    return HTML::is_media_playing_audio(element);
 }
 
 GC::Ref<WebIDL::Promise> Internals::wait_for_media_session_artwork()
@@ -2627,24 +2627,24 @@ Vector<String> Internals::tab_audibility_transitions()
 
 bool Internals::media_element_video_sink_is_ticking(HTML::HTMLMediaElement& element)
 {
-    return element.m_video_sink_is_ticking.value_or(false);
+    return HTML::video_sink_is_ticking_for_testing(element);
 }
 
 void Internals::set_media_element_ready_state(HTML::HTMLMediaElement& element, u16 ready_state)
 {
-    if (ready_state > to_underlying(HTML::HTMLMediaElement::ReadyState::HaveEnoughData))
+    if (ready_state > to_underlying(HTML::MediaReadyState::HaveEnoughData))
         return;
-    element.set_ready_state(static_cast<HTML::HTMLMediaElement::ReadyState>(ready_state));
+    DOM::RustFFI::rust_html_media_set_ready_state(&element, static_cast<u8>(ready_state));
 }
 
 void Internals::set_media_element_paused(HTML::HTMLMediaElement& element, bool paused)
 {
-    element.set_paused(paused);
+    DOM::RustFFI::rust_html_media_set_paused(&element, paused);
 }
 
 void Internals::set_media_element_seeking(HTML::HTMLMediaElement& element, bool seeking)
 {
-    element.set_seeking(seeking);
+    DOM::RustFFI::rust_html_media_set_seeking(&element, seeking);
 }
 
 void Internals::disconnect_media_server()
