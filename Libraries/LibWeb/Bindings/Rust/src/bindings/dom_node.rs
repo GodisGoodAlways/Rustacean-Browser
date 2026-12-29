@@ -77,6 +77,22 @@ impl<Class: NodeSubclass> Deref for DomNode<Class> {
     }
 }
 
+impl From<&NodeCell> for DomNode {
+    /// The node whose cell is `cell`, which is live, as every cell of a node that is borrowed is.
+    #[inline(always)]
+    fn from(cell: &NodeCell) -> Self {
+        Self(NonNull::from(cell), PhantomData)
+    }
+}
+
+impl From<NodeRef> for DomNode {
+    /// The node, which the handle keeps alive as the reference does: both live only on the stack.
+    #[inline(always)]
+    fn from(node: NodeRef) -> Self {
+        Self(NonNull::from(node.cell()), PhantomData)
+    }
+}
+
 impl DomNode {
     /// The node whose cell starts at `cell`.
     ///
@@ -86,6 +102,13 @@ impl DomNode {
     #[inline(always)]
     pub(crate) unsafe fn from_cell(cell: &NodeCell) -> Self {
         Self(NonNull::from(cell), PhantomData)
+    }
+
+    /// The contract that the call is made on the main thread, for the engine functions that take one.
+    #[inline(always)]
+    pub(crate) fn on_main_thread(&self) -> libweb_rust::dom::bindings::OnMainThreadByContract {
+        // SAFETY: A node that the bindings hold is only reached on the main thread.
+        unsafe { libweb_rust::dom::bindings::OnMainThreadByContract::new() }
     }
 
     #[inline(always)]

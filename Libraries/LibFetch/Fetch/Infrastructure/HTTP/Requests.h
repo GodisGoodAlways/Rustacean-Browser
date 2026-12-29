@@ -400,7 +400,6 @@ public:
 
     [[nodiscard]] NonnullRefPtr<Request> clone() const;
 
-    void add_range_header(u64 first, Optional<u64> const& last);
     void add_origin_header();
 
     [[nodiscard]] bool cross_origin_embedder_policy_allows_credentials() const;

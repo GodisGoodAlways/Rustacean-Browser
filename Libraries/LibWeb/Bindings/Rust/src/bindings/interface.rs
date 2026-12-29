@@ -666,6 +666,12 @@ pub(crate) fn interface_object_ref<T: Interface>(object: Ref<T>) -> InterfaceObj
     unsafe { InterfaceObjectRef::from_cell(cell) }
 }
 
+/// The cell of an object that libweb_rust holds, whose interface it says. The caller holds the object on the stack.
+pub(crate) fn interface_cell(object: &InterfaceObjectRef) -> &InterfaceCell {
+    // SAFETY: The object is live for as long as it is held, and the bindings implement its interface.
+    unsafe { InterfaceCell::from_raw(object.cell().as_ptr()) }
+}
+
 /// The cell of an object of an interface implemented in Rust, which LibWeb's C++ code holds as a pointer to a class that
 /// derives from Web::Bindings::RustInterfaceCell, and lends the exports of the crate for as long as they run. The
 /// exports take a `&InterfaceCell` where C++ passes such a cell, as they take a `&Vm` where it passes the VM, so a
