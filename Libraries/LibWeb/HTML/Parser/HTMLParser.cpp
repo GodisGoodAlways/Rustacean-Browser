@@ -397,12 +397,6 @@ void web_html_parser_did_create_media_element(HTMLMediaElement& element)
     set_media_blocked_on_parser(element);
 }
 
-void web_html_parser_set_had_duplicate_attribute(DOM::Element& element)
-{
-    // AD-HOC: See AD-HOC comment on Element.m_had_duplicate_attribute_during_tokenization about why this is done.
-    element.set_had_duplicate_attribute_during_tokenization(HTMLParser::badge());
-}
-
 // Called by Rust/src/html/fragment_fast_path.rs.
 extern "C" void web_html_fragment_fast_path_begin_document(DOM::Document&, RustFfiHtmlUtf16View source);
 

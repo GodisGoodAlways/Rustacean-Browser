@@ -181,7 +181,6 @@ namespace Web::ContentSecurityPolicy {
 
 class Policy;
 class PolicyList;
-class Violation;
 
 }
 
@@ -860,14 +859,5 @@ class FormData;
 class XMLHttpRequest;
 
 struct FormDataEntry;
-
-}
-
-namespace Web::TrustedTypes {
-
-class TrustedHTML;
-class TrustedScript;
-class TrustedScriptURL;
-class TrustedTypePolicy;
 
 }

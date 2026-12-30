@@ -23,9 +23,6 @@
 #include <LibWeb/ServiceWorker/ServiceWorker.h>
 #include <LibWeb/ServiceWorker/ServiceWorkerContainer.h>
 #include <LibWeb/ServiceWorker/ServiceWorkerGlobalScope.h>
-#include <LibWeb/TrustedTypes/RequireTrustedTypesForDirective.h>
-#include <LibWeb/TrustedTypes/TrustedScriptURL.h>
-#include <LibWeb/TrustedTypes/TrustedTypePolicy.h>
 #include <LibWebCommon/Fetch/Infrastructure/URL.h>
 
 // What the Rust implementation of the service worker interfaces asks of LibWeb's C++ code, declared on the Rust side

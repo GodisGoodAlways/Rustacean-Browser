@@ -10,7 +10,6 @@
 
 use crate::dom::attributes::{changed_attribute_value, name_filter_bit};
 use crate::dom::element::as_element;
-use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::{NodeRef, RawNodeRef};
 use crate::dom::qualified_name::QualifiedNameImpl;
@@ -135,16 +134,4 @@ fn hide_an_elements_nonce(main_thread: &mut MainThread<'_>, element: NodeRef) {
         // 2.3. Set element's [[CryptographicNonce]] to nonce.
         set_nonce(main_thread, element, nonce);
     }
-}
-
-/// The [[CryptographicNonce]] of `element`, as the raw word of a string that the caller owns.
-///
-/// # Safety
-///
-/// The element must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_nonce(element: &NodeCell) -> usize {
-    // SAFETY: Guaranteed by the caller.
-    let (_main_thread, element) = unsafe { main_thread_and_node(element) };
-    nonce(element).into_raw()
 }

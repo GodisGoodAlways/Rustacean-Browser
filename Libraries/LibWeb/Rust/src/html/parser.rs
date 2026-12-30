@@ -183,8 +183,6 @@ unsafe extern "C" {
     // of elements.
     /// Sets up the C++ state of `element`, a media element that the parser just created.
     fn web_html_parser_did_create_media_element(element: &NodeCell);
-    /// Records that the token of `element`, which the parser made from it, had a duplicate attribute.
-    fn web_html_parser_set_had_duplicate_attribute(element: &NodeCell);
 }
 
 /// The node whose handle tree construction has, `handle`.
@@ -581,14 +579,12 @@ unsafe extern "C" fn create_an_element_for_the_token(
         if parser.scripting_mode != ParserScriptingMode::Fragment {
             script::set_force_async(&mut main_thread, element, false);
         }
+        if had_duplicate_attribute {
+            script::set_had_duplicate_attribute_during_tokenization(&mut main_thread, element);
+        }
         if parser.parsing_fragment && parser.scripting_mode != ParserScriptingMode::Fragment {
             script::set_already_started(&mut main_thread, element, true);
         }
-    }
-
-    if had_duplicate_attribute {
-        // SAFETY: The element is live.
-        unsafe { web_html_parser_set_had_duplicate_attribute(element.cell()) };
     }
 
     // FIXME: 20. If element has an xmlns attribute in the XMLNS namespace whose value is not exactly the same as the

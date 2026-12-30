@@ -65,7 +65,6 @@
 #include <LibWeb/CSS/StyleValues/StyleValue.h>
 #include <LibWeb/ComputedValuesRustFFI.h>
 #include <LibWeb/ContentSecurityPolicy/BlockingAlgorithms.h>
-#include <LibWeb/ContentSecurityPolicy/Directives/HTMLIntegration.h>
 #include <LibWeb/Crypto/Crypto.h>
 #include <LibWeb/DOM/AbstractElement.h>
 #include <LibWeb/DOM/Attr.h>
@@ -480,7 +479,8 @@ WebIDL::ExceptionOr<GC::Ref<Document>> Document::create_and_initialize(Type type
     document->set_ancestor_origins_list(document->ancestor_origins_list_creation_steps());
 
     // 19. Run CSP initialization for a Document given document.
-    document->run_csp_initialization();
+    // NB: No directive has an initialization algorithm that does anything for a Document. The sandbox directive sets
+    //     its flags as the navigation params are created.
 
     // AD-HOC: A document of a WebExtension's origin gets the extension's API before any script of it runs.
     WebExtensions::document_was_created(*document);
@@ -1376,7 +1376,7 @@ void Document::store_url(URL::URL url)
 
 bool RustFFI::web_dom_document_base_is_blocked(Node* document, URL::FFI::RustUrl const* base)
 {
-    return ContentSecurityPolicy::is_base_allowed_for_document(url_from_rust(*base), as<Document>(*document)) == ContentSecurityPolicy::Directives::Directive::Result::Blocked;
+    return ContentSecurityPolicy::base_is_blocked_for_document(url_from_rust(*base), as<Document>(*document));
 }
 
 u32 RustFFI::web_dom_document_active_sandboxing_flag_set(Node* document)
@@ -6025,20 +6025,6 @@ bool Document::showing_an_unload_prompt_is_unlikely_to_be_annoying_deceptive_or_
 RustFFI::StepsToFireBeforeunloadResult Document::steps_to_fire_beforeunload(bool unload_prompt_shown, HTML::CrossProcessId check_id)
 {
     return RustFFI::rust_html_steps_to_fire_beforeunload(this, unload_prompt_shown, &check_id);
-}
-
-// https://w3c.github.io/webappsec-csp/#run-document-csp-initialization
-void Document::run_csp_initialization() const
-{
-    // 1. For each policy of document’s policy container's CSP list:
-    for (auto const& policy : policy_container()->csp_list.policies()) {
-        // 1. For each directive of policy:
-        for (auto const& directive : policy->directives()) {
-            // 1. Execute directive’s initialization algorithm on document, and assert: its returned value is "Allowed".
-            auto result = ContentSecurityPolicy::Directives::initialization(directive, GC::Ref { *this }, policy);
-            VERIFY(result == ContentSecurityPolicy::Directives::Directive::Result::Allowed);
-        }
-    }
 }
 
 bool Document::has_active_view_transition() const

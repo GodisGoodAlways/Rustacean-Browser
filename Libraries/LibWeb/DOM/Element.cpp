@@ -51,7 +51,6 @@
 #include <LibWeb/CSS/StyleValues/StyleValueList.h>
 #include <LibWeb/CSS/Zoom.h>
 #include <LibWeb/ComputedValuesRustFFI.h>
-#include <LibWeb/ContentSecurityPolicy/BlockingAlgorithms.h>
 #include <LibWeb/DOM/AbstractElement.h>
 #include <LibWeb/DOM/Attr.h>
 #include <LibWeb/DOM/DOMTokenList.h>
@@ -122,12 +121,12 @@
 #include <LibWeb/SVG/SVGTextPositioningElement.h>
 #include <LibWeb/Selection/Selection.h>
 #include <LibWeb/StyleValueRustFFI.h>
-#include <LibWeb/TrustedTypes/RequireTrustedTypesForDirective.h>
-#include <LibWeb/TrustedTypes/TrustedTypePolicy.h>
 #include <LibWeb/UIEvents/MouseEvent.h>
 #include <LibWeb/WebIDL/AbstractOperations.h>
 #include <LibWeb/WebIDL/DOMException.h>
 #include <LibWeb/WebIDL/ExceptionOr.h>
+#include <LibWebCommon/ContentSecurityPolicy/Directives/Directive.h>
+#include <LibWebCommon/ContentSecurityPolicy/PolicyList.h>
 #include <LibWebCommon/Infra/CharacterTypes.h>
 #include <LibWebCommon/Infra/Strings.h>
 #include <LibWebCommon/PixelUnits.h>
@@ -277,16 +276,24 @@ void RustAttributeHooks::synchronize_style_attribute(Node* node)
     static_cast<Element&>(*node).synchronize_style_attribute();
 }
 
+// Defined in Bindings/Rust/src/trusted_types/trusted_type_policy.rs.
+extern "C" u8 web_rust_trusted_types_get_trusted_types_compliant_attribute_value(Node* element, size_t attribute_name, size_t attribute_ns, size_t value, size_t* string);
+
 bool RustAttributeHooks::trusted_types_compliant_attribute_value(RustFFI::HookException* exception, Node* node, QualifiedName::Impl* name_parts, size_t value, size_t* verified_value)
 {
-    QualifiedName name { *name_parts };
-    auto result = TrustedTypes::get_trusted_types_compliant_attribute_value(name.local_name(), name.namespace_(), static_cast<Element&>(*node), Utf16String::from_raw(value));
-    if (result.is_error()) {
-        store_hook_exception(*exception, result.release_error());
-        return false;
+    // OPTIMIZATION: Where no require-trusted-types-for directive was ever made, every value is compliant.
+    if (!ContentSecurityPolicy::Directives::Directive::a_require_trusted_types_for_directive_was_made()) {
+        *verified_value = Utf16String::from_raw(value).into_raw();
+        return true;
     }
-    *verified_value = result.release_value().into_raw();
-    return true;
+
+    // NB: The result is 0 for the compliant value, 1 for a pending exception, and 2 for the message of a TypeError.
+    auto result = web_rust_trusted_types_get_trusted_types_compliant_attribute_value(node, name_parts->local_name.raw_identity(), name_parts->namespace_.has_value() ? name_parts->namespace_->raw_identity() : 0, value, verified_value);
+    if (result == 1)
+        store_hook_exception(*exception, WebIDL::PendingJavaScriptException {});
+    else if (result == 2)
+        store_hook_exception(*exception, WebIDL::SimpleException { WebIDL::SimpleExceptionType::TypeError, Utf16String::adopt_raw(*verified_value) });
+    return result == 0;
 }
 
 // https://dom.spec.whatwg.org/#concept-element-attributes-get-by-name
@@ -1691,9 +1698,15 @@ double Element::current_css_zoom() const
     return CSS::effective_zoom(*this);
 }
 
+// Defined in Bindings/Rust/src/content_security_policy/blocking_algorithms.rs.
+extern "C" bool web_rust_content_security_policy_inline_behavior_is_blocked(Node* element, RustFFI::InlineType, size_t source);
+
 static bool style_attribute_is_blocked_by_content_security_policy(Element& element, Utf16View value)
 {
-    return ContentSecurityPolicy::should_elements_inline_type_behavior_be_blocked_by_content_security_policy(element, ContentSecurityPolicy::Directives::Directive::InlineType::StyleAttribute, value) == ContentSecurityPolicy::Directives::Directive::Result::Blocked;
+    // OPTIMIZATION: Without a policy, nothing blocks the attribute.
+    if (element.document().relevant_settings_object().policy_container()->csp_list.policies().is_empty())
+        return false;
+    return web_rust_content_security_policy_inline_behavior_is_blocked(&element, RustFFI::InlineType::StyleAttribute, Utf16String::from_utf16(value).raw_identity());
 }
 
 bool RustFFI::web_dom_element_style_attribute_is_blocked_by_content_security_policy(Node* element, size_t value)
@@ -2935,17 +2948,6 @@ Optional<Utf16FlyString> Element::name() const
     if (!name.has_value() || name->is_empty())
         return {};
     return Utf16FlyString::from_utf16(name->utf16_view());
-}
-
-void Element::set_had_duplicate_attribute_during_tokenization(Badge<HTML::HTMLParser>)
-{
-    ensure_element_rare_data().had_duplicate_attribute_during_tokenization = true;
-}
-
-bool Element::had_duplicate_attribute_during_tokenization() const
-{
-    auto const* rare_data = element_rare_data();
-    return rare_data && rare_data->had_duplicate_attribute_during_tokenization;
 }
 
 Optional<Utf16FlyString> Element::is_value() const

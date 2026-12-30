@@ -61,7 +61,6 @@
 #include <LibWeb/Painting/GridInspectorOverlay.h>
 #include <LibWeb/Painting/HitTestResult.h>
 #include <LibWeb/Painting/ScrollSnap.h>
-#include <LibWeb/TrustedTypes/TrustedHTML.h>
 #include <LibWeb/ValueParserRustFFI.h>
 #include <LibWeb/WebIDL/ExceptionOr.h>
 #include <LibWebCommon/CSS/PreferredColorScheme.h>
@@ -1491,8 +1490,6 @@ private:
                 notifier->function()(forward<Args>(args)...);
         }
     }
-
-    void run_csp_initialization() const;
 
     void build_registered_properties_cache();
     void sync_custom_property_registrations_to_rust();

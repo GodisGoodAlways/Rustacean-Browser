@@ -33,7 +33,6 @@
 #include <LibWeb/HTML/TagNames.h>
 #include <LibWeb/HTML/TokenizedFeatures.h>
 #include <LibWeb/HTML/UserNavigationInvolvement.h>
-#include <LibWeb/TrustedTypes/TrustedHTML.h>
 #include <LibWeb/WebIDL/ExceptionOr.h>
 #include <LibWeb/WebIDL/Promise.h>
 #include <LibWebCommon/Bindings/ShadowRoot.h>
@@ -584,9 +583,6 @@ public:
     Optional<Utf16FlyString> document_scoped_view_transition_name();
 
     virtual bool contributes_a_script_blocking_style_sheet() const { return false; }
-
-    void set_had_duplicate_attribute_during_tokenization(Badge<HTML::HTMLParser>);
-    bool had_duplicate_attribute_during_tokenization() const;
 
     // https://html.spec.whatwg.org/multipage/dom.html#block-rendering
     void block_rendering();

@@ -13,7 +13,6 @@
 #include <LibWeb/Bindings/EventTarget.h>
 #include <LibWeb/Bindings/MainThreadVM.h>
 #include <LibWeb/Bindings/Wrappable.h>
-#include <LibWeb/ContentSecurityPolicy/BlockingAlgorithms.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Event.h>
 #include <LibWeb/DOM/EventTarget.h>
@@ -159,7 +158,6 @@ namespace Web::DOM {
 
 // Called by the dispatch in libweb_rust, see Rust/src/dom/dispatch.rs.
 extern "C" {
-bool web_dom_inline_event_handler_is_blocked(Node* element, size_t value);
 EventTarget* web_dom_window_of_document(Node* document, RustFFI::WindowOfDocument);
 EventTarget* web_dom_relevant_window_of_event_target(EventTarget*);
 void web_dom_run_activation_notification_steps(Node* node);
@@ -177,18 +175,6 @@ Node* RustFFI::web_dom_document_of_event_target(EventTarget* target)
     if (auto* node = as_if<Node>(*target))
         return &node->document();
     return nullptr;
-}
-
-bool web_dom_inline_event_handler_is_blocked(Node* element, size_t value)
-{
-    auto blocked = ContentSecurityPolicy::should_elements_inline_type_behavior_be_blocked_by_content_security_policy(
-                       as<Element>(*element),
-                       ContentSecurityPolicy::Directives::Directive::InlineType::ScriptAttribute,
-                       Utf16String::from_raw(value))
-        == ContentSecurityPolicy::Directives::Directive::Result::Blocked;
-    if (blocked)
-        dbgln("EventTarget: Refusing to add inline event handler as it violates the Content Security Policy.");
-    return blocked;
 }
 
 EventTarget* web_dom_window_of_document(Node* document, RustFFI::WindowOfDocument which)
