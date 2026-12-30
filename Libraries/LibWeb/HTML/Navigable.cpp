@@ -198,6 +198,7 @@ WebIDL::ExceptionOr<void> Navigable::navigate(NavigateParams params)
         .srcdoc = 0,
         .navigation_id = params.navigation_id.has_value() ? params.navigation_id->raw_identity() : 0,
         .referrer_policy = static_cast<size_t>(params.referrer_policy),
+        .source_element = params.source_element,
         .history_handling = static_cast<DOM::RustFFI::NavigationHistoryBehavior>(params.history_handling),
         .user_involvement = static_cast<DOM::RustFFI::UserNavigationInvolvement>(params.user_involvement),
         .is_initial_insertion = params.initial_insertion == InitialInsertion::Yes,
@@ -305,6 +306,12 @@ void web_html_local_navigable_reload(HTML::LocalNavigable* navigable)
     navigable->reload();
 }
 
+void* web_html_local_navigable_choose_a_navigable(HTML::LocalNavigable* navigable, size_t raw_name, bool no_opener, ActivateTab activate_tab)
+{
+    auto name = Utf16String::from_raw(raw_name);
+    return navigable->choose_a_navigable(name, no_opener ? HTML::TokenizedFeature::NoOpener::Yes : HTML::TokenizedFeature::NoOpener::No, static_cast<HTML::ActivateTab>(activate_tab)).navigable.ptr();
+}
+
 static_assert(to_underlying(NavigationHistoryBehavior::Auto) == to_underlying(Bindings::NavigationHistoryBehavior::Auto));
 static_assert(to_underlying(NavigationHistoryBehavior::Push) == to_underlying(Bindings::NavigationHistoryBehavior::Push));
 static_assert(to_underlying(NavigationHistoryBehavior::Replace) == to_underlying(Bindings::NavigationHistoryBehavior::Replace));
@@ -383,7 +390,7 @@ void web_html_continue_navigation(void* navigable, void const* raw_url, Navigate
         .referrer_policy = static_cast<ReferrerPolicy::ReferrerPolicy>(params->referrer_policy),
         .user_involvement = static_cast<HTML::UserNavigationInvolvement>(params->user_involvement),
         .navigation_id = Utf16String::from_raw(snapshots->navigation_id),
-        .source_element = cxx_params.source_element,
+        .source_element = as_if<Element>(params->source_element.ptr()),
         .initial_insertion = params->is_initial_insertion ? HTML::InitialInsertion::Yes : HTML::InitialInsertion::No,
         .api_method_tracker = cxx_params.api_method_tracker,
         .csp_navigation_type = static_cast<ContentSecurityPolicy::Directives::NavigationType>(snapshots->csp_navigation_type),

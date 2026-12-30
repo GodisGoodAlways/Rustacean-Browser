@@ -38,7 +38,6 @@ set(TEST_SOURCES
     TestSessionHistoryEntry.cpp
     TestSharedCompiledStyleSheet.cpp
     TestSimpleRealm.cpp
-    TestSourceHighlighter.cpp
     TestStyleEngineBridge.cpp
     TestWindowProxyWorld.cpp
     TestWrapperWorld.cpp

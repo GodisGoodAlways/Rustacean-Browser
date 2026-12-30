@@ -31,7 +31,6 @@
 #include <LibWeb/HTML/AttributeNames.h>
 #include <LibWeb/HTML/EventLoop/Task.h>
 #include <LibWeb/HTML/TagNames.h>
-#include <LibWeb/HTML/TokenizedFeatures.h>
 #include <LibWeb/HTML/UserNavigationInvolvement.h>
 #include <LibWeb/WebIDL/ExceptionOr.h>
 #include <LibWeb/WebIDL/Promise.h>
@@ -131,23 +130,9 @@ public:
     Optional<Utf16String> get_attribute_ns(Optional<Utf16FlyString> const& namespace_, Utf16FlyString const& name) const;
     Utf16String get_attribute_value(Utf16FlyString const& local_name, Optional<Utf16FlyString> const& namespace_ = {}) const;
 
-    Utf16String get_an_elements_target(Optional<Utf16String> target = {}) const;
-    HTML::TokenizedFeature::NoOpener get_an_elements_noopener(URL::URL const& url, Utf16View target);
-    bool link_types_include(Utf16View) const;
-
-    bool cannot_navigate() const;
-
     bool creates_a_hyperlink() const;
     Utf16String hyperlink_href() const;
-    // NB: Laid out as the Rust side's InNewTopLevelTraversable.
-    enum class InNewTopLevelTraversable : u8 {
-        No,
-        InForeground,
-        InBackground,
-    };
-    void follow_the_hyperlink(Optional<Utf16String> hyperlink_suffix, HTML::UserNavigationInvolvement = HTML::UserNavigationInvolvement::None, InNewTopLevelTraversable = InNewTopLevelTraversable::No);
     ReferrerPolicy::ReferrerPolicy hyperlink_referrer_policy() const;
-    void download_the_hyperlink(Optional<Utf16String> hyperlink_suffix, HTML::UserNavigationInvolvement = HTML::UserNavigationInvolvement::None);
 
     Optional<Utf16String> lang() const;
 

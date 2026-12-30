@@ -465,16 +465,6 @@ pub struct ElementStepHooks {
     /// See [`hyperlink_activation_facts`].
     pub hyperlink_activation_facts:
         unsafe extern "C" fn(element: RawNodeRef, event: RawEventRef) -> HyperlinkActivationFacts,
-    /// See [`follow_the_hyperlink`].
-    pub follow_the_hyperlink: unsafe extern "C" fn(
-        element: RawNodeRef,
-        hyperlink_suffix: usize,
-        user_involvement: UserNavigationInvolvement,
-        in_new_top_level_traversable: u8,
-    ),
-    /// See [`download_the_hyperlink`].
-    pub download_the_hyperlink:
-        unsafe extern "C" fn(element: RawNodeRef, hyperlink_suffix: usize, user_involvement: UserNavigationInvolvement),
     /// See [`repaint_images_associated_with_area`].
     pub repaint_images_associated_with_area: unsafe extern "C" fn(area: RawNodeRef),
     /// See [`invalidate_style_after_validity_change`].
@@ -498,14 +488,6 @@ pub struct ElementStepHooks {
     pub form_step: unsafe extern "C" fn(target: RawNodeRef, step: FormStep, other: RawNullableNodeRef) -> bool,
     /// See [`fire_formdata_event`].
     pub fire_formdata_event: unsafe extern "C" fn(form: RawNodeRef, form_data: NonNull<c_void>),
-
-    /// See [`choose_a_navigable_for_form`].
-    pub choose_a_navigable_for_form: unsafe extern "C" fn(
-        form: RawNodeRef,
-        form_document: RawNodeRef,
-        form_target: usize,
-        url: *const c_void,
-    ) -> ChosenNavigable,
     /// See [`plan_form_navigation`].
     pub plan_form_navigation:
         unsafe extern "C" fn(form: RawNodeRef, navigation: &FormNavigation, submitter: RawNodeRef) -> u64,
@@ -1250,42 +1232,6 @@ pub(crate) fn form_step(
 pub(crate) fn fire_formdata_event(main_thread: &mut MainThread<'_>, form: NodeRef, form_data: NonNull<c_void>) {
     // SAFETY: The callback is called on the main thread with a live form and a live FormData object.
     unsafe { (hooks(main_thread).element_steps.fire_formdata_event)(form, form_data) }
-}
-
-/// The navigable that C++ chose for a form submission.
-#[repr(C)]
-pub struct ChosenNavigable {
-    /// The cell of the HTML::Navigable, or null.
-    pub navigable: *mut c_void,
-    /// Whether the form document equals the active document of the navigable.
-    pub active_document_is_form_document: bool,
-}
-
-/// Gets the target of `form` given `form_target`, and its noopener given `url` and the target, and answers the
-/// targetNavigable that applying the rules for choosing a navigable given the target, the navigable of `form_document`
-/// and the noopener return, if any, with whether `form_document` equals its active document.
-/// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-form-submit
-///
-/// Allocates. Runs no script, and leaves the tree as it is.
-pub(crate) fn choose_a_navigable_for_form(
-    main_thread: &mut MainThread<'_>,
-    form: NodeRef,
-    form_document: NodeRef,
-    form_target: Option<&ak::Utf16String>,
-    url: &liburl_rust::Url,
-) -> Option<(NonNull<c_void>, bool)> {
-    let url = liburl_rust::RustUrl::from_url(url);
-    // SAFETY: The callback is called on the main thread with live nodes, and a string and a URL that live for the
-    //         call.
-    let chosen = unsafe {
-        (hooks(main_thread).element_steps.choose_a_navigable_for_form)(
-            form,
-            form_document,
-            form_target.map_or(0, ak::Utf16String::raw_identity),
-            (&raw const url).cast(),
-        )
-    };
-    Some((NonNull::new(chosen.navigable)?, chosen.active_document_is_form_document))
 }
 
 /// The request content-types of a POST resource, as HTML::POSTResource::RequestContentType numbers them.
@@ -2596,58 +2542,6 @@ pub(crate) fn hyperlink_activation_facts(
 ) -> HyperlinkActivationFacts {
     // SAFETY: The callback is called on the main thread with a live element and event.
     unsafe { (hooks(main_thread).element_steps.hyperlink_activation_facts)(element, event) }
-}
-
-/// Where a hyperlink is followed, laid out as C++'s DOM::Element::InNewTopLevelTraversable.
-#[repr(u8)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum InNewTopLevelTraversable {
-    No,
-    InForeground,
-    InBackground,
-}
-
-/// Follows the hyperlink that `element` creates, with `hyperlink_suffix` and `user_involvement`, and in a new top-level
-/// traversable as if it had target="_blank" and rel="noopener" unless `in_new_top_level_traversable` is No.
-/// https://html.spec.whatwg.org/multipage/links.html#following-hyperlinks-2
-///
-/// Can run script, allocate and change the tree.
-pub(crate) fn follow_the_hyperlink(
-    main_thread: &mut MainThread<'_>,
-    element: NodeRef,
-    hyperlink_suffix: Option<&ak::Utf16String>,
-    user_involvement: UserNavigationInvolvement,
-    in_new_top_level_traversable: InNewTopLevelTraversable,
-) {
-    // SAFETY: The callback is called on the main thread with a live element, and the suffix lives for the call.
-    unsafe {
-        (hooks(main_thread).element_steps.follow_the_hyperlink)(
-            element,
-            hyperlink_suffix.map_or(0, ak::Utf16String::raw_identity),
-            user_involvement,
-            in_new_top_level_traversable as u8,
-        );
-    }
-}
-
-/// Downloads the hyperlink that `element` creates, with `hyperlink_suffix` and `user_involvement`.
-/// https://html.spec.whatwg.org/multipage/links.html#downloading-hyperlinks
-///
-/// Can run script, allocate and change the tree.
-pub(crate) fn download_the_hyperlink(
-    main_thread: &mut MainThread<'_>,
-    element: NodeRef,
-    hyperlink_suffix: Option<&ak::Utf16String>,
-    user_involvement: UserNavigationInvolvement,
-) {
-    // SAFETY: The callback is called on the main thread with a live element, and the suffix lives for the call.
-    unsafe {
-        (hooks(main_thread).element_steps.download_the_hyperlink)(
-            element,
-            hyperlink_suffix.map_or(0, ak::Utf16String::raw_identity),
-            user_involvement,
-        );
-    }
 }
 
 /// Has the images that use the image map of `area`, an area element, repaint the focus outline of the area.

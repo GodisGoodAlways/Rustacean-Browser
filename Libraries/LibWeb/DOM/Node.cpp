@@ -1541,22 +1541,6 @@ public:
         return facts;
     }
 
-    static void follow_the_hyperlink(Node* element, size_t hyperlink_suffix, RustFFI::UserNavigationInvolvement user_involvement, u8 in_new_top_level_traversable)
-    {
-        Optional<Utf16String> suffix;
-        if (hyperlink_suffix)
-            suffix = Utf16String::from_raw(hyperlink_suffix);
-        as<Element>(*element).follow_the_hyperlink(move(suffix), static_cast<HTML::UserNavigationInvolvement>(user_involvement), static_cast<Element::InNewTopLevelTraversable>(in_new_top_level_traversable));
-    }
-
-    static void download_the_hyperlink(Node* element, size_t hyperlink_suffix, RustFFI::UserNavigationInvolvement user_involvement)
-    {
-        Optional<Utf16String> suffix;
-        if (hyperlink_suffix)
-            suffix = Utf16String::from_raw(hyperlink_suffix);
-        as<Element>(*element).download_the_hyperlink(move(suffix), static_cast<HTML::UserNavigationInvolvement>(user_involvement));
-    }
-
     static void repaint_images_associated_with_area(Node* area)
     {
         HTML::repaint_images_associated_with_area(as<HTML::HTMLElement>(*area));
@@ -1593,11 +1577,6 @@ public:
     static void fire_formdata_event(Node* form, void* form_data)
     {
         HTML::fire_formdata_event(as<HTML::HTMLFormElement>(*form), *static_cast<XHR::FormData*>(form_data));
-    }
-
-    static RustFFI::ChosenNavigable choose_a_navigable_for_form(Node* form, Node* form_document, size_t form_target, void const* rust_url)
-    {
-        return HTML::choose_a_navigable_for_form(as<HTML::HTMLFormElement>(*form), as<Document>(*form_document), form_target, rust_url);
     }
 
     static u64 plan_form_navigation(Node* form, RustFFI::FormNavigation const* navigation, Node* submitter)
@@ -2274,8 +2253,6 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .set_link_color = RustDOMHooks::set_link_color,
         .hyperlink_state_changed = RustDOMHooks::hyperlink_state_changed,
         .hyperlink_activation_facts = RustDOMHooks::hyperlink_activation_facts,
-        .follow_the_hyperlink = RustDOMHooks::follow_the_hyperlink,
-        .download_the_hyperlink = RustDOMHooks::download_the_hyperlink,
         .repaint_images_associated_with_area = RustDOMHooks::repaint_images_associated_with_area,
         .invalidate_style_after_validity_change = [](Node* element) { CSS::StyleEngineFFI::style_engine_invalidate_after_validity_change(element); },
         .invalidate_style_after_form_control_left = [](Node* parent) { CSS::StyleEngineFFI::style_engine_invalidate_after_form_control_left(parent); },
@@ -2284,7 +2261,6 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .text_control_step = RustDOMHooks::text_control_step,
         .form_step = RustDOMHooks::form_step,
         .fire_formdata_event = RustDOMHooks::fire_formdata_event,
-        .choose_a_navigable_for_form = RustDOMHooks::choose_a_navigable_for_form,
         .plan_form_navigation = RustDOMHooks::plan_form_navigation,
         .fire_command_event = RustDOMHooks::fire_command_event,
         .fire_beforetoggle_event = RustDOMHooks::fire_beforetoggle_event,

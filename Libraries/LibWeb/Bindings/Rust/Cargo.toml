@@ -42,6 +42,7 @@ libtextcodec_rust = { path = "../../../LibTextCodec/Rust" }
 libunicode_rust = { path = "../../../LibUnicode/Rust", default-features = false }
 liburl_rust = { path = "../../../LibURL/Rust", default-features = false }
 libwasm_engine = { path = "../../../LibWasm/Engine", features = ["libgc"] }
+libweb_css_syntax = { path = "../../CSS/Syntax/Rust" }
 libweb_html_tokenizer = { path = "../../HTML/Parser/Rust" }
 libweb_rust = { path = "../../Rust" }
 libweb_webaudio = { path = "../../WebAudio/Rust" }

@@ -13,6 +13,7 @@ use core::cell::Cell;
 use core::ffi::c_void;
 use core::ptr::NonNull;
 
+use ak::Utf16String;
 use libgc_api::capi::GCVisitor;
 use libgc_api::{ForeignCellRoot, Trace, WeakImpl};
 use liburl_rust::{
@@ -29,7 +30,7 @@ use crate::dom::bindings::main_thread_and_node as main_thread_and_node_of_call;
 use crate::dom::document::{inclusive_descendant_navigables, is_fully_active};
 use crate::dom::node::NodeCell;
 use crate::dom::node_core::NodeMember;
-use crate::dom::node_ref::{NodeRef, RawNodeRef, RawNullableNodeRef};
+use crate::dom::node_ref::{NodeRef, NullableNodeRef, RawNodeRef, RawNullableNodeRef};
 use crate::dom::trace::WrappableMember;
 use crate::stage::{MainThread, OnMainThread};
 
@@ -49,6 +50,16 @@ pub(crate) type ReceiveNavigable = unsafe extern "C" fn(context: *mut c_void, na
 unsafe extern "C" {
     /// The core of `navigable`, an HTML::Navigable, which lives as long as the navigable.
     fn web_html_navigable_core(navigable: NonNull<c_void>) -> NonNull<NavigableCore>;
+    /// The first return value of applying the rules for choosing a navigable, or null. `name` is the raw word of a string.
+    fn web_html_local_navigable_choose_a_navigable(
+        navigable: RawLocalNavigableRef,
+        name: usize,
+        no_opener: bool,
+        activate_tab: ActivateTab,
+    ) -> *mut c_void;
+    /// Can run script.
+    /// https://html.spec.whatwg.org/multipage/nav-history-apis.html#inform-the-navigation-api-about-aborting-navigation
+    fn web_html_navigable_inform_the_navigation_api_about_aborting_navigation(navigable: RawLocalNavigableRef);
     /// Calls `receive` with the URL of the active document of `navigable`, if it has one.
     fn web_html_navigable_active_document_url(
         navigable: NonNull<c_void>,
@@ -102,6 +113,14 @@ pub enum UserNavigationInvolvement {
     None,
 }
 
+/// Laid out as HTML::ActivateTab.
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ActivateTab {
+    Yes,
+    No,
+}
+
 /// https://html.spec.whatwg.org/multipage/nav-history-apis.html#navigationhistorybehavior
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -130,6 +149,7 @@ pub struct NavigateParams {
     pub navigation_id: usize,
     /// The ReferrerPolicy::ReferrerPolicy.
     pub referrer_policy: usize,
+    pub source_element: NullableNodeRef,
     pub history_handling: NavigationHistoryBehavior,
     pub user_involvement: UserNavigationInvolvement,
     pub is_initial_insertion: bool,
@@ -147,6 +167,7 @@ impl Default for NavigateParams {
             srcdoc: 0,
             navigation_id: 0,
             referrer_policy: 0,
+            source_element: None.into(),
             history_handling: NavigationHistoryBehavior::Auto,
             user_involvement: UserNavigationInvolvement::None,
             is_initial_insertion: false,
@@ -255,6 +276,27 @@ pub(crate) fn inclusive_ancestors(navigable: NonNull<c_void>) -> impl Iterator<I
     core::iter::successors(Some(navigable), |&navigable| core_of(navigable).parent.0.get())
 }
 
+/// The first return value of applying the rules for choosing a navigable given `name`, `navigable` and `no_opener`.
+/// https://html.spec.whatwg.org/multipage/document-sequences.html#the-rules-for-choosing-a-navigable
+pub(crate) fn choose_a_navigable(
+    navigable: NonNull<c_void>,
+    _: &mut MainThread<'_>,
+    name: &Utf16String,
+    no_opener: bool,
+    activate_tab: ActivateTab,
+) -> Option<NonNull<c_void>> {
+    // SAFETY: The navigable is live, and the name lives for the call.
+    NonNull::new(unsafe {
+        web_html_local_navigable_choose_a_navigable(navigable, name.raw_identity(), no_opener, activate_tab)
+    })
+}
+
+/// https://html.spec.whatwg.org/multipage/nav-history-apis.html#inform-the-navigation-api-about-aborting-navigation
+pub(crate) fn inform_the_navigation_api_about_aborting_navigation(navigable: NonNull<c_void>) {
+    // SAFETY: The navigable is live.
+    unsafe { web_html_navigable_inform_the_navigation_api_about_aborting_navigation(navigable) };
+}
+
 pub(crate) fn is_ancestor_of(navigable: NonNull<c_void>, other: NonNull<c_void>) -> bool {
     inclusive_ancestors(other).skip(1).any(|ancestor| ancestor == navigable)
 }
@@ -272,13 +314,13 @@ unsafe extern "C" fn receive_url(context: *mut c_void, url: *const c_void) {
     unsafe { *context.cast::<Option<Url>>() = Some((*url.cast::<RustUrl>()).to_url()) };
 }
 
-unsafe extern "C" fn receive_origin(context: *mut c_void, origin: *const c_void) {
+pub(super) unsafe extern "C" fn receive_origin(context: *mut c_void, origin: *const c_void) {
     // SAFETY: The context is the result slot of receive_from(), and C++ lends a valid origin for the call.
     unsafe { *context.cast::<Option<Origin>>() = Some((*origin.cast::<FfiOrigin>()).to_origin()) };
 }
 
 /// The value that `query` passes to receive_url() or receive_origin(), which it calls with the context it is given.
-fn receive_from<T>(query: impl FnOnce(*mut c_void)) -> Option<T> {
+pub(super) fn receive_from<T>(query: impl FnOnce(*mut c_void)) -> Option<T> {
     let mut value = None;
     query((&raw mut value).cast());
     value
