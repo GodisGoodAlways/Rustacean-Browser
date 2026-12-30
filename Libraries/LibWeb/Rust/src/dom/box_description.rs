@@ -23,7 +23,7 @@ crate::stage::main_thread_ffi_entries!();
 
 /// The DOM node of `document` the row `row` of its layout stands for, if any. Runs no script.
 pub(crate) fn dom_node_of_row(
-    _main_thread: &mut MainThread<'_>,
+    _main_thread: &MainThread<'_>,
     document: NodeRef,
     rows: &RowSnapshot,
     row: NodeSlotId,
@@ -44,7 +44,7 @@ pub(crate) fn dom_node_of_row(
 /// The description of the box of the row `id` of the layout of `document`, whose host is `host`, as debug dumps and
 /// traces name it, read from the rows as of every write the host made, spending `read`. Runs no script.
 pub(crate) fn describe_box(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &MainThread<'_>,
     document: NodeRef,
     host: &DocumentHost,
     read: &BegunRead,
@@ -55,7 +55,7 @@ pub(crate) fn describe_box(
 }
 
 /// The kind of the box of the row `row`, then the name, id and classes of the DOM node it stands for, or "(anonymous)".
-fn describe_row(main_thread: &mut MainThread<'_>, document: NodeRef, rows: &RowSnapshot, row: NodeSlotId) -> String {
+fn describe_row(main_thread: &MainThread<'_>, document: NodeRef, rows: &RowSnapshot, row: NodeSlotId) -> String {
     let mut description = rows
         .node(row)
         .map_or_else(String::new, |node| format!("{:?}", node.kind));
@@ -68,7 +68,7 @@ fn describe_row(main_thread: &mut MainThread<'_>, document: NodeRef, rows: &RowS
 }
 
 /// The name, id and classes of `node`, as debug logs name it.
-pub(crate) fn describe_node(main_thread: &mut MainThread<'_>, node: NodeRef) -> String {
+pub(crate) fn describe_node(main_thread: &MainThread<'_>, node: NodeRef) -> String {
     let node_name = match node.node_type() {
         NodeType::ELEMENT_NODE => String::from_utf16_lossy(&html_uppercased_qualified_name(node).to_utf16()),
         NodeType::TEXT_NODE => "#text".into(),
@@ -89,8 +89,8 @@ pub(crate) fn describe_node(main_thread: &mut MainThread<'_>, node: NodeRef) -> 
     description
 }
 
-/// Hands the description of the box of the row `id` of the layout of `document` to `append` as UTF-8, for a layout
-/// trace or a debug log. Runs no script.
+/// Hands the description of the box of the row `id` of the layout of `document` to `append` as UTF-8, for a debug
+/// log. Runs no script.
 ///
 /// # Safety
 ///
@@ -106,11 +106,11 @@ pub unsafe extern "C" fn rust_layout_row_describe(
     append: unsafe extern "C" fn(*mut c_void, *const u8, usize),
 ) {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread(host) };
+    let main_thread = unsafe { main_thread(host) };
     // SAFETY: The document is live.
     let document = unsafe { NodeRef::from_cell(document, &main_thread) };
     let rows = host.fresh_rows(read);
-    let description = describe_row(&mut main_thread, document, &rows, id);
+    let description = describe_row(&main_thread, document, &rows, id);
     // SAFETY: Guaranteed by the caller.
     unsafe { append(sink, description.as_ptr(), description.len()) };
 }

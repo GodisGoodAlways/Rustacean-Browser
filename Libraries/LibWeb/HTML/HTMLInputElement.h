@@ -84,8 +84,6 @@ public:
 
     bool has_uncommitted_changes() const { return has_text_control_flag(DOM::RustFFI::INPUT_HAS_UNCOMMITTED_CHANGES); }
 
-    void ensure_user_agent_shadow_tree(Badge<Internals::Internals>) { DOM::RustFFI::rust_html_input_shadow_tree_step(this, DOM::RustFFI::InputShadowTreeStep::CreateIfNeeded, false); }
-
     bool checked() const { return has_text_control_flag(DOM::RustFFI::INPUT_CHECKED); }
 
     bool indeterminate() const;

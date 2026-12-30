@@ -668,6 +668,8 @@ public:
     FindInPageDim find_in_page_dim(DOM::Document const&) const;
     void stop_dimming_for_find_in_page();
     // The find-in-page session, a cell of the Rust bindings, or null for a page that was never searched.
+    // What the page asked its client for, see Bindings/Rust/src/page/state.rs.
+    GC::Ref<GC::ForeignCell> state() const { return m_state; }
     GC::Ptr<GC::ForeignCell> find_in_page_session() const { return m_find_in_page_session; }
 
     bool listen_for_dom_mutations() const { return m_listen_for_dom_mutations; }
@@ -710,6 +712,8 @@ private:
     void finish_discarding();
 
     GC::Ref<PageClient> m_client;
+    // What the page asked its client for, see Bindings/Rust/src/page/state.rs.
+    GC::Ref<GC::ForeignCell> m_state;
 
     GC::Weak<HTML::Navigable> m_focused_navigable;
 

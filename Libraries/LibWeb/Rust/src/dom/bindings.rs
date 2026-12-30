@@ -2468,6 +2468,19 @@ pub fn document_ignore_destructive_writes_counter(cx: impl OnMainThread, this: &
 
 /// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#throw-on-dynamic-markup-insertion-counter
 #[inline(always)]
+pub fn document_has_parser_end_state(cx: impl OnMainThread, this: &NodeCell) -> bool {
+    node(cx, this).document_core().parser_end_state().get().is_some()
+}
+
+pub fn document_parser_body_is_exhausted(cx: impl OnMainThread, this: &NodeCell) -> bool {
+    // SAFETY: The parser is not used once something else can be associated with the document.
+    unsafe { document_parser(cx, this) }.is_some_and(|parser| parser.parser().streaming_body_is_exhausted())
+}
+
+pub fn document_had_user_edits(cx: impl OnMainThread, this: &NodeCell) -> bool {
+    node(cx, this).document_core().had_user_edits()
+}
+
 pub fn document_throw_on_dynamic_markup_insertion_counter(cx: impl OnMainThread, this: &NodeCell) -> u32 {
     node(cx, this)
         .document_core()
@@ -5851,6 +5864,19 @@ pub unsafe fn open_shadow_root(cx: impl OnMainThread, this: &NodeCell) -> Option
 /// The returned node is only guaranteed to stay alive until the caller next calls into C++, which any entry point that
 /// takes a call context may do, so the caller must root it, as wrapping it does, before then.
 #[inline(always)]
+pub fn ensure_input_shadow_tree(cx: impl OnMainThread, this: &NodeCell) {
+    let (mut main_thread, element) = main_thread_and_node(cx, this);
+    if element.class_id() == NodeClassId::HTMLInputElement {
+        crate::html::input_shadow_tree::create_shadow_tree_if_needed(&mut main_thread, element);
+    }
+}
+
+/// https://w3c.github.io/webdriver/#dfn-clear-algorithm
+pub fn run_clear_algorithm(cx: impl OnMainThread, this: &NodeCell) {
+    let (mut main_thread, element) = main_thread_and_node(cx, this);
+    crate::html::form_controls::run_clear_algorithm(&mut main_thread, element);
+}
+
 pub unsafe fn shadow_root(cx: impl OnMainThread, this: &NodeCell) -> Option<&NodeCell> {
     let element = node(cx, this);
     Some(cell_of(this, element.shadow_root()?))

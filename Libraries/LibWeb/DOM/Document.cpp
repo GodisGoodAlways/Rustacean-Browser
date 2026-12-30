@@ -2465,7 +2465,7 @@ void Document::flush_throttled_animation_style_update_for_node(Node const& node)
     }
 }
 
-void Document::request_reentrant_animation_style_flush_for_testing(Badge<Internals::Internals>, Node const& node)
+void Document::request_reentrant_animation_style_flush_for_testing(Node const& node)
 {
     VERIFY(!m_is_updating_animated_style);
     m_is_updating_animated_style = true;
@@ -2475,7 +2475,7 @@ void Document::request_reentrant_animation_style_flush_for_testing(Badge<Interna
     flush_throttled_animation_style_update_for_node(node);
 }
 
-bool Document::run_empty_animation_style_update_for_testing(Badge<Internals::Internals>)
+bool Document::run_empty_animation_style_update_for_testing()
 {
     VERIFY(!m_is_updating_animated_style);
     m_needs_animated_style_update = true;
@@ -2494,7 +2494,7 @@ void Document::stop_compositor_animation_timers()
         m_compositor_animation_observation_timer->stop();
 }
 
-void Document::arm_compositor_animation_timers_for_testing(Badge<Internals::Internals>)
+void Document::arm_compositor_animation_timers_for_testing()
 {
     stop_compositor_animation_timers();
     schedule_compositor_animation_wakeup(NumericLimits<int>::max());
@@ -4925,7 +4925,7 @@ void Document::service_compositor_animation_wakeup(double timestamp)
     }
 }
 
-void Document::fire_compositor_animation_wakeup_for_testing(Badge<Internals::Internals>, double frame_time_ms)
+void Document::fire_compositor_animation_wakeup_for_testing(double frame_time_ms)
 {
     if (m_compositor_animation_wakeup_timer)
         m_compositor_animation_wakeup_timer->stop();
@@ -4933,7 +4933,7 @@ void Document::fire_compositor_animation_wakeup_for_testing(Badge<Internals::Int
     service_compositor_animation_wakeup(frame_time_ms);
 }
 
-void Document::force_visual_context_tree_rebuild_on_next_compositor_animation_update_for_testing(Badge<Internals::Internals>)
+void Document::force_visual_context_tree_rebuild_on_next_compositor_animation_update_for_testing()
 {
     m_force_visual_context_tree_rebuild_on_next_compositor_animation_update_for_testing = true;
 }
@@ -6130,21 +6130,6 @@ Optional<Painting::ElementSnapshot> Document::snapshot_element(Element& element,
     page().compositor_host().flush_canvas_2d_stream();
 
     return Painting::snapshot_element(read, *this, *layout_node, maximum_size, point_in_viewport);
-}
-
-Utf16String Document::dump_stacking_context_tree()
-{
-    Layout::ForcedReadScope read { *this };
-    update_layout(UpdateLayoutReason::DumpDisplayList);
-
-    if (!has_committed_viewport_box())
-        return "No paintable"_utf16;
-
-    StringBuilder builder;
-    Painting::dump_stacking_context_tree(read, builder, *this);
-    if (builder.is_empty())
-        return "No stacking context"_utf16;
-    return Utf16String::from_utf8_without_validation(builder.string_view());
 }
 
 HashMap<Utf16FlyString, CSS::CustomPropertyRegistration>& Document::registered_property_set()

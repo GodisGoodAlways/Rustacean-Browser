@@ -624,13 +624,6 @@ class Performance;
 
 }
 
-namespace Web::Internals {
-
-class Internals;
-class WebUI;
-
-}
-
 namespace Web::IntersectionObserver {
 
 class IntersectionObserver;

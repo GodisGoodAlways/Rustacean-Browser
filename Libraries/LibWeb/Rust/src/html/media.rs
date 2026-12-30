@@ -3200,26 +3200,6 @@ pub unsafe extern "C" fn rust_html_media_set_muted(element: &NodeCell, muted: bo
 ///
 /// As for [`media_element`].
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_media_set_paused(element: &NodeCell, paused: bool) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { media_element(element) };
-    set_paused(&mut main_thread, element, paused);
-}
-
-/// # Safety
-///
-/// As for [`media_element`].
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_media_set_seeking(element: &NodeCell, seeking: bool) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { media_element(element) };
-    set_seeking(&mut main_thread, element, seeking);
-}
-
-/// # Safety
-///
-/// As for [`media_element`].
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_html_media_set_ready_state(element: &NodeCell, ready_state: u8) {
     // SAFETY: Guaranteed by the caller.
     let (mut main_thread, element) = unsafe { media_element(element) };

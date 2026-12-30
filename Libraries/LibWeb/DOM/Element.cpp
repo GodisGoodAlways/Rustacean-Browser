@@ -2107,6 +2107,9 @@ void Element::rust_prepare_geometry_read(Node* node, RustFFI::GeometryRead read,
         if (document.navigable())
             document.update_layout(UpdateLayoutReason::RangeGetClientRects);
         break;
+    case RustFFI::GeometryRead::Internals:
+        document.update_layout(UpdateLayoutReason::Debugging);
+        break;
     case RustFFI::GeometryRead::MouseSelection:
         document.update_layout(UpdateLayoutReason::EventHandlerHandleMouseDown);
         break;

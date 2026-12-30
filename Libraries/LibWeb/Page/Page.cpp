@@ -66,6 +66,7 @@
 #include <LibWeb/PointerLock/PointerLock.h>
 #include <LibWeb/Selection/Selection.h>
 #include <LibWeb/ServiceWorker/ServiceWorkerGlobalScope.h>
+#include <LibWeb/WebDriver/JSON.h>
 #include <LibWeb/WebIDL/Promise.h>
 #include <LibWebCommon/Clipboard/SystemClipboard.h>
 #include <LibWebCommon/Fetch/Engine/NetworkActivity.h>
@@ -83,6 +84,8 @@ void web_webgl_restore_contexts_of_this_thread();
 
 namespace Web {
 
+extern "C" GC::ForeignCell* web_page_state_create(Page&, PageClient&);
+
 GC_DEFINE_ALLOCATOR(Page);
 
 GC::Ref<Page> Page::create(GC::Ref<PageClient> page_client)
@@ -92,6 +95,7 @@ GC::Ref<Page> Page::create(GC::Ref<PageClient> page_client)
 
 Page::Page(GC::Ref<PageClient> client)
     : m_client(client)
+    , m_state(*web_page_state_create(*this, client))
     , m_history_executor(GC::Heap::the().allocate<HTML::HistoryExecutor>(*this))
     , m_picture_in_picture_controller(GC::Heap::the().allocate<PictureInPicture::PictureInPictureController>(*this))
     , m_hover_link(DOM::RustFFI::rust_page_hover_link_create())
@@ -183,6 +187,7 @@ void Page::visit_edges(GC::Cell::Visitor& visitor)
     visitor.visit(m_history_executor);
     visitor.visit(m_picture_in_picture_controller);
     visitor.visit(m_client);
+    visitor.visit(m_state);
     visitor.visit(m_find_in_page_session);
     m_active_media_session_tracker->visit_edges(visitor);
     visitor.visit(m_window_rect_observer);
@@ -3446,6 +3451,17 @@ void web_page_client_virtual_gamepad_received_rumble_effects(PageClient& page_cl
 {
     auto effects = page_client.virtual_gamepad_received_rumble_effects(handle);
     receive(context, effects.dual_rumble_effects, effects.trigger_rumble_effects);
+}
+
+void web_page_client_received_message_from_web_ui(PageClient& page_client, FlatPtr name, void* context, WebDriver::JSONCloneSteps steps)
+{
+    auto data = WebDriver::json_clone(context, steps);
+    if (data.is_error()) {
+        warnln("Unable to deserialize JS data from WebUI: {}", data.error());
+        return;
+    }
+
+    page_client.received_message_from_web_ui(Utf16String::from_raw(name), data.release_value());
 }
 
 }

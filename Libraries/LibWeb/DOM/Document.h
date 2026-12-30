@@ -241,7 +241,6 @@ enum class InvalidateLayoutTreeReason {
     X(InspectDOMTree, false)                        \
     X(InspectDevToolsLayoutData, false)             \
     X(InputCaretRect, false)                        \
-    X(InternalsLayoutTest, false)                   \
     X(InternalsHitTest, false)                      \
     X(MediaQueryListMatches, false)                 \
     X(NavigableSelectedText, false)                 \
@@ -540,11 +539,11 @@ public:
     void flush_throttled_animation_style_update_for_node(Node const&);
     void schedule_compositor_animation_wakeup(double delay_ms);
     void stop_compositor_animation_timers();
-    void arm_compositor_animation_timers_for_testing(Badge<Internals::Internals>);
-    void fire_compositor_animation_wakeup_for_testing(Badge<Internals::Internals>, double frame_time_ms);
-    void force_visual_context_tree_rebuild_on_next_compositor_animation_update_for_testing(Badge<Internals::Internals>);
-    void request_reentrant_animation_style_flush_for_testing(Badge<Internals::Internals>, Node const&);
-    bool run_empty_animation_style_update_for_testing(Badge<Internals::Internals>);
+    void arm_compositor_animation_timers_for_testing();
+    void fire_compositor_animation_wakeup_for_testing(double frame_time_ms);
+    void force_visual_context_tree_rebuild_on_next_compositor_animation_update_for_testing();
+    void request_reentrant_animation_style_flush_for_testing(Node const&);
+    bool run_empty_animation_style_update_for_testing();
     bool compositor_animation_wakeup_timer_is_active() const;
     bool compositor_animation_observation_timer_is_active() const;
     void throttled_animation_visibility_changed();
@@ -1360,7 +1359,6 @@ public:
 
     Utf16String dump_display_list(Painting::DisplayListDumpOptions const&);
     Optional<Painting::ElementSnapshot> snapshot_element(Element&, Optional<CSSPixelSize> maximum_size = {}, Optional<CSSPixelPoint> point_in_viewport = {});
-    Utf16String dump_stacking_context_tree();
 
     // https://www.w3.org/TR/css-properties-values-api-1/#dom-window-registeredpropertyset-slot
     HashMap<Utf16FlyString, CSS::CustomPropertyRegistration>& registered_property_set();
