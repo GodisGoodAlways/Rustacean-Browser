@@ -182,7 +182,10 @@ public:
     virtual void did_request_context_menu(WebView::ContextMenuRequest const&) override;
     virtual void did_present_frame() override { m_has_new_frame = true; }
 
+    void mark_new_frame() { m_has_new_frame = true; }
     bool take_new_frame() { return exchange(m_has_new_frame, false); }
+
+    bool was_shown { false };
 
     // A restored tab waits to load until it is first shown. It shows this URL in the tab strip until then.
     ByteString deferred_url;
@@ -691,6 +694,9 @@ static void sync_view_visibility(Bridge& bridge)
 {
     for (auto* view : bridge.views) {
         auto shown = view_is_shown(bridge, *view);
+        if (shown && !view->was_shown)
+            view->mark_new_frame();
+        view->was_shown = shown;
         view->set_current_tab_of_window(view == bridge.active_view);
         view->set_system_visibility_state(shown ? Web::HTML::VisibilityState::Visible : Web::HTML::VisibilityState::Hidden);
         if (shown)
@@ -811,6 +817,12 @@ static void send_frame(Bridge& bridge, BridgeView& view)
 
     auto width = bitmap->width();
     auto height = bitmap->height();
+    // A backing store can be bigger than the page while the window is resized (the compositor pads it).
+    // Only its top-left frame->size pixels belong to the displayed frame.
+    if (frame->size.width() > 0 && frame->size.width() < width)
+        width = frame->size.width();
+    if (frame->size.height() > 0 && frame->size.height() < height)
+        height = frame->size.height();
     if (width <= 0 || height <= 0)
         return;
 
@@ -1613,8 +1625,11 @@ ErrorOr<int> run_rust_ui_bridge(Application& application)
         if (!s_bridge || s_bridge->failed)
             return;
         for (auto* view : s_bridge->views) {
-            auto has_new_frame = view->take_new_frame();
-            if (has_new_frame && view_is_shown(*s_bridge, *view))
+            // Keep the new-frame flag while hidden so showing the tab sends
+            // its latest frame instead of waiting for another paint.
+            if (!view_is_shown(*s_bridge, *view))
+                continue;
+            if (view->take_new_frame())
                 send_frame(*s_bridge, *view);
         }
     });
