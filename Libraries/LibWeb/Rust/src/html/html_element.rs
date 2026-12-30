@@ -922,19 +922,6 @@ pub unsafe extern "C" fn rust_html_spellcheck(element: &NodeCell) -> bool {
     spellcheck(&mut main_thread, element)
 }
 
-/// The used autocorrection state of `element`, an HTML element.
-/// https://html.spec.whatwg.org/multipage/interaction.html#used-autocorrection-state
-///
-/// # Safety
-///
-/// The element must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_used_autocorrection_state(element: &NodeCell) -> AutocorrectionState {
-    // SAFETY: Guaranteed by the caller.
-    let (main_thread, element) = unsafe { main_thread_and_node(element) };
-    used_autocorrection_state(&main_thread, element)
-}
-
 /// https://html.spec.whatwg.org/multipage/custom-elements.html#attached-internals
 pub(crate) fn attached_internals(element: NodeRef) -> Option<NonNull<c_void>> {
     rare_extras(element)?.rarer()?.attached_internals.get()

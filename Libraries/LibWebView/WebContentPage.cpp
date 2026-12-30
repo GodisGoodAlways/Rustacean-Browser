@@ -3904,19 +3904,19 @@ void WebContentPage::did_request_paste_from_clipboard_for_testing()
     view().paste_from_clipboard(Web::Clipboard::PasteMode::AllMimeTypes);
 }
 
-void WebContentPage::did_request_spell_check(u64 request_id, Utf16String text)
+void WebContentPage::did_request_spell_check(Utf16String text, IPC::Reply<Vector<Web::SpellingError>> reply)
 {
-    view().did_request_spell_check({}, *this, request_id, move(text));
+    view().did_request_spell_check({}, move(text), move(reply));
 }
 
-void WebContentPage::did_request_writing_suggestion(u64 request_id, Utf16String text, u32 caret_offset)
+void WebContentPage::did_request_writing_suggestion(Utf16String text, u32 caret_offset, IPC::Reply<Optional<Web::WritingSuggestion>> reply)
 {
-    view().did_request_writing_suggestion({}, *this, request_id, move(text), caret_offset);
+    view().did_request_writing_suggestion({}, move(text), caret_offset, move(reply));
 }
 
-void WebContentPage::did_request_text_replacement(u64 request_id, Utf16String text)
+void WebContentPage::did_request_text_replacement(Utf16String text, IPC::Reply<Optional<Web::TextReplacement>> reply)
 {
-    view().did_request_text_replacement({}, *this, request_id, move(text));
+    view().did_request_text_replacement({}, move(text), move(reply));
 }
 
 void WebContentPage::did_get_translation_language_sample(u64 request_id, Web::TranslationLanguageSample sample)
@@ -3924,9 +3924,9 @@ void WebContentPage::did_get_translation_language_sample(u64 request_id, Web::Tr
     view().page_translation().did_get_language_sample({}, request_id, move(sample));
 }
 
-void WebContentPage::did_request_translation(Web::TranslationUnit unit)
+void WebContentPage::did_request_translation(Web::TranslationUnit unit, IPC::Reply<Optional<Vector<Web::TranslationRun>>> reply)
 {
-    view().page_translation().did_request_translation({}, *this, move(unit));
+    view().page_translation().did_request_translation({}, *this, move(unit), move(reply));
 }
 
 void WebContentPage::did_request_set_system_focus(bool has_system_focus)

@@ -209,31 +209,26 @@ void PageTranslation::did_get_language_sample(Badge<WebContentPage>, u64 request
         (*callback)(move(sample));
 }
 
-void PageTranslation::did_request_translation(Badge<WebContentPage>, WebContentPage& requesting_page, Web::TranslationUnit unit)
+void PageTranslation::did_request_translation(Badge<WebContentPage>, WebContentPage& requesting_page, Web::TranslationUnit unit, IPC::Reply<Optional<Vector<Web::TranslationRun>>> reply)
 {
     auto* translator = Application::the().translator();
-    if (!translator || !m_session_id.has_value()) {
-        requesting_page.async_did_translate({ unit.id, {} });
+    if (!translator || !m_session_id.has_value())
         return;
-    }
 
     size_t unit_length = 0;
     for (auto const& run : unit.runs)
         unit_length += run.text.length_in_code_units();
     auto& units_in_flight = m_units_in_flight.ensure(&requesting_page);
-    if (units_in_flight >= MAXIMUM_UNITS_IN_FLIGHT_PER_PAGE || unit_length > MAXIMUM_UNIT_LENGTH) {
-        requesting_page.async_did_translate({ unit.id, {} });
+    if (units_in_flight >= MAXIMUM_UNITS_IN_FLIGHT_PER_PAGE || unit_length > MAXIMUM_UNIT_LENGTH)
         return;
-    }
     ++units_in_flight;
 
-    auto unit_id = unit.id;
     // NB: Closing the session drops this callback, and the session is closed before the translation is destroyed.
-    translator->translate(*m_session_id, move(unit), [this, page = NonnullRefPtr { requesting_page }, unit_id](Optional<Vector<Web::TranslationRun>> runs) {
+    translator->translate(*m_session_id, move(unit), [this, page = NonnullRefPtr { requesting_page }, reply = move(reply)](Optional<Vector<Web::TranslationRun>> runs) {
         if (auto it = m_units_in_flight.find(page.ptr()); it != m_units_in_flight.end() && --it->value == 0)
             m_units_in_flight.remove(it);
         if (page->is_open())
-            page->async_did_translate({ unit_id, move(runs) });
+            reply(runs);
     });
 }
 

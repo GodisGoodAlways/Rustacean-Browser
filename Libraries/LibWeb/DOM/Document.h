@@ -64,7 +64,6 @@
 #include <LibWeb/ValueParserRustFFI.h>
 #include <LibWeb/WebIDL/ExceptionOr.h>
 #include <LibWebCommon/CSS/PreferredColorScheme.h>
-#include <LibWebCommon/Fullscreen/FullscreenRequestType.h>
 #include <LibWebCommon/HTML/CrossOrigin/OpenerPolicy.h>
 #include <LibWebCommon/HTML/CrossProcessId.h>
 #include <LibWebCommon/HTML/FaviconChangeCause.h>
@@ -404,8 +403,6 @@ public:
     GC::ForeignCell& font_computer() const { return *m_font_computer; }
 
     Optional<Utf16String> get_style_sheet_source(CSS::StyleSheetIdentifier const&) const;
-
-    virtual Utf16FlyString node_name() const override { return "#document"_utf16_fly_string; }
 
     // NB: The Rust bindings move it, see Bindings/Rust/src/ui_events/boundary_events.rs.
     void set_hovered_node(Node* node) { m_hovered_node = node; }
@@ -1297,12 +1294,6 @@ public:
 
     void reset_cursor_blink_cycle();
 
-    // AD-HOC: Whether a platform input-method composition is in progress in this document. Any input event fired for an
-    //         edit made with this set has isComposing=true — whichever path fires it: editing commands for an editing
-    //         host, or a text control's own value change. LocalNavigable sets+clears it around the composition session.
-    bool is_input_method_composing() const { return m_is_input_method_composing; }
-    void set_is_input_method_composing(bool is_composing) { m_is_input_method_composing = is_composing; }
-
     // The history of user editing actions in this document, created lazily by the first
     // recorded editing command.
     bool has_editing_history() const { return m_document_core.flags & RustFFI::DOCUMENT_HAS_EDITING_HISTORY; }
@@ -1334,21 +1325,10 @@ public:
     // NB: libweb_rust keeps the fullscreen state of documents and elements, see Rust/src/dom/fullscreen.rs.
     // https://fullscreen.spec.whatwg.org/#run-the-fullscreen-steps
     void run_fullscreen_steps();
-    void append_pending_fullscreen_change(RustFFI::PendingFullscreenEventType type, GC::Ref<Element> element, Fullscreen::RequestType request_type);
-
-    void fullscreen_element_within_doc(GC::Ref<Element> element, Fullscreen::RequestType request_type);
     GC::Ptr<Element> fullscreen_element() const;
 
-    bool fullscreen_enabled() const;
-
     void fully_exit_fullscreen();
-    void exit_fullscreen(GC::Ptr<WebIDL::Promise>, Optional<HTML::CrossProcessId> requesting_navigable_id = {});
-    void webkit_exit_fullscreen();
-
-    void unfullscreen_element(GC::Ref<Element> element);
-    void unfullscreen();
-    bool is_simple_fullscreen_document() const;
-    GC::Ref<GC::HeapVector<GC::Ref<Document>>> collect_documents_to_unfullscreen();
+    void exit_fullscreen(Optional<HTML::CrossProcessId> requesting_navigable_id = {});
 
     // https://w3c.github.io/picture-in-picture/#picture-in-picture-element
     GC::Ptr<Element> picture_in_picture_element() const { return m_document_core.picture_in_picture_element; }
@@ -1809,7 +1789,6 @@ private:
     Optional<Core::SharedVersionIndex> m_cookie_version_index;
     Utf16String m_cookie;
 
-    bool m_is_input_method_composing { false };
 
     // https://html.spec.whatwg.org/multipage/dom.html#render-blocking-element-set
     HashTable<GC::Ref<Element>> m_render_blocking_elements;

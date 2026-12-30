@@ -173,6 +173,7 @@
 #include <LibWeb/NavigationTiming/PerformanceNavigationTiming.h>
 #include <LibWeb/Page/EventHandler.h>
 #include <LibWeb/Page/Page.h>
+#include <LibWeb/Page/PageState.h>
 #include <LibWeb/Page/RenderingStats.h>
 #include <LibWeb/Painting/BoxViews.h>
 #include <LibWeb/Painting/DocumentPaintState.h>
@@ -189,7 +190,6 @@
 #include <LibWeb/SVG/TagNames.h>
 #include <LibWeb/Selection/Selection.h>
 #include <LibWeb/StyleEngineRustFFI.h>
-#include <LibWeb/UIEvents/CompositionEvent.h>
 #include <LibWeb/UIEvents/EventNames.h>
 #include <LibWeb/UIEvents/KeyboardEvent.h>
 #include <LibWeb/WebDriver/BiDi/BiDi.h>
@@ -1030,7 +1030,7 @@ void Document::note_selection_changed()
     m_document_core.highlight_flags |= RustFFI::DOCUMENT_HIGHLIGHT_SELECTION_STATES_ARE_STALE;
     request_frame_for_pending_repaint();
     if (editing_follows_caret())
-        Editing::queue_editing_tasks(*this, RustFFI::rust_editing_did_change_selection(this));
+        web_page_did_change_selection(*this);
 }
 
 void Document::update_highlight_states_if_needed(Layout::BegunRead const& read)
@@ -3000,10 +3000,10 @@ void Document::did_change_focused_area()
     // NB: The spellchecker hears of focus only in a document with a navigable, and the writing suggestion only drops
     //     what shows or is on its way.
     if ((navigable() && page().spell_checking_available()) || editing_follows_caret()) {
-        auto services = Editing::editing_services(this);
+        auto services = Editing::web_page_editing_services(this);
         if (!navigable())
             services = static_cast<u8>(services & ~RustFFI::EDITING_SERVICE_SPELL_CHECKING);
-        Editing::queue_editing_tasks(*this, RustFFI::rust_editing_did_focus(this, focused_area().ptr(), services));
+        web_page_did_focus(*this, focused_area().ptr(), services);
     }
 
     if (navigable())
@@ -3905,7 +3905,7 @@ void Document::run_lifecycle_operation(RustFFI::DocumentLifecycleOperation opera
             m_active_refresh_timer->start();
         return;
     case ReportCompletelyFinishedLoading:
-        page().did_completely_load_document(*this);
+        web_page_did_completely_load_document(*this);
         navigable()->page().client().page_did_completely_finish_loading(navigable()->id(), *this);
         return;
     case TellObserversDocumentCompletelyLoaded:
@@ -3987,7 +3987,7 @@ void Document::run_lifecycle_operation(RustFFI::DocumentLifecycleOperation opera
         page().cancel_web_authentication_requests_of_document(id());
         return;
     case StopActivity:
-        page().notifications_document_destroyed(*this);
+        web_page_abandon_notifications_of(*this);
         if (auto find_in_page_session = m_page->find_in_page_session())
             web_page_find_in_page_forget_document(find_in_page_session.ptr(), this);
         stop_compositor_animation_timers();
@@ -4029,6 +4029,7 @@ void Document::run_lifecycle_operation(RustFFI::DocumentLifecycleOperation opera
             // AD-HOC: A mouse interaction that began in this navigable holds input state outside the DOM, which goes
             //         away with the document it began in.
             page().navigable_document_destroyed({}, *navigable);
+            web_page_close_select_dropdown_of_destroyed_document(*this);
         }
         return;
     case RemoveFromOwnerSetsOfWorkers:
@@ -5387,24 +5388,10 @@ void Document::remove_render_blocking_element(GC::Ref<Element> element)
 static_assert(to_underlying(HTML::VisibilityState::Visible) == RustFFI::DOCUMENT_VISIBILITY_STATE_VISIBLE);
 static_assert(to_underlying(HTML::VisibilityState::Hidden) == RustFFI::DOCUMENT_VISIBILITY_STATE_HIDDEN);
 
-static_assert(to_underlying(Fullscreen::RequestType::Standard) == to_underlying(RustFFI::FullscreenRequestType::Standard));
-static_assert(to_underlying(Fullscreen::RequestType::WebKit) == to_underlying(RustFFI::FullscreenRequestType::WebKit));
-
 // https://fullscreen.spec.whatwg.org/#run-the-fullscreen-steps
 void Document::run_fullscreen_steps()
 {
     RustFFI::rust_dom_run_the_fullscreen_steps(this);
-}
-
-void Document::append_pending_fullscreen_change(RustFFI::PendingFullscreenEventType type, GC::Ref<Element> element, Fullscreen::RequestType request_type)
-{
-    RustFFI::rust_dom_append_pending_fullscreen_event(this, type, element.ptr(), static_cast<RustFFI::FullscreenRequestType>(request_type));
-}
-
-// https://fullscreen.spec.whatwg.org/#fullscreen-an-element
-void Document::fullscreen_element_within_doc(GC::Ref<Element> element, Fullscreen::RequestType request_type)
-{
-    RustFFI::rust_dom_fullscreen_an_element(element.ptr(), static_cast<RustFFI::FullscreenRequestType>(request_type));
 }
 
 // https://fullscreen.spec.whatwg.org/#fullscreen-element
@@ -5415,13 +5402,6 @@ GC::Ptr<Element> Document::fullscreen_element() const
     return as_if<Element>(RustFFI::rust_dom_fullscreen_element(this));
 }
 
-// https://fullscreen.spec.whatwg.org/#dom-document-fullscreenenabled
-bool Document::fullscreen_enabled() const
-{
-    // FIXME: Implement check policy check and "is supported" check.
-    return is_allowed_to_use_feature(PolicyControlledFeature::Fullscreen);
-}
-
 // https://fullscreen.spec.whatwg.org/#fully-exit-fullscreen
 void Document::fully_exit_fullscreen()
 {
@@ -5429,49 +5409,11 @@ void Document::fully_exit_fullscreen()
     RustFFI::rust_dom_fully_exit_fullscreen(this);
 }
 
+// NB: The bindings run the steps, see Bindings/Rust/src/page/fullscreen.rs.
 // https://fullscreen.spec.whatwg.org/#exit-fullscreen
-void Document::exit_fullscreen(GC::Ptr<WebIDL::Promise> promise, Optional<HTML::CrossProcessId> requesting_navigable_id)
+void Document::exit_fullscreen(Optional<HTML::CrossProcessId> requesting_navigable_id)
 {
-    // NB: libweb_rust takes steps 2 to 7, see Rust/src/dom/fullscreen.rs, and answers null where the promise is to be
-    //     rejected.
-    bool resize = false;
-    GC::Ptr<Document> doc = as_if<Document>(RustFFI::rust_dom_exit_fullscreen(this, &resize));
-    if (!doc) {
-        if (promise) {
-            WebIDL::reject_promise(*promise, WebIDL::SimpleException { WebIDL::SimpleExceptionType::TypeError, "Document not fully active or no fullscreen element."_utf16 });
-        }
-        return;
-    }
-
-    // 8. Return promise, and run the remaining steps in parallel.
-    page().enqueue_fullscreen_exit(*doc, resize, promise, requesting_navigable_id);
-}
-
-void Document::webkit_exit_fullscreen()
-{
-    exit_fullscreen(nullptr);
-}
-
-// https://fullscreen.spec.whatwg.org/#unfullscreen-a-document
-void Document::unfullscreen()
-{
-    RustFFI::rust_dom_unfullscreen_a_document(this);
-}
-
-// https://fullscreen.spec.whatwg.org/#simple-fullscreen-document
-bool Document::is_simple_fullscreen_document() const
-{
-    return RustFFI::rust_dom_is_simple_fullscreen_document(this);
-}
-
-// https://fullscreen.spec.whatwg.org/#collect-documents-to-unfullscreen
-GC::Ref<GC::HeapVector<GC::Ref<Document>>> Document::collect_documents_to_unfullscreen()
-{
-    auto docs = GC::Heap::the().allocate<GC::HeapVector<GC::Ref<Document>>>();
-    RustFFI::rust_dom_collect_documents_to_unfullscreen(this, docs.ptr(), [](void* context, Node const* document) {
-        static_cast<GC::HeapVector<GC::Ref<Document>>*>(context)->elements().append(const_cast<Document&>(as<Document>(*document)));
-    });
-    return docs;
+    web_page_exit_fullscreen(*this, requesting_navigable_id.has_value() ? &requesting_navigable_id.value() : nullptr);
 }
 
 void Document::set_picture_in_picture_element(GC::Ptr<Element> element)
@@ -5529,12 +5471,6 @@ void Document::exit_picture_in_picture(GC::Ref<WebIDL::Promise> promise)
 
     // 3. Return p, and enqueue the following steps to this's picture-in-picture parallel queue:
     page().picture_in_picture_controller().enqueue_exit(*this, promise);
-}
-
-// https://fullscreen.spec.whatwg.org/#unfullscreen-an-element
-void Document::unfullscreen_element(GC::Ref<Element> element)
-{
-    RustFFI::rust_dom_unfullscreen_an_element(element.ptr());
 }
 
 // https://dom.spec.whatwg.org/#document-allow-declarative-shadow-roots

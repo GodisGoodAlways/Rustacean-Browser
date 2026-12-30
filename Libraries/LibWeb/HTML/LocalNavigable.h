@@ -299,7 +299,6 @@ public:
     }
     void adopt_pending_async_scroll_offsets(Compositing::AsyncScrollUpdateFreshness = Compositing::AsyncScrollUpdateFreshness::Pushed);
     void run_scrolls_for_rendering_update();
-    void note_wheel_event(bool notes_phase, Web::ScrollGesturePhase, Compositing::SnapSelectionStrategy::Type intent);
 
     // https://html.spec.whatwg.org/multipage/webappapis.html#rendering-opportunity
     [[nodiscard]] bool has_a_rendering_opportunity() const;
@@ -312,8 +311,8 @@ public:
     void paste_from_clipboard(Vector<Clipboard::SystemClipboardItem>);
     void undo();
     void redo();
-    void set_marked_text_from_input_method(Utf16View text);
-    void commit_text_from_input_method(Utf16View text, i32 replacement_start = 0, i32 replacement_length = 0);
+    void set_marked_text_from_input_method(Utf16String const& text);
+    void commit_text_from_input_method(Utf16String const& text, i32 replacement_start = 0, i32 replacement_length = 0);
     void unmark_text_from_input_method();
 
     Web::EventHandler& event_handler() { return m_event_handler; }
@@ -504,25 +503,6 @@ private:
     //         This is the authoritative source for active_document().
     GC::Ptr<DOM::Document> m_active_document;
 
-    // AD-HOC: Active IME composition state. While a composition is in progress, m_input_method_composition_node and
-    //         m_input_method_composition_offset record the start of the marked (preedit) text; the marked text spans
-    //         from there to the caret. A null node means no composition is in progress.
-    void replace_input_method_marked_text(Utf16View text);
-    bool apply_input_method_commit_replacement(Utf16View text, i32 replacement_start, i32 replacement_length);
-    bool dispatch_composition_event(Utf16FlyString const& event_name, Utf16View data);
-    bool dispatch_input_method_replacement_events(DOM::Document&, DOM::Node const* target, Utf16View text);
-    void end_input_method_composition(Optional<Utf16View> final_text);
-    void forget_input_method_composition_session();
-    GC::Ptr<DOM::Node> m_input_method_composition_node;
-    size_t m_input_method_composition_offset { 0 };
-    // The most-recent marked text of the composition: What compositionend reports as the final result when the input
-    // method finishes the composition without committing new text (unmark).
-    Utf16String m_input_method_last_marked_text;
-    // Whether a composition session has begun (compositionstart was dispatched and not cancelled) — independently of
-    // whether a marked-text range is tracked: A text control with a non-collapsed selection has no tracked caret — but
-    // still composes through the same session.
-    bool m_input_method_composition_active { false };
-
     // https://html.spec.whatwg.org/multipage/document-sequences.html#is-closing
     bool m_closing { false };
 
@@ -593,10 +573,8 @@ bool web_navigable_scrolling_store_scroll_offset(GC::ForeignCell&, Web::AsyncScr
 void web_navigable_scrolling_did_store_viewport_scroll_offset(GC::ForeignCell&, Web::AsyncScrollNodeStableID, Painting::CompositorScrollRequest, bool moved);
 bool web_navigable_scrolling_re_snap(GC::ForeignCell&, DOM::Document&, u32 slot, DOM::Node const* focused_node, DOM::Node const* targeted_element);
 void web_navigable_scrolling_extend_user_scroll_gesture_of(GC::ForeignCell&, Web::AsyncScrollNodeStableID);
-void web_navigable_scrolling_note_user_scroll_gesture_phase(GC::ForeignCell&, Web::ScrollGesturePhase);
-void web_navigable_scrolling_did_handle_wheel_event(GC::ForeignCell&, bool gesture_lasts_until_fingers_lift);
-void web_navigable_scrolling_note_wheel_step_let_through(GC::ForeignCell&, Web::AsyncScrollNodeStableID const* scroll_chain, u64* last_scroll_request_ids, size_t count);
-void web_navigable_scrolling_follow_async_scroll_operation(GC::ForeignCell&, Compositing::AsyncScrollOperationID, GC::ForeignCell* followed_before, Compositing::AsyncScrollOperationID followed_operation_id);
+void web_navigable_scrolling_wait_for_async_scroll_operation(GC::ForeignCell&, Compositing::AsyncScrollOperationID, WebIDL::Promise*, bool navigable_is_gone);
+void web_navigable_scrolling_wait_for_wheel_scrolls(GC::ForeignCell&, void* receiver, void (*append)(void*, WebIDL::Promise*));
 void web_navigable_scrolling_snap_user_scroll_gestures_that_awaited_layout(GC::ForeignCell&);
 enum class ScrollingTeardown : u8 {
     HoverUpdate,
@@ -615,7 +593,6 @@ void web_navigable_scrolling_give_back_unsent_scroll_requests(GC::ForeignCell&, 
 // The default action of a key that scrolls, a DOM::RustFFI::KeyScroll, from the scroll target.
 void web_navigable_scrolling_scroll_for_key(GC::ForeignCell&, DOM::Document&, DOM::Node const* scroll_target, u32 key, u8 scroll);
 double web_navigable_scrolling_viewport_page_step(DOM::Document&);
-void web_navigable_scrolling_scroll_by_wheel_step(GC::ForeignCell&, DOM::Document&, u32 slot, double delta_x, double delta_y, bool& performed_default_action);
 // Moves `mouse` to where the pointer of the selection the auto scroll scrolls for goes.
 // Runs a tick of the auto scroll and the middle button scroll, and answers whether to extend the selection to
 // `selection_point` after the auto scroll scrolled.

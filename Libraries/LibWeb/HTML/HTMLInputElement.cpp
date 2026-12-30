@@ -45,6 +45,7 @@
 #include <LibWeb/Layout/Node.h>
 #include <LibWeb/Namespace.h>
 #include <LibWeb/Page/Page.h>
+#include <LibWeb/Page/PageState.h>
 #include <LibWeb/Painting/PaintFacts.h>
 #include <LibWeb/Selection/Selection.h>
 #include <LibWeb/StyleEngineRustFFI.h>
@@ -333,16 +334,6 @@ bool run_input_step(HTMLInputElement& input, DOM::RustFFI::InputStep step, bool 
         Painting::push_form_control_paint_facts(input);
         input.set_needs_repaint(InvalidateDisplayList::PaintCommands);
         return false;
-    case DOM::RustFFI::InputStep::ShowFilePicker: {
-        auto allow_multiple_files = input.has_attribute(HTML::AttributeNames::multiple) ? AllowMultipleFiles::Yes : AllowMultipleFiles::No;
-        input.document().page().did_request_file_picker(input, accepted_file_types(input), allow_multiple_files);
-        return false;
-    }
-    case DOM::RustFFI::InputStep::ShowColorPicker:
-        return input.document().page().did_request_color_picker(input, input.value_as_color());
-    case DOM::RustFFI::InputStep::ShowDatePicker:
-        return input.document().page().did_request_date_picker(input, input_type_keyword(input).to_utf16_string(), input_value(input),
-            input.get_attribute(AttributeNames::min).value_or({}), input.get_attribute(AttributeNames::max).value_or({}));
     case DOM::RustFFI::InputStep::InputMethodContextChanged:
         input.document().page().client().page_did_change_input_method_context();
         return false;
@@ -357,11 +348,6 @@ bool run_input_step(HTMLInputElement& input, DOM::RustFFI::InputStep step, bool 
     case DOM::RustFFI::InputStep::DropTextInputParts:
         input.m_text_input_parts = nullptr;
         return false;
-    case DOM::RustFFI::InputStep::CloseDataListSuggestions:
-        input.document().page().close_select_dropdown_of(input);
-        return false;
-    case DOM::RustFFI::InputStep::IsInputMethodComposing:
-        return input.document().is_input_method_composing();
     }
     VERIFY_NOT_REACHED();
 }
@@ -480,6 +466,14 @@ Optional<u32> HTMLInputElement::number_input_size_in_characters() const
     if (auto size = DOM::RustFFI::rust_html_input_number_size_in_characters(this); size != 0)
         return size;
     return {};
+}
+
+extern "C" void web_page_client_request_file_picker(HTMLInputElement&);
+
+void web_page_client_request_file_picker(HTMLInputElement& input)
+{
+    auto allow_multiple_files = input.has_attribute(HTML::AttributeNames::multiple) ? AllowMultipleFiles::Yes : AllowMultipleFiles::No;
+    input.document().page().client().page_did_request_file_picker(accepted_file_types(input), allow_multiple_files);
 }
 
 void format_date_time_parts(u8 pattern_components, double const* epoch_milliseconds, size_t sample_count, void* context, void (*on_part)(void*, size_t, DOM::RustFFI::DateTimePartKind, size_t))

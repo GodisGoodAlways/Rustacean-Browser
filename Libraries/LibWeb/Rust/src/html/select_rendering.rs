@@ -28,6 +28,7 @@ use crate::dom::element::as_element;
 use crate::dom::element_factory;
 use crate::dom::element_factory::CreatedElementName;
 use crate::dom::element_steps::ChildrenChangeKind;
+use crate::dom::entry_node::EntryNode;
 use crate::dom::event::EventRef;
 use crate::dom::hooks;
 use crate::dom::hooks::IsSubtreeRoot;
@@ -781,7 +782,7 @@ fn close_the_picker(main_thread: &mut MainThread<'_>, select: NodeRef) {
     }
     set_is_open(main_thread, select, false);
     select_core(&select).picker_options.clear();
-    hooks::select_step(main_thread, select, SelectStep::ClosePicker, None);
+    hooks::close_select_dropdown(main_thread, select);
 }
 
 /// The removing steps of select elements.
@@ -870,7 +871,7 @@ pub(crate) fn activation_behavior(main_thread: &mut MainThread<'_>, select: Node
 
 /// Chooses the option of the item whose id is `id` of the drop-down box of `select`, which the page closed, where the
 /// user chose one.
-fn did_select_item(main_thread: &mut MainThread<'_>, select: NodeRef, id: Option<u32>) {
+pub(crate) fn did_select_item(main_thread: &mut MainThread<'_>, select: NodeRef, id: Option<u32>) {
     set_is_open(main_thread, select, false);
 
     let core = select_core(&select);
@@ -1331,17 +1332,11 @@ pub unsafe extern "C" fn rust_html_select_update_picker(select: &NodeCell) {
     request_the_picker(&mut main_thread, select);
 }
 
-/// Chooses the option of the item whose id is `id` of the drop-down box of `select`, which the page closed, where
-/// `has_id` says the user chose one.
-///
-/// # Safety
-///
-/// The element must be a live select element, and the call must be made on the main thread.
+/// Has the rendering of the select elements of `option` show its label, as text below one of its descendants changed.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_select_did_select_item(select: &NodeCell, has_id: bool, id: u32) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, select) = unsafe { main_thread_and_node(select) };
-    did_select_item(&mut main_thread, select, has_id.then_some(id));
+pub extern "C" fn rust_html_option_label_may_have_changed(option: EntryNode<'_>) {
+    let (mut main_thread, option) = option.enter();
+    option::update_selection_label(&mut main_thread, option);
 }
 
 /// The children changed steps of select elements.

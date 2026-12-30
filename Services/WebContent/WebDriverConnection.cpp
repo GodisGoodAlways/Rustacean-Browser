@@ -450,8 +450,12 @@ Web::WebDriver::Response WebDriverConnection::new_window(JsonValue payload)
         auto* active_window = connection->current_browsing_context().active_window();
         VERIFY(active_window);
 
-        Web::HTML::TemporaryExecutionContext execution_context { active_window->document()->relevant_settings_object() };
-        auto [target_navigable, no_opener, window_type] = MUST(active_window->window_open_steps_internal("about:blank"sv, ""sv, "noopener"sv));
+        Web::HTML::TemporaryExecutionContext execution_context { active_window->associated_document().relevant_settings_object() };
+        auto target_navigable = Web::HTML::Window::open_window("about:blank"_utf16, {}, "noopener"_utf16);
+        if (!target_navigable) {
+            connection->driver_execution_complete(Web::WebDriver::Error::from_code(Web::WebDriver::ErrorCode::UnsupportedOperation, "Unable to create a top-level traversable"sv));
+            return;
+        }
 
         // 6. Let handle be the associated window handle of the newly created window.
         auto handle = as<Web::HTML::LocalTraversableNavigable>(*target_navigable->traversable_navigable()).window_handle().to_utf8();
@@ -570,7 +574,7 @@ Web::WebDriver::Response WebDriverConnection::switch_to_frame(JsonValue payload)
 
             // 5. Set the current browsing context with session and element's content navigable's active browsing context.
             auto& navigable_container = static_cast<Web::HTML::NavigableContainer&>(*element);
-            auto content_navigable = Web::HTML::content_navigable(navigable_container);
+            auto content_navigable = navigable_container.content_navigable();
             if (!content_navigable) {
                 connection->driver_execution_complete(Web::WebDriver::Error::from_code(Web::WebDriver::ErrorCode::NoSuchFrame, "element has no content navigable"sv));
                 return;
@@ -905,7 +909,7 @@ Web::WebDriver::Response WebDriverConnection::add_cookie_impl(JsonObject const& 
 
         // FIXME: Spec issue: We must return InvalidCookieDomain for invalid domains, rather than InvalidArgument.
         // https://github.com/w3c/webdriver/issues/1570
-        auto document_domain = document->domain().to_utf8();
+        auto document_domain = document->origin().effective_domain().map([](auto const& host) { return host.serialize(); }).value_or({});
         if (!HTTP::Cookie::domain_matches(document_domain, domain))
             return Web::WebDriver::Error::from_code(Web::WebDriver::ErrorCode::InvalidCookieDomain, "Cookie domain does not match document domain"sv);
 

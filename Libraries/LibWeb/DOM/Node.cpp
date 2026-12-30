@@ -56,7 +56,6 @@
 #include <LibWeb/DOM/ShadowRoot.h>
 #include <LibWeb/DOM/Text.h>
 #include <LibWeb/Editing/EditingHistory.h>
-#include <LibWeb/Editing/TextReplacement.h>
 #include <LibWeb/HTML/CommandEvent.h>
 #include <LibWeb/HTML/CustomElements/CustomElementRegistry.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
@@ -104,6 +103,7 @@
 #include <LibWeb/Namespace.h>
 #include <LibWeb/Page/EventHandler.h>
 #include <LibWeb/Page/Page.h>
+#include <LibWeb/Page/PageState.h>
 #include <LibWeb/Page/RenderingStats.h>
 #include <LibWeb/Painting/BoxViews.h>
 #include <LibWeb/Painting/Scrolling.h>
@@ -269,6 +269,13 @@ FlatPtr web_dom_node_base_uri(Node const* node)
 Element const* Node::enclosing_link_element() const
 {
     return static_cast<Element const*>(RustFFI::rust_html_enclosing_link_element(this));
+}
+
+// https://dom.spec.whatwg.org/#dom-node-nodename
+Utf16String Node::node_name() const
+{
+    // NB: libweb_rust runs the getter steps, see Rust/src/dom/node_interface.rs.
+    return Utf16String::adopt_raw(RustFFI::rust_dom_node_name(this));
 }
 
 // https://dom.spec.whatwg.org/#concept-descendant-text-content
@@ -829,7 +836,8 @@ void Node::serialize_tree_as_json(JsonObjectSerializer<Utf16StringBuilder>& obje
     // NB: Whether layout is known to be stale isn't enough here: Writes the host has yet to apply leave it unknown, and
     //     the read of a layout node applies them, after which it can be known.
     auto const* box = document().layout_is_up_to_date() ? this->layout_node(read) : nullptr;
-    MUST(object.add("name"sv, node_name().view()));
+    auto const name = node_name();
+    MUST(object.add("name"sv, name.utf16_view()));
     MUST(object.add("id"sv, unique_id().value()));
     bool serialized_content_document = false;
     if (is_document()) {
@@ -1825,11 +1833,6 @@ public:
             document.page().client().request_frame_for(document);
             return false;
         }
-        case RustFFI::FullscreenStep::RunRemainingExitStepsInParallel: {
-            auto& document = as<Document>(*node);
-            document.page().enqueue_fullscreen_exit(document, flag, nullptr, {});
-            return false;
-        }
         }
         VERIFY_NOT_REACHED();
     }
@@ -1947,9 +1950,8 @@ public:
                 RustFFI::rust_html_select_update_picker(&self);
             }));
             return false;
-        case RustFFI::SelectStep::ClosePicker:
-            element.document().page().close_select_dropdown_of(element);
-            return false;
+        case RustFFI::SelectStep::IsInShownDocument:
+            return element.document().navigable() && element.document().is_fully_active();
         case RustFFI::SelectStep::RebuildBox:
             element.set_needs_layout_tree_update(true, DOM::SetNeedsLayoutTreeUpdateReason::StyleChange);
             return false;
@@ -1978,41 +1980,6 @@ public:
             VERIFY_NOT_REACHED();
         }
         VERIFY_NOT_REACHED();
-    }
-
-    static bool request_select_dropdown(Node* node, ReadonlySpan<RustFFI::SelectPickerItem> picker_items)
-    {
-        auto& element = as<HTML::HTMLElement>(*node);
-        Vector<HTML::SelectItem> items;
-        Optional<HTML::SelectItemOptionGroup> group;
-        for (auto const& item : picker_items) {
-            auto label = Utf16String::adopt_raw(item.label);
-            auto value = Utf16String::adopt_raw(item.value);
-            switch (item.kind) {
-            case RustFFI::SelectPickerItemKind::Option: {
-                HTML::SelectItemOption option { item.id, item.selected, item.disabled, move(label), move(value) };
-                if (group.has_value())
-                    group->items.append(move(option));
-                else
-                    items.append(move(option));
-                break;
-            }
-            case RustFFI::SelectPickerItemKind::GroupStart:
-                group = HTML::SelectItemOptionGroup { move(label), {} };
-                break;
-            case RustFFI::SelectPickerItemKind::GroupEnd:
-                items.append(group.release_value());
-                break;
-            case RustFFI::SelectPickerItemKind::Separator:
-                items.append(HTML::SelectItemSeparator {});
-                break;
-            case RustFFI::SelectPickerItemKind::DataListSuggestion:
-                items.append(HTML::DataListSuggestion { item.id, move(value), move(label), item.selected });
-                break;
-            }
-        }
-
-        return element.document().page().did_request_select_dropdown(element, move(items));
     }
 
     static i64 select_type_ahead(Node* select, u32 code_point, size_t count, i64 current, RustFFI::TypeAheadLabelAt label_at, void const* context)
@@ -2199,6 +2166,47 @@ void web_html_canvas_element_did_change_dimensions(Node* canvas);
 void web_html_canvas_element_finalize(Node* canvas);
 }
 
+extern "C" void web_page_client_request_select_dropdown(Node*, ReadonlySpan<RustFFI::SelectPickerItem>, u64 request_id, double* anchor);
+
+void web_page_client_request_select_dropdown(Node* node, ReadonlySpan<RustFFI::SelectPickerItem> picker_items, u64 request_id, double* anchor)
+{
+    auto& element = as<HTML::HTMLElement>(*node);
+    Vector<HTML::SelectItem> items;
+    Optional<HTML::SelectItemOptionGroup> group;
+    for (auto const& item : picker_items) {
+        auto label = Utf16String::from_raw(item.label);
+        auto value = Utf16String::from_raw(item.value);
+        switch (item.kind) {
+        case RustFFI::SelectPickerItemKind::Option: {
+            HTML::SelectItemOption option { item.id, item.selected, item.disabled, move(label), move(value) };
+            if (group.has_value())
+                group->items.append(move(option));
+            else
+                items.append(move(option));
+            break;
+        }
+        case RustFFI::SelectPickerItemKind::GroupStart:
+            group = HTML::SelectItemOptionGroup { move(label), {} };
+            break;
+        case RustFFI::SelectPickerItemKind::GroupEnd:
+            items.append(group.release_value());
+            break;
+        case RustFFI::SelectPickerItemKind::Separator:
+            items.append(HTML::SelectItemSeparator {});
+            break;
+        case RustFFI::SelectPickerItemKind::DataListSuggestion:
+            items.append(HTML::DataListSuggestion { item.id, move(value), move(label), item.selected });
+            break;
+        }
+    }
+
+    auto rect = element.document().page().request_select_dropdown(element, move(items), request_id);
+    anchor[0] = rect.x().to_double();
+    anchor[1] = rect.y().to_double();
+    anchor[2] = rect.width().to_double();
+    anchor[3] = rect.height().to_double();
+}
+
 static constexpr RustFFI::DomHooks s_rust_dom_hooks {
     .tell_pointers_of_removal = RustDOMHooks::tell_pointers_of_removal,
     .preserve_main_world_wrapper = Bindings::web_bindings_preserve_main_world_wrapper_of_node,
@@ -2272,6 +2280,7 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .focus_action = RustDOMHooks::focus_action,
         .fullscreen_step = RustDOMHooks::fullscreen_step,
         .fullscreen_node = RustDOMHooks::fullscreen_node,
+        .run_remaining_exit_fullscreen_steps = web_page_run_remaining_exit_fullscreen_steps,
         .dialog_step = RustDOMHooks::dialog_step,
         .inertness_step = HTML::run_inertness_step,
         .top_layer_step = RustDOMHooks::top_layer_step,
@@ -2281,7 +2290,9 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .remove_task = RustDOMHooks::remove_task,
         .main_thread_task_generation = [] { return HTML::main_thread_event_loop().task_generation(); },
         .select_step = RustDOMHooks::select_step,
-        .request_select_dropdown = RustDOMHooks::request_select_dropdown,
+        .show_picker = web_page_show_picker,
+        .request_select_dropdown = web_page_request_select_dropdown,
+        .close_select_dropdown = web_page_close_select_dropdown,
         .select_type_ahead = RustDOMHooks::select_type_ahead,
         .data_list_step = RustDOMHooks::data_list_step,
         .media_step = HTML::run_media_step,
@@ -2328,19 +2339,20 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .did_make_user_edit = Editing::RustEditingHooks::did_make_user_edit,
         .perform_clipboard_action = Editing::RustEditingHooks::perform_clipboard_action,
         .text_content_of_html_fragment = Editing::RustEditingHooks::text_content_of_html_fragment,
-        .queue_user_edit_tasks = Editing::RustEditingHooks::queue_user_edit_tasks,
-        .finish_editing_command = Editing::RustEditingHooks::finish_editing_command,
-        .request_spell_check = Editing::RustEditingHooks::request_spell_check,
-        .is_accepted_spelling_word = Editing::RustEditingHooks::is_accepted_spelling_word,
-        .request_writing_suggestion = Editing::RustEditingHooks::request_writing_suggestion,
+        .queue_user_edit_tasks = web_page_queue_editing_tasks,
+        .scroll_selection_focus_into_view = Editing::RustEditingHooks::scroll_selection_focus_into_view,
+        .request_spell_check = web_page_request_spell_check,
+        .is_accepted_spelling_word = web_page_is_accepted_spelling_word,
+        .request_writing_suggestion = web_page_request_writing_suggestion,
+        .schedule_translation_rescan = web_page_schedule_translation_rescan,
         .writing_suggestion_changed = Editing::RustEditingHooks::writing_suggestion_changed,
         .can_draw_writing_suggestion_at = Editing::RustEditingHooks::can_draw_writing_suggestion_at,
     },
     .key_input = {
         .state = Web::EventHandler::key_input_state,
-        .editing_services = Editing::editing_services,
+        .editing_services = Editing::web_page_editing_services,
         .input_type_name = UIEvents::InputTypes::input_type_name,
-        .replace_word_after_typing = Editing::replace_word_after_typing,
+        .replace_word_after_typing = web_page_replace_word_after_typing,
         .event_handler_step = Web::EventHandler::key_input_step,
         .content_navigable_event_handler = Web::EventHandler::content_navigable_event_handler,
         .hosted_focused_navigable_event_handler = Web::EventHandler::hosted_focused_navigable_event_handler,

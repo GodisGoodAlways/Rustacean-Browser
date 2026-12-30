@@ -17,7 +17,6 @@
 use core::ffi::c_void;
 use core::ptr::NonNull;
 
-use ak::Utf16StringUnits;
 use ak::character_types::is_ascii_space;
 
 use libcompositing_rust::ipc_types::Web_UIEvents_KeyCode as KeyCode;
@@ -35,6 +34,7 @@ use crate::dom::editability::{editing_host, is_editable_or_editing_host};
 use crate::dom::element_core::{
     INPUT_TYPE_STATE_NUMBER, INPUT_TYPE_STATE_PASSWORD, INPUT_TYPE_STATE_RADIO_BUTTON, INPUT_TYPE_STATE_RANGE,
 };
+use crate::dom::entry_node::EntryNode;
 use crate::dom::fullscreen::fullscreen_element;
 use crate::dom::hooks::{self, DIRECTIONALITY_LTR, FocusStep, SelectStep};
 use crate::dom::node::NodeCell;
@@ -43,7 +43,6 @@ use crate::dom::node_core::DOCUMENT_STYLE_EDITING_FOLLOWS_CARET;
 use crate::dom::node_ref::{NodeRef, NullableNodeRef, RawNullableNodeRef};
 use crate::dom::prefix::{CONTENT_EDITABLE_STATE_PLAINTEXT_ONLY, CONTENT_EDITABLE_STATE_TRUE};
 use crate::dom::queries::is_shadow_including_inclusive_descendant_of;
-use crate::dom::strings::units_of_view;
 use crate::editing::algorithms::{is_br, is_text};
 use crate::editing::clipboard::{sanitize_clipboard_html, selected_html, selected_text};
 use crate::editing::command_table::EditingCommand;
@@ -375,7 +374,7 @@ impl TargetRange {
         }
     }
 
-    fn new(start: (NodeRef, u32), end: (NodeRef, u32)) -> Self {
+    pub(crate) fn new(start: (NodeRef, u32), end: (NodeRef, u32)) -> Self {
         Self {
             start_container: Some(start.0).into(),
             start_offset: start.1,
@@ -397,10 +396,10 @@ struct BeforeInputEventDescription {
 /// An edit that the InputEventsTarget of a document makes.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum InputEventsTargetEdit {
-    /// Inserts the data, and then runs Editing::replace_word_after_typing() for the typed code point if it is not zero.
+    /// Inserts the data, and then asks for a replacement of the word that the typed code point ended, if it is not zero.
     Insert,
-    /// Runs what the Enter key does, inserts the data where that did not handle the key, and then runs
-    /// Editing::replace_word_after_typing() for the typed code point.
+    /// Runs what the Enter key does, inserts the data where that did not handle the key, and then asks for a replacement
+    /// of the word that the typed code point ended.
     ReturnKey,
     Delete,
     /// Inserts the data as plain text, or its HTML, if any, where the target takes rich text.
@@ -516,7 +515,7 @@ fn is_key(key: u32, code: KeyCode) -> bool {
     key == code as u32
 }
 
-fn editing_follows_caret(document: NodeRef) -> bool {
+pub(crate) fn editing_follows_caret(document: NodeRef) -> bool {
     document
         .document_core()
         .has_style_flag(DOCUMENT_STYLE_EDITING_FOLLOWS_CARET)
@@ -621,8 +620,8 @@ fn event_handler_answers(main_thread: &mut MainThread<'_>, handler: EventHandler
     hooks::event_handler_step(main_thread, handler, step, None, 0) == EventResult::Handled
 }
 
-/// Whether typing the code point ends a word, after which Editing::replace_word_after_typing() looks for a replacement.
-fn ends_a_word(code_point: u32) -> bool {
+/// Whether typing the code point ends a word, for which the user may have a replacement, see editing/text_replacement.rs.
+pub(crate) fn ends_a_word(code_point: u32) -> bool {
     matches!(
         code_point,
         0x20 | 0x09 | 0x0a | 0xa0 | 0x2e | 0x2c | 0x3b | 0x3a | 0x21 | 0x3f
@@ -651,6 +650,13 @@ impl InputEventsTarget {
     ) {
         let input_type_name = hooks::input_type_name(main_thread, input_type);
         self.edit_with_name(main_thread, edit, input_type, input_type_name, data, typed_code_point);
+    }
+
+    /// Inserts the text that an input method composes, which runs script.
+    pub(crate) fn insert_composition_text(self, main_thread: &mut MainThread<'_>, text: &ak::Utf16String) {
+        let input_type = InputType::InsertCompositionText;
+        let data = InputData::string(text);
+        self.edit(main_thread, InputEventsTargetEdit::Insert, input_type, data, 0);
     }
 
     /// Makes an edit with `input_type`, the raw word of whose interned name, which lives as long as the process, is
@@ -686,9 +692,8 @@ impl InputEventsTarget {
         }
     }
 
-    /// Runs Editing::replace_word_after_typing() for the typed code point, which does nothing for one that does not end
-    /// a word.
-    fn replace_word_after_typing(self, main_thread: &mut MainThread<'_>, typed_code_point: u32) {
+    /// Asks the page for a replacement of the word that the typed code point ended, if it did.
+    pub(crate) fn replace_word_after_typing(self, main_thread: &mut MainThread<'_>, typed_code_point: u32) {
         if ends_a_word(typed_code_point)
             && active_input_events_target(main_thread, self.node.document(), None)
                 .is_some_and(|target| target.node == self.node)
@@ -1138,19 +1143,6 @@ pub(crate) fn active_input_events_target(
     (is_text_control(&focused_area) && is_within_focused_area).then_some(text_control)
 }
 
-/// An edit that C++ makes with an InputEventsTarget.
-#[repr(u8)]
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum InputEventsTargetCommand {
-    /// Collapses the selection to the node and the offset.
-    SetSelectionAnchor,
-    /// Extends the selection to the node and the offset.
-    SetSelectionFocus,
-    /// Inserts the text with the input type insertCompositionText.
-    InsertCompositionText,
-    SelectAll,
-}
-
 /// The node of the InputEventsTarget of `document` for `for_node`, if not null: the document itself where it edits
 /// its active editing host, or the text control that edits its own value.
 ///
@@ -1170,67 +1162,6 @@ pub unsafe extern "C" fn rust_html_active_input_events_target(
     active_input_events_target(&main_thread, document, for_node)
         .map(|target| target.node)
         .into()
-}
-
-/// Makes the edit `command` with the InputEventsTarget whose node is `target`, at (`node`, `offset`) for a selection
-/// boundary, or with the text of `length` Latin-1 code units at `latin1` where it is not null, or else UTF-16 code
-/// units at `utf16`, for an insertion. Runs script.
-///
-/// # Safety
-///
-/// The target and the node must be live, the code units live for the call, and the call must be made on the main
-/// thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_input_events_target_edit(
-    target: &NodeCell,
-    command: InputEventsTargetCommand,
-    node: Option<&NodeCell>,
-    offset: u32,
-    latin1: *const u8,
-    utf16: *const u16,
-    length: usize,
-) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, target) = unsafe { main_thread_and_node(target) };
-    // SAFETY: As above.
-    let node = node.map(|node| unsafe { NodeRef::from_cell(node, &main_thread) });
-    let target = InputEventsTarget::of_node(target);
-    match command {
-        InputEventsTargetCommand::SetSelectionAnchor => {
-            target.set_selection_anchor(&mut main_thread, node.expect("a boundary has a node"), offset, false);
-        }
-        InputEventsTargetCommand::SetSelectionFocus => {
-            target.set_selection_focus(&mut main_thread, node.expect("a boundary has a node"), offset, false);
-        }
-        InputEventsTargetCommand::InsertCompositionText => {
-            let input_type = hooks::input_type_name(&mut main_thread, InputType::InsertCompositionText);
-            // SAFETY: The name of an input type lives as long as the process.
-            let input_type = unsafe { ak::Utf16FlyString::from_raw_borrowed(input_type) };
-            // SAFETY: Guaranteed by the caller.
-            let units = unsafe { units_of_view(latin1, utf16, length) };
-            match target.kind {
-                InputEventsTargetKind::EditingHost => {
-                    let value = match units {
-                        Utf16StringUnits::Ascii(units) | Utf16StringUnits::Latin1(units) => {
-                            ak::Utf16String::from_latin1(units)
-                        }
-                        Utf16StringUnits::Utf16(units) => ak::Utf16String::from_utf16(units),
-                    };
-                    target.handle_insert(&mut main_thread, &input_type, &value);
-                }
-                InputEventsTargetKind::TextControl => {
-                    text_control_editing::handle_insert_of_units(
-                        &mut main_thread,
-                        target.node,
-                        &input_type,
-                        units,
-                        None,
-                    );
-                }
-            }
-        }
-        InputEventsTargetCommand::SelectAll => target.select_all(&mut main_thread),
-    }
 }
 
 /// Notes that `element` received the focus, where `focused`, or lost it, which makes it the active editing host of its
@@ -1937,6 +1868,7 @@ impl<'a, 'b> KeyInput<'a, 'b> {
             input_type: event.input_type,
             data: data.as_ref().map_or(0, ak::Utf16String::raw_identity),
             has_data: data.is_some(),
+            is_composition: false,
             target_range: event.target_range,
             input_type_name: 0,
         };
@@ -3163,7 +3095,7 @@ fn key_input_state_of(input: &mut KeyInput<'_, '_>, handler: EventHandlerRef) ->
 }
 
 /// The body of `document`, or else its root.
-fn body_or_root(document: NodeRef) -> NodeRef {
+pub(crate) fn body_or_root(document: NodeRef) -> NodeRef {
     body_element(document).unwrap_or(document)
 }
 
@@ -3295,6 +3227,19 @@ pub unsafe extern "C" fn rust_html_perform_clipboard_action(
     match action {
         ClipboardAction::Copy => key_input.perform_copy_action(trigger),
         ClipboardAction::Cut => key_input.perform_cut_action(trigger),
+    }
+}
+
+/// Selects everything in the navigable of `document`, as the user does. Runs script.
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_html_select_all(document: EntryNode<'_>) {
+    let (mut main_thread, document) = document.enter();
+    if let Some(target) = active_input_events_target(&main_thread, document, None) {
+        target.select_all(&mut main_thread);
+    } else if let Some(selection) = get_selection(document)
+        && let Some(body) = body_element(document)
+    {
+        let _ = selection.select_all_children(&mut main_thread, body);
     }
 }
 

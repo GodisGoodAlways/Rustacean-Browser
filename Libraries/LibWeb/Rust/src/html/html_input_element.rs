@@ -98,7 +98,6 @@ mod tests {
         assert_eq!(InputStep::CheckednessChanged as u8, 0);
         assert_eq!(InputStep::BeingActivatedChanged as u8, 2);
         assert_eq!(InputStep::EnsureTextInputParts as u8, 5);
-        assert_eq!(InputStep::DropTextInputParts as u8, 19);
-        assert_eq!(InputStep::IsInputMethodComposing as u8, 21);
+        assert_eq!(InputStep::DropTextInputParts as u8, 16);
     }
 }

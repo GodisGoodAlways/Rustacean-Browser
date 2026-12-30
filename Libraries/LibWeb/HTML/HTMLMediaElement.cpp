@@ -738,7 +738,7 @@ void toggle_media_fullscreen(HTMLMediaElement& element)
     auto& document = element.document();
 
     if (document.fullscreen_element().ptr() == &element)
-        document.exit_fullscreen(nullptr);
+        document.exit_fullscreen();
     else
         element.request_fullscreen(nullptr);
 }

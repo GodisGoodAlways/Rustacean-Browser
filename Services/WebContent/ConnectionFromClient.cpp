@@ -1006,8 +1006,8 @@ void ConnectionFromClient::fullscreen_navigable_container(Web::PageId page_id, W
     }
     if (container) {
         // 11 to 13, for the part of the chain of containers this process holds.
-        if (auto hosted_root = page->page().fullscreen_element_and_its_containers(*container, request_type, Web::Page::ElementIsRequestedElement::No)) {
-            page->page().client().page_did_request_container_fullscreen(hosted_root->id(), requesting_navigable_id, request_type);
+        if (auto hosted_root_id = page->page().fullscreen_container(*container, request_type); hosted_root_id.has_value()) {
+            page->page().client().page_did_request_container_fullscreen(*hosted_root_id, requesting_navigable_id, request_type);
             return;
         }
     }
@@ -1044,7 +1044,7 @@ void ConnectionFromClient::unfullscreen_navigable_container(Web::PageId page_id,
     // above, and the resize the process holding the top-level traversable decides on. The requesting process waits
     // for that exit to complete.
     Web::HTML::TemporaryExecutionContext context { container->document().relevant_settings_object(), Web::HTML::TemporaryExecutionContext::CallbacksEnabled::Yes };
-    container->document().exit_fullscreen(nullptr, navigable_id);
+    container->document().exit_fullscreen(navigable_id);
 }
 
 void ConnectionFromClient::container_unfullscreen_complete(Web::PageId page_id, Web::HTML::CrossProcessId navigable_id)
@@ -3765,7 +3765,7 @@ void ConnectionFromClient::did_answer_extension_popup_request_for_testing(Web::P
 void ConnectionFromClient::notification_shown(Web::PageId page_id, u64 notification_id)
 {
     if (auto page = this->page(page_id); page.has_value())
-        page->page().notification_shown(notification_id);
+        page->page().receive_notification_report(notification_id, Web::Page::NotificationReport::Shown);
 }
 
 void ConnectionFromClient::make_credential_completed(Web::PageId page_id, u64 request_id, Web::WebAuthentication::MakeCredentialResult result)
@@ -3783,19 +3783,19 @@ void ConnectionFromClient::get_assertion_completed(Web::PageId page_id, u64 requ
 void ConnectionFromClient::notification_show_failed(Web::PageId page_id, u64 notification_id)
 {
     if (auto page = this->page(page_id); page.has_value())
-        page->page().notification_show_failed(notification_id);
+        page->page().receive_notification_report(notification_id, Web::Page::NotificationReport::FailedToShow);
 }
 
 void ConnectionFromClient::notification_clicked(Web::PageId page_id, u64 notification_id)
 {
     if (auto page = this->page(page_id); page.has_value())
-        page->page().notification_clicked(notification_id);
+        page->page().receive_notification_report(notification_id, Web::Page::NotificationReport::Clicked);
 }
 
-void ConnectionFromClient::notification_closed(Web::PageId page_id, u64 notification_id, bool by_user)
+void ConnectionFromClient::notification_closed(Web::PageId page_id, u64 notification_id, bool)
 {
     if (auto page = this->page(page_id); page.has_value())
-        page->page().notification_closed(notification_id, by_user);
+        page->page().receive_notification_report(notification_id, Web::Page::NotificationReport::Closed);
 }
 
 void ConnectionFromClient::set_has_focus(Web::PageId page_id, bool has_focus)
@@ -4134,28 +4134,10 @@ void ConnectionFromClient::set_spell_checking_available(Web::PageId page_id, boo
         page->page().set_spell_checking_available(available);
 }
 
-void ConnectionFromClient::did_check_spelling(Web::PageId page_id, u64 request_id, Vector<Web::SpellingError> errors)
-{
-    if (auto page = this->page(page_id); page.has_value())
-        page->page().did_check_spelling(request_id, move(errors));
-}
-
 void ConnectionFromClient::set_writing_suggestions_available(Web::PageId page_id, bool available)
 {
     if (auto page = this->page(page_id); page.has_value())
         page->page().set_writing_suggestions_available(available);
-}
-
-void ConnectionFromClient::did_get_writing_suggestion(Web::PageId page_id, u64 request_id, Optional<Web::WritingSuggestion> suggestion)
-{
-    if (auto page = this->page(page_id); page.has_value())
-        page->page().did_get_writing_suggestion(request_id, move(suggestion));
-}
-
-void ConnectionFromClient::did_find_text_replacement(Web::PageId page_id, u64 request_id, Optional<Web::TextReplacement> replacement)
-{
-    if (auto page = this->page(page_id); page.has_value())
-        page->page().did_find_text_replacement(request_id, move(replacement));
 }
 
 void ConnectionFromClient::request_translation_language_sample(Web::PageId page_id, u64 request_id)
@@ -4174,12 +4156,6 @@ void ConnectionFromClient::stop_translation(Web::PageId page_id)
 {
     if (auto page = this->page(page_id); page.has_value())
         page->page().stop_translation();
-}
-
-void ConnectionFromClient::did_translate(Web::PageId page_id, Web::TranslatedUnit unit)
-{
-    if (auto page = this->page(page_id); page.has_value())
-        page->page().did_translate(move(unit));
 }
 
 void ConnectionFromClient::replace_context_menu_misspelling(Web::PageId page_id, Utf16String replacement)

@@ -13,6 +13,7 @@
 #include <AK/String.h>
 #include <AK/Vector.h>
 #include <AK/Weakable.h>
+#include <LibIPC/Reply.h>
 #include <LibWebCommon/Page/Translation.h>
 #include <LibWebView/Export.h>
 #include <LibWebView/Forward.h>
@@ -72,7 +73,7 @@ public:
     void did_create_page(WebContentPage&);
 
     void did_get_language_sample(Badge<WebContentPage>, u64 request_id, Web::TranslationLanguageSample);
-    void did_request_translation(Badge<WebContentPage>, WebContentPage&, Web::TranslationUnit);
+    void did_request_translation(Badge<WebContentPage>, WebContentPage&, Web::TranslationUnit, IPC::Reply<Optional<Vector<Web::TranslationRun>>>);
     // For tests: Works out which language the page is in, then translates it into the target language.
     void translate_for_testing(Badge<WebContentPage>, String target_language);
 

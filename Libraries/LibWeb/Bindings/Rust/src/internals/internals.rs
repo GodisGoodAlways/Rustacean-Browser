@@ -48,7 +48,7 @@ use crate::bindings::interface::{
     Inherits, InterfaceCell, Ref, Wrappable, allocate, cell_from_abi, cell_into_abi, with_temporary_execution_context,
     wrap,
 };
-use crate::bindings::promise::{promise_from_abi, promise_object};
+use crate::bindings::promise::{OnceSteps, promise_from_abi, promise_object};
 use crate::bindings::world::{
     self, BrandedCallContext, StoredPromise, StoredValue, ToWorldValue, ValueOfOtherWorlds, with_call_context,
 };
@@ -62,6 +62,8 @@ use crate::dom::event::AnyEvent;
 use crate::dom::html_collection::AnyHTMLCollection;
 use crate::dom::node_iterator::node_of_wrapper;
 use crate::dom::range::Range;
+use crate::geolocation::geolocation_coordinates::GeolocationCoordinates;
+use crate::geolocation::geolocation_position_error_code::GeolocationPositionErrorCode;
 use crate::geometry::dom_point_read_only::DOMPointReadOnly;
 use crate::geometry::dom_rect::DOMRect;
 use crate::html::animation_frame_callbacks::web_html_global_scope_has_animation_frame_callbacks;
@@ -82,7 +84,9 @@ use crate::loader::source_highlighter::highlight_source;
 use crate::media_capture::media_stream_track::AnyMediaStreamTrack;
 use crate::media_session::media_session::MediaSessionAction;
 use crate::notifications_api::notification::Notification;
+use crate::page::geolocation::EmulatedPositionData;
 use crate::page::state::{PageState, PageStateRef};
+use crate::page::text_services::{TextService, editing_services};
 use crate::service_worker::service_worker::ServiceWorker;
 use crate::streams::readable_stream::ReadableStream;
 use crate::web_assembly::is_object_of_webassembly;
@@ -99,6 +103,7 @@ use crate::xhr::xml_http_request::XMLHttpRequest;
 use libweb_rust::AnimationRecordRef;
 use libweb_rust::dom::collection::has_valid_cache;
 use libweb_rust::dom::node_directory::live_node_from_unique_id;
+use libweb_rust::editing::document_editing::{EDITING_SERVICE_SPELL_CHECKING, EDITING_SERVICE_WRITING_SUGGESTIONS};
 use libweb_rust::editing::spelling;
 use libweb_rust::web_animations::{TimelineDescription, TimelineRecordRef, associated_animations, pseudo_element_name};
 
@@ -126,7 +131,7 @@ pub(crate) enum InternalsCSSOrigin {
     User,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum DisplayListDumpFormat {
     Text,
     Jsonl,
@@ -324,20 +329,7 @@ unsafe extern "C" {
         replacement_length: i32,
     );
     fn web_internals_unmark_text_from_input_method(window: *mut c_void);
-    fn web_internals_data_list_suggestions(window: *mut c_void) -> usize;
-    fn web_internals_choose_data_list_suggestion(window: *mut c_void, index: u32);
-    fn web_internals_select_picker_items(window: *mut c_void) -> usize;
-    fn web_internals_last_select_picker_anchor(
-        window: *mut c_void,
-        x: &mut f64,
-        y: &mut f64,
-        width: &mut f64,
-        height: &mut f64,
-    );
-    fn web_internals_choose_select_picker_item(window: *mut c_void, label: usize);
-    fn web_internals_select_picker_item_id(window: *mut c_void, label: usize) -> u32;
-    fn web_internals_select_picker_request_id(window: *mut c_void) -> u64;
-    fn web_internals_complete_select_picker(window: *mut c_void, request_id: u64, item_id: u32);
+
     /// The labels of the datalist suggestions, an AK::Utf16String that the callee gives up.
     /// The labels of the items of the open select picker, an AK::Utf16String that the callee gives up.
     /// The hovered link, an AK::Utf16String that the callee gives up, or 0 for none.
@@ -537,26 +529,8 @@ unsafe extern "C" {
         time_zone: usize,
         previous_time_zone: &mut usize,
     ) -> bool;
-    fn web_internals_check_spelling_for_testing(window: *mut c_void, text: usize) -> *mut c_void;
-    fn web_internals_spell_check_settled(window: *mut c_void) -> *mut c_void;
-    fn web_internals_translate_page(window: *mut c_void, target_language: usize);
-    fn web_internals_translation_settled(window: *mut c_void) -> *mut c_void;
-    fn web_internals_request_writing_suggestion_for_testing(
-        window: *mut c_void,
-        text: usize,
-        caret_offset: u32,
-    ) -> *mut c_void;
-    fn web_internals_writing_suggestion(window: *mut c_void) -> usize;
-    fn web_internals_writing_suggestion_settled(window: *mut c_void) -> *mut c_void;
-    fn web_internals_writing_suggestion_request_sent(window: *mut c_void) -> *mut c_void;
-    fn web_internals_text_replacement_settled(window: *mut c_void) -> *mut c_void;
     fn web_internals_generate_text_fragment_url(window: *mut c_void, range: *mut c_void, current_url: usize) -> usize;
     fn web_internals_current_caret_rect(window: *mut c_void) -> *mut c_void;
-    fn web_internals_activate_spelling_menu_item(
-        window: *mut c_void,
-        item: SpellingMenuItem,
-        guess_index: u32,
-    ) -> *mut c_void;
     fn web_internals_grant_transient_activation(window: *mut c_void);
     fn web_internals_set_blocks_pop_ups(window: *mut c_void, blocks: bool);
     fn web_internals_spoof_current_url(window: *mut c_void, url: usize);
@@ -573,17 +547,6 @@ unsafe extern "C" {
         has_cookie: &mut bool,
     ) -> bool;
     fn web_internals_set_environments_top_level_url(window: *mut c_void, url: usize);
-    fn web_internals_set_geolocation_emulated_position(
-        window: *mut c_void,
-        latitude: f64,
-        longitude: f64,
-        accuracy: f64,
-        altitude: Option<&f64>,
-        altitude_accuracy: Option<&f64>,
-        heading: Option<&f64>,
-        speed: Option<&f64>,
-    );
-    fn web_internals_set_geolocation_emulated_position_unavailable(window: *mut c_void);
     fn web_internals_request_permission(exception: *mut HookException, window: *mut c_void, name: usize)
     -> *mut c_void;
     fn web_internals_set_permission(window: *mut c_void, name: usize, state: usize) -> *mut c_void;
@@ -1056,6 +1019,37 @@ fn ask_with_action<'w>(cx: &BrandedCallContext<'w>, action: Utf16String, argumen
 /// The state of the page of the window of the Internals object.
 pub(super) fn page(cx: &BrandedCallContext<'_>) -> PageStateRef {
     PageState::of_document(&document(cx))
+}
+
+/// The promise that the steps resolve, which `wait` holds on to until then.
+fn promise_of_steps<'w>(cx: &BrandedCallContext<'w>, wait: impl FnOnce(OnceSteps)) -> world::Promise<'w> {
+    let pending = PendingAnswer::new(cx);
+    let promise = pending.promise;
+    wait(OnceSteps::new(cx.vm(), pending, |vm, pending| {
+        pending.resolve(vm, Value::UNDEFINED);
+    }));
+    promise.load_as_operation_result(cx)
+}
+
+fn text_service_settled<'w>(cx: &BrandedCallContext<'w>, service: TextService) -> world::Promise<'w> {
+    promise_of_steps(cx, |steps| page(cx).when_settled(cx.vm(), service, steps))
+}
+
+/// The promise that the answer to a request of a text service resolves, if the page has the service.
+fn ask_text_service<'w>(
+    cx: &BrandedCallContext<'w>,
+    is_available: bool,
+    error: &str,
+    ask: impl FnOnce(PageStateRef, PendingAnswer),
+) -> world::Promise<'w> {
+    let pending = PendingAnswer::new(cx);
+    let promise = pending.promise;
+    if is_available {
+        ask(page(cx), pending);
+    } else {
+        promise.reject(cx.vm(), Utf16String::from_utf8(error));
+    }
+    promise.load_as_operation_result(cx)
 }
 
 /// Runs steps of the Internals object that can throw, which put what they threw into the slot.
@@ -2788,55 +2782,53 @@ impl Internals {
         Ok(())
     }
 
-    pub(crate) fn data_list_suggestions(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
-        // SAFETY: The window is live, and the callee gives up the labels.
-        Ok(unsafe { Utf16String::from_raw_owned(web_internals_data_list_suggestions(self.window.as_ptr())) })
+    pub(crate) fn data_list_suggestions(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
+        Ok(page(cx).data_list_suggestions())
     }
 
-    pub(crate) fn choose_data_list_suggestion(&self, _: &BrandedCallContext<'_>, index: u32) -> WebIdlResult<()> {
-        // SAFETY: The window is live.
-        unsafe { web_internals_choose_data_list_suggestion(self.window.as_ptr(), index) };
+    pub(crate) fn choose_data_list_suggestion(&self, cx: &BrandedCallContext<'_>, index: u32) -> WebIdlResult<()> {
+        let page = self::page(cx);
+        if let Some(id) = page.data_list_suggestion_id(index as usize) {
+            page.select_dropdown_closed(cx.vm(), page.select_dropdown_request_id(), Some(id));
+        }
         Ok(())
     }
 
-    pub(crate) fn select_picker_items(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
-        // SAFETY: The window is live, and the callee gives up the labels.
-        Ok(unsafe { Utf16String::from_raw_owned(web_internals_select_picker_items(self.window.as_ptr())) })
+    pub(crate) fn select_picker_items(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
+        Ok(page(cx).select_dropdown_options())
     }
 
     pub(crate) fn last_select_picker_anchor(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<Ref<DOMRect>> {
-        let (mut x, mut y, mut width, mut height) = (0.0, 0.0, 0.0, 0.0);
-        // SAFETY: The window is live.
-        unsafe {
-            web_internals_last_select_picker_anchor(self.window.as_ptr(), &mut x, &mut y, &mut width, &mut height);
-        };
+        let [x, y, width, height] = page(cx).select_dropdown_anchor();
         Ok(allocate(cx.vm(), |_| DOMRect::new(x, y, width, height)))
     }
 
-    pub(crate) fn choose_select_picker_item(&self, _: &BrandedCallContext<'_>, label: Utf16String) -> WebIdlResult<()> {
-        // SAFETY: The window is live, and the label is lent for the call.
-        unsafe { web_internals_choose_select_picker_item(self.window.as_ptr(), label.raw_identity()) };
+    pub(crate) fn choose_select_picker_item(
+        &self,
+        cx: &BrandedCallContext<'_>,
+        label: Utf16String,
+    ) -> WebIdlResult<()> {
+        let page = self::page(cx);
+        let chosen_id = page.select_dropdown_option_id(&label, true);
+        page.select_dropdown_closed(cx.vm(), page.select_dropdown_request_id(), chosen_id);
         Ok(())
     }
 
-    pub(crate) fn select_picker_item_id(&self, _: &BrandedCallContext<'_>, label: Utf16String) -> WebIdlResult<u32> {
-        // SAFETY: The window is live, and the label is lent for the call.
-        Ok(unsafe { web_internals_select_picker_item_id(self.window.as_ptr(), label.raw_identity()) })
+    pub(crate) fn select_picker_item_id(&self, cx: &BrandedCallContext<'_>, label: Utf16String) -> WebIdlResult<u32> {
+        Ok(page(cx).select_dropdown_option_id(&label, false).unwrap_or(0))
     }
 
-    pub(crate) fn select_picker_request_id(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<u64> {
-        // SAFETY: The window is live.
-        Ok(unsafe { web_internals_select_picker_request_id(self.window.as_ptr()) })
+    pub(crate) fn select_picker_request_id(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<u64> {
+        Ok(page(cx).select_dropdown_request_id())
     }
 
     pub(crate) fn complete_select_picker(
         &self,
-        _: &BrandedCallContext<'_>,
+        cx: &BrandedCallContext<'_>,
         request_id: u64,
         item_id: u32,
     ) -> WebIdlResult<()> {
-        // SAFETY: The window is live.
-        unsafe { web_internals_complete_select_picker(self.window.as_ptr(), request_id, item_id) };
+        page(cx).select_dropdown_closed(cx.vm(), request_id, Some(item_id));
         Ok(())
     }
 
@@ -4216,27 +4208,30 @@ impl Internals {
         cx: &mut BrandedCallContext<'w>,
         text: Utf16String,
     ) -> WebIdlResult<world::Promise<'w>> {
-        // SAFETY: The window is live, and the text is lent for the call.
-        let promise = unsafe { web_internals_check_spelling_for_testing(self.window.as_ptr(), text.raw_identity()) };
-        Ok(cpp_promise(cx, promise))
+        let is_available = editing_services(&document(cx)) & EDITING_SERVICE_SPELL_CHECKING != 0;
+        Ok(ask_text_service(
+            cx,
+            is_available,
+            "Spellchecking is unavailable",
+            |page, answer| {
+                PageState::check_spelling_for_testing(page, cx.vm(), &text, answer);
+            },
+        ))
     }
 
     pub(crate) fn spell_check_settled<'w>(&self, cx: &mut BrandedCallContext<'w>) -> WebIdlResult<world::Promise<'w>> {
-        // SAFETY: The window is live.
-        let promise = unsafe { web_internals_spell_check_settled(self.window.as_ptr()) };
-        Ok(cpp_promise(cx, promise))
+        Ok(text_service_settled(cx, TextService::SpellChecking))
     }
 
-    pub(crate) fn translate_page(&self, _: &BrandedCallContext<'_>, target_language: Utf16String) -> WebIdlResult<()> {
-        // SAFETY: The window is live, and the target_language is lent for the call.
-        unsafe { web_internals_translate_page(self.window.as_ptr(), target_language.raw_identity()) };
+    pub(crate) fn translate_page(&self, cx: &BrandedCallContext<'_>, target_language: Utf16String) -> WebIdlResult<()> {
+        page(cx).request_translation_for_testing(&target_language);
         Ok(())
     }
 
     pub(crate) fn translation_settled<'w>(&self, cx: &mut BrandedCallContext<'w>) -> WebIdlResult<world::Promise<'w>> {
-        // SAFETY: The window is live.
-        let promise = unsafe { web_internals_translation_settled(self.window.as_ptr()) };
-        Ok(cpp_promise(cx, promise))
+        Ok(promise_of_steps(cx, |steps| {
+            PageState::when_translation_settled(page(cx), cx.vm(), steps);
+        }))
     }
 
     pub(crate) fn request_writing_suggestion_for_testing<'w>(
@@ -4245,47 +4240,43 @@ impl Internals {
         text: Utf16String,
         caret_offset: u32,
     ) -> WebIdlResult<world::Promise<'w>> {
-        // SAFETY: The window is live, and the text is lent for the call.
-        let promise = unsafe {
-            web_internals_request_writing_suggestion_for_testing(
-                self.window.as_ptr(),
-                text.raw_identity(),
-                caret_offset,
-            )
-        };
-        Ok(cpp_promise(cx, promise))
+        let is_available = editing_services(&document(cx)) & EDITING_SERVICE_WRITING_SUGGESTIONS != 0;
+        Ok(ask_text_service(
+            cx,
+            is_available,
+            "Writing suggestions are unavailable",
+            |page, answer| {
+                PageState::suggest_writing_for_testing(page, cx.vm(), &text, caret_offset, answer);
+            },
+        ))
     }
 
-    pub(crate) fn writing_suggestion(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
-        // SAFETY: The window is live, and the callee gives up the string.
-        Ok(unsafe { Utf16String::from_raw_owned(web_internals_writing_suggestion(self.window.as_ptr())) })
+    pub(crate) fn writing_suggestion(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
+        let suggestion = page(cx).showing_writing_suggestion(cx.vm());
+        Ok(suggestion.unwrap_or_else(|| Utf16String::from_utf8("(none)")))
     }
 
     pub(crate) fn writing_suggestion_settled<'w>(
         &self,
         cx: &mut BrandedCallContext<'w>,
     ) -> WebIdlResult<world::Promise<'w>> {
-        // SAFETY: The window is live.
-        let promise = unsafe { web_internals_writing_suggestion_settled(self.window.as_ptr()) };
-        Ok(cpp_promise(cx, promise))
+        Ok(text_service_settled(cx, TextService::WritingSuggestions))
     }
 
     pub(crate) fn writing_suggestion_request_sent<'w>(
         &self,
         cx: &mut BrandedCallContext<'w>,
     ) -> WebIdlResult<world::Promise<'w>> {
-        // SAFETY: The window is live.
-        let promise = unsafe { web_internals_writing_suggestion_request_sent(self.window.as_ptr()) };
-        Ok(cpp_promise(cx, promise))
+        Ok(promise_of_steps(cx, |steps| {
+            page(cx).when_writing_suggestion_requested(cx.vm(), steps);
+        }))
     }
 
     pub(crate) fn text_replacement_settled<'w>(
         &self,
         cx: &mut BrandedCallContext<'w>,
     ) -> WebIdlResult<world::Promise<'w>> {
-        // SAFETY: The window is live.
-        let promise = unsafe { web_internals_text_replacement_settled(self.window.as_ptr()) };
-        Ok(cpp_promise(cx, promise))
+        Ok(text_service_settled(cx, TextService::TextReplacement))
     }
 
     pub(crate) fn gc(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<()> {
@@ -4386,9 +4377,10 @@ impl Internals {
         item: SpellingMenuItem,
         guess_index: u32,
     ) -> WebIdlResult<world::Promise<'w>> {
-        // SAFETY: The window is live.
-        let promise = unsafe { web_internals_activate_spelling_menu_item(self.window.as_ptr(), item, guess_index) };
-        Ok(cpp_promise(cx, promise))
+        let pending = PendingAnswer::new(cx);
+        let promise = pending.promise;
+        page(cx).activate_spelling_menu_item(cx.vm(), item as u8, guess_index, pending);
+        Ok(promise.load_as_operation_result(cx))
     }
 
     pub(crate) fn grant_transient_activation(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<()> {
@@ -4486,7 +4478,7 @@ impl Internals {
     #[allow(clippy::too_many_arguments, reason = "the IDL operation has these arguments")]
     pub(crate) fn set_geolocation_emulated_position(
         &self,
-        _: &BrandedCallContext<'_>,
+        cx: &BrandedCallContext<'_>,
         latitude: f64,
         longitude: f64,
         accuracy: f64,
@@ -4495,26 +4487,26 @@ impl Internals {
         heading: Option<f64>,
         speed: Option<f64>,
     ) -> WebIdlResult<()> {
-        // SAFETY: The window is live.
-        unsafe {
-            web_internals_set_geolocation_emulated_position(
-                self.window.as_ptr(),
-                latitude,
-                longitude,
-                accuracy,
-                altitude.as_ref(),
-                altitude_accuracy.as_ref(),
-                heading.as_ref(),
-                speed.as_ref(),
-            );
-        }
+        let coordinates = allocate(cx.vm(), |_| GeolocationCoordinates {
+            accuracy,
+            latitude,
+            longitude,
+            altitude,
+            altitude_accuracy,
+            heading,
+            speed,
+        });
+        page(cx).set_emulated_position_data(cx.vm(), EmulatedPositionData::Coordinates(coordinates));
         Ok(())
     }
 
     /// Every position request then fails with POSITION_UNAVAILABLE, as it does when no position can be found.
-    pub(crate) fn set_geolocation_emulated_position_unavailable(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<()> {
-        // SAFETY: The window is live.
-        unsafe { web_internals_set_geolocation_emulated_position_unavailable(self.window.as_ptr()) };
+    pub(crate) fn set_geolocation_emulated_position_unavailable(
+        &self,
+        cx: &BrandedCallContext<'_>,
+    ) -> WebIdlResult<()> {
+        let data = EmulatedPositionData::Error(GeolocationPositionErrorCode::PositionUnavailable);
+        page(cx).set_emulated_position_data(cx.vm(), data);
         Ok(())
     }
 
@@ -4975,5 +4967,15 @@ impl Internals {
         // SAFETY: The window is live.
         let realm = unsafe { principal_realm_of_window(window(cx)) };
         Ok(stream_of_bytes(cx.vm(), realm, bytes.as_bytes(), pull_size))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn display_list_dump_formats_are_distinct() {
+        assert_ne!(DisplayListDumpFormat::Text, DisplayListDumpFormat::Jsonl);
     }
 }

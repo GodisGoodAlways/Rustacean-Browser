@@ -22,9 +22,6 @@ class WEB_API Text : public CharacterData {
 public:
     [[nodiscard]] static GC::Ref<Text> create(Document&, Utf16String data);
 
-    // ^Node
-    virtual Utf16FlyString node_name() const override { return "#text"_utf16_fly_string; }
-
     bool is_password_input() const { return m_core.flags & RustFFI::NODE_IS_PASSWORD_INPUT_TEXT; }
 
     // The text node's StyleEngine identity, or 0 while it is disconnected.

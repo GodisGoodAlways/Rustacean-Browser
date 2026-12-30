@@ -4,17 +4,26 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! The state of a Page that outlives a call and is made by the Rust bindings.
+//! What a page has asked the user interface for, and what it does with the answers. A cell of this holds the state of a
+//! Page, which C++ creates along with the page, and traces.
 
 use core::ffi::c_void;
 use core::ptr::NonNull;
 
-use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, MarkedVec, Trace, Vm};
+use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell, MarkedVec, Trace, Vm};
 use libweb_rust::dom::bindings as dom_bindings;
 use libweb_rust::dom::node::NodeCell;
+use libweb_rust::dom::node_ref::NodeRef;
 
+use super::fullscreen::Fullscreen;
+use super::geolocation::GeolocationRequests;
+use super::notifications::Notifications;
 use super::page_client::CppPageClient;
+use super::pickers::Pickers;
+use super::text_services::TextServices;
+use super::translation::Translation;
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
+use crate::bindings::promise::OnceSteps;
 use crate::bindings::world::on_main_thread;
 use crate::dom::document::CppDocument;
 use crate::webdriver::input_commands::WebDriverInput;
@@ -32,8 +41,14 @@ unsafe extern "C" {
 #[derive(Trace)]
 pub(crate) struct PageState {
     page: CppCell,
-    client: CppPageClient,
+    pub(super) client: CppPageClient,
+    pub(super) fullscreen: Fullscreen,
     pub(crate) webdriver_input: WebDriverInput,
+    pub(super) geolocation: GeolocationRequests,
+    pub(super) notifications: Notifications,
+    pub(super) pickers: Pickers,
+    pub(super) text_services: TextServices,
+    pub(super) translation: Translation,
 }
 
 pub(crate) type PageStateRef = Gc<EmbedderCell<PageState>>;
@@ -44,17 +59,26 @@ impl EmbedderValue for PageState {
     const CLASS: &'static EmbedderClass<Self> = &PAGE_STATE_CLASS;
 }
 
+pub(super) fn run_all(vm: &Vm, steps: &GcRefCell<Vec<OnceSteps>>) {
+    let taken = MarkedVec::new(vm);
+    taken.extend_from_slice(&core::mem::take(&mut *steps.borrow_mut(vm)));
+    for steps in (0..).map_while(|index| taken.get(index)) {
+        steps.run(vm);
+    }
+}
+
 /// The node document of the node.
 pub(crate) fn document_of(vm: &Vm, node: &NodeCell) -> CppDocument {
     // SAFETY: The node is live.
     let document = unsafe { dom_bindings::node_document(on_main_thread(vm), node) };
-    document_from(document)
+    // SAFETY: The node document of a live node is live.
+    unsafe { CppDocument::from_raw(core::ptr::from_ref(document).cast_mut().cast()) }
 }
 
 /// The document, a node that is one.
-pub(super) fn document_from(document: &NodeCell) -> CppDocument {
-    // SAFETY: The node is live, and the handle keeps the document alive.
-    unsafe { CppDocument::from_raw(core::ptr::from_ref(document).cast_mut().cast()) }
+pub(super) fn document_from(document: NodeRef) -> CppDocument {
+    // SAFETY: The handle keeps the document alive, as the collector scans the stack.
+    unsafe { CppDocument::from_raw(core::ptr::from_ref(document.cell()).cast_mut().cast()) }
 }
 
 impl PageState {
@@ -63,14 +87,8 @@ impl PageState {
         unsafe { Gc::from_non_null(web_page_state_of_document(document.as_ptr()).cast()) }
     }
 
-    #[expect(dead_code, reason = "The page services use it when they move to Rust.")]
-    pub(crate) fn page(&self) -> *mut c_void {
+    pub(super) fn page(&self) -> *mut c_void {
         self.page.as_ptr()
-    }
-
-    #[expect(dead_code, reason = "The page services use it when they move to Rust.")]
-    pub(crate) fn client(&self) -> &CppPageClient {
-        &self.client
     }
 
     pub(crate) fn hosted_documents<'vm>(&self, vm: &'vm Vm) -> MarkedVec<'vm, CppDocument> {
@@ -96,7 +114,13 @@ pub extern "C" fn web_page_state_create(
         .allocate(page.vm(), |_| PageState {
             page: CppCell::from_lent(page),
             client: CppPageClient::from_lent(client),
+            fullscreen: Fullscreen::default(),
             webdriver_input: WebDriverInput::default(),
+            geolocation: GeolocationRequests::default(),
+            notifications: Notifications::default(),
+            pickers: Pickers::default(),
+            text_services: TextServices::default(),
+            translation: Translation::default(),
         })
         .as_non_null()
         .cast()

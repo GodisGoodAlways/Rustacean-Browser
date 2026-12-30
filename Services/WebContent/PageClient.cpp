@@ -41,7 +41,7 @@
 #include <LibWeb/Editing/EditingHistory.h>
 #include <LibWeb/Fetch/Infrastructure/FetchController.h>
 #include <LibWeb/Fetch/Infrastructure/HTTP/Bodies.h>
-#include <LibWeb/Geolocation/GeolocationCoordinates.h>
+#include <LibWeb/Geolocation/GeolocationPositionResult.h>
 #include <LibWeb/HTML/BrowsingContext.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
 #include <LibWeb/HTML/HTMLIFrameElement.h>
@@ -108,19 +108,28 @@ static Web::Geolocation::GeolocationPositionErrorCode geolocation_position_error
     }
 }
 
-static Optional<Web::Geolocation::CoordinatesData> geolocation_coordinates_from_ipc(WebView::GeolocationPositionData const& position)
+// Empty if there is neither an error nor a position.
+static Optional<Web::Geolocation::GeolocationPositionResult> geolocation_result_from_ipc(WebView::GeolocationPositionData const& position, Optional<u16> error_code)
 {
+    if (error_code.has_value())
+        return Web::Geolocation::GeolocationPositionResult { .is_error = true, .error_code = geolocation_position_error_code_from_ipc(*error_code) };
     if (!position.latitude.has_value() || !position.longitude.has_value() || !position.accuracy.has_value())
         return {};
 
-    return Web::Geolocation::CoordinatesData {
-        .accuracy = *position.accuracy,
-        .latitude = *position.latitude,
-        .longitude = *position.longitude,
-        .altitude = position.altitude,
-        .altitude_accuracy = position.altitude_accuracy,
-        .heading = position.heading,
-        .speed = position.speed,
+    return Web::Geolocation::GeolocationPositionResult {
+        .coordinates = {
+            .accuracy = *position.accuracy,
+            .latitude = *position.latitude,
+            .longitude = *position.longitude,
+            .has_altitude = position.altitude.has_value(),
+            .altitude = position.altitude.value_or(0),
+            .has_altitude_accuracy = position.altitude_accuracy.has_value(),
+            .altitude_accuracy = position.altitude_accuracy.value_or(0),
+            .has_heading = position.heading.has_value(),
+            .heading = position.heading.value_or(0),
+            .has_speed = position.speed.has_value(),
+            .speed = position.speed.value_or(0),
+        },
     };
 }
 
@@ -1508,22 +1517,18 @@ void PageClient::page_did_request_media_context_menu(Web::HTML::CrossProcessId l
 
 void PageClient::set_geolocation_emulated_position(WebView::GeolocationPositionData const& position, Optional<u16> error_code)
 {
-    if (error_code.has_value())
-        page().set_emulated_position_data(geolocation_position_error_code_from_ipc(*error_code));
-    else if (auto coordinates = geolocation_coordinates_from_ipc(position); coordinates.has_value())
-        page().set_emulated_position_data(*coordinates);
-    else
-        page().set_emulated_position_data(Empty {});
+    auto data = geolocation_result_from_ipc(position, error_code);
+    page().set_emulated_position_data(data.has_value() ? &data.value() : nullptr);
+}
+
+static void receive_geolocation_position(Web::Page& page, u64 request_id, WebView::GeolocationPositionData const& position, Optional<u16> error_code)
+{
+    page.receive_geolocation_position(request_id, geolocation_result_from_ipc(position, error_code).value_or({ .is_error = true, .error_code = Web::Geolocation::GeolocationPositionErrorCode::PositionUnavailable }));
 }
 
 void PageClient::geolocation_position_response(u64 request_id, WebView::GeolocationPositionData const& position, Optional<u16> error_code)
 {
-    if (error_code.has_value())
-        page().receive_geolocation_position(request_id, geolocation_position_error_code_from_ipc(*error_code));
-    else if (auto coordinates = geolocation_coordinates_from_ipc(position); coordinates.has_value())
-        page().receive_geolocation_position(request_id, *coordinates);
-    else
-        page().receive_geolocation_position(request_id, Web::Geolocation::GeolocationPositionErrorCode::PositionUnavailable);
+    receive_geolocation_position(page(), request_id, position, error_code);
 }
 
 void PageClient::page_did_request_geolocation_position(u64 request_id, Web::HTML::CrossProcessId requesting_document_id)
@@ -2222,6 +2227,7 @@ void PageClient::page_did_close()
 
     // FIXME: Rename this IPC call
     client().async_did_close_browsing_context(m_id);
+    m_requests.cancel_all();
     client().drop_requested_extension_resources(m_id);
 
     page().drop_retired_page_compositor_context();
@@ -2540,14 +2546,18 @@ void PageClient::page_did_set_site_compatibility_data_for_testing(JsonValue cons
     client().async_did_set_site_compatibility_data_for_testing(m_id, data);
 }
 
-void PageClient::page_did_request_spell_check(u64 request_id, Utf16String const& text)
+void PageClient::page_did_request_spell_check(Utf16String const& text, Web::Page::SpellCheckRequest callback)
 {
-    client().async_did_request_spell_check(m_id, request_id, text);
+    client().async_did_request_spell_check(m_id, text, m_requests.track([callback = GC::Root { callback }](IPC::ReplyOr<Vector<Web::SpellingError>> reply) {
+        callback->function()(reply.is_error() ? Vector<Web::SpellingError> {} : reply.release_value());
+    }));
 }
 
-void PageClient::page_did_request_translation(Web::TranslationUnit const& unit)
+void PageClient::page_did_request_translation(Web::TranslationUnit const& unit, Web::Page::TranslationCallback callback)
 {
-    client().async_did_request_translation(m_id, unit);
+    client().async_did_request_translation(m_id, unit, m_requests.track([callback = GC::Root { callback }](IPC::ReplyOr<Optional<Vector<Web::TranslationRun>>> reply) {
+        callback->function()(reply.is_error() ? Optional<Vector<Web::TranslationRun>> {} : reply.release_value());
+    }));
 }
 
 void PageClient::page_did_request_page_translation_for_testing(String const& target_language)
@@ -2555,14 +2565,18 @@ void PageClient::page_did_request_page_translation_for_testing(String const& tar
     client().async_did_request_page_translation_for_testing(m_id, target_language);
 }
 
-void PageClient::page_did_request_writing_suggestion(u64 request_id, Utf16String const& text, u32 caret_offset)
+void PageClient::page_did_request_writing_suggestion(Utf16String const& text, u32 caret_offset, Web::Page::WritingSuggestionRequest callback)
 {
-    client().async_did_request_writing_suggestion(m_id, request_id, text, caret_offset);
+    client().async_did_request_writing_suggestion(m_id, text, caret_offset, m_requests.track([callback = GC::Root { callback }](IPC::ReplyOr<Optional<Web::WritingSuggestion>> reply) {
+        callback->function()(reply.is_error() ? Optional<Web::WritingSuggestion> {} : reply.release_value());
+    }));
 }
 
-void PageClient::page_did_request_text_replacement(u64 request_id, Utf16String const& text)
+void PageClient::page_did_request_text_replacement(Utf16String const& text, Web::Page::TextReplacementRequest callback)
 {
-    client().async_did_request_text_replacement(m_id, request_id, text);
+    client().async_did_request_text_replacement(m_id, text, m_requests.track([callback = GC::Root { callback }](IPC::ReplyOr<Optional<Web::TextReplacement>> reply) {
+        callback->function()(reply.is_error() ? Optional<Web::TextReplacement> {} : reply.release_value());
+    }));
 }
 
 void PageClient::page_did_request_primary_paste()
@@ -2834,6 +2848,7 @@ bool PageClient::prepare_webdriver_input_command(u64 command_id, Optional<Web::H
         return false;
     }
     auto envelope = move(payload).as_object();
+    auto top = navigable->top_level_traversable();
     auto result = Web::WebDriver::restore_input_state(page(), *envelope.get("__webdriver_input_state"sv));
     if (result.is_error()) {
         webdriver_command_complete(command_id, result.release_error());

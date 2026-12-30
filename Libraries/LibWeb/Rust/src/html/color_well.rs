@@ -82,7 +82,7 @@ fn used_color_components_in_color_space(color: &StyleValueData, color_type: u8) 
 
 /// The value of `input` as a color, resolved against the initial values of the properties, or opaque black where it
 /// does not parse as one.
-fn value_as_color(input: NodeRef) -> [u8; 4] {
+pub(crate) fn value_as_color(input: NodeRef) -> [u8; 4] {
     let value = text_control_core(&input).value();
     parse_a_css_color_value(value.as_units().into())
         .and_then(|color| to_color(&color, &EMPTY_INPUT))

@@ -31,7 +31,6 @@ extern "C" {
 double web_dom_element_metric(Element*, ElementMetric);
 Element* web_html_element_scroll_parent(HTML::HTMLElement*);
 FlatPtr web_html_element_get_the_text(HTML::HTMLElement*);
-void web_dom_element_request_fullscreen(Element*, WebIDL::Promise*);
 
 double web_dom_element_metric(Element* element, ElementMetric metric)
 {
@@ -56,12 +55,6 @@ FlatPtr web_html_element_get_the_text(HTML::HTMLElement* element)
     return HTML::get_the_text_steps(*element).to_raw_leaked();
 }
 
-void web_dom_element_request_fullscreen(Element* element, WebIDL::Promise* promise)
-{
-    if (!promise)
-        return element->webkit_request_fullscreen();
-    element->request_fullscreen(promise);
-}
 }
 
 }

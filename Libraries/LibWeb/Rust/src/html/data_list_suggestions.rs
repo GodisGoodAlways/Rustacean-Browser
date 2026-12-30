@@ -30,8 +30,9 @@ use crate::dom::document::is_fully_active;
 use crate::dom::element::as_element;
 use crate::dom::element_core::INPUT_TYPE_STATE_EMAIL;
 use crate::dom::entry_node::EntryNode;
-use crate::dom::hooks::{self, InputStep, SelectPickerItem, SelectPickerItemKind};
+use crate::dom::hooks::{self, SelectPickerItem, SelectPickerItemKind};
 use crate::dom::node_ref::NodeRef;
+use crate::editing::composition::is_composing;
 use crate::editing::history::forget_steps_for;
 use crate::html::focus::focused_area;
 use crate::html::text_control::reveal_cursor_after_edit;
@@ -231,7 +232,7 @@ pub(crate) fn close_data_list_suggestions(main_thread: &mut MainThread<'_>, inpu
     if !is_open(input) || facts(type_state(input)) & INPUT_FACT_SUPPORTS_A_PICKER != 0 {
         return false;
     }
-    hooks::input_step(main_thread, input, InputStep::CloseDataListSuggestions, false);
+    hooks::close_select_dropdown(main_thread, input);
     did_close(input);
     true
 }
@@ -277,7 +278,7 @@ pub(crate) fn accept_highlighted_suggestion(main_thread: &mut MainThread<'_>, in
     if !is_open(input) || !supports_data_list_suggestions(main_thread, input) {
         return false;
     }
-    if is_input_method_composing(main_thread, input) {
+    if is_composing(input.document()) {
         return true;
     }
 
@@ -294,13 +295,9 @@ pub(crate) fn accept_highlighted_suggestion(main_thread: &mut MainThread<'_>, in
     true
 }
 
-fn is_input_method_composing(main_thread: &mut MainThread<'_>, input: NodeRef) -> bool {
-    hooks::input_step(main_thread, input, InputStep::IsInputMethodComposing, false)
-}
-
 fn is_available(main_thread: &mut MainThread<'_>, input: NodeRef, choice: &ak::Utf16String) -> bool {
     supports_data_list_suggestions(main_thread, input)
-        && !is_input_method_composing(main_thread, input)
+        && !is_composing(input.document())
         && matching_suggestions(main_thread, input)
             .iter()
             .any(|(value, _)| value == choice)
@@ -333,6 +330,7 @@ fn did_choose(main_thread: &mut MainThread<'_>, input: NodeRef, choice: &ak::Utf
         input_type: InputType::InsertReplacementText,
         data: choice.raw_identity(),
         has_data: true,
+        is_composition: false,
         target_range: TargetRange::none(),
         input_type_name: 0,
     };
@@ -389,20 +387,15 @@ pub extern "C" fn rust_html_input_close_data_list_suggestions(input: EntryNode<'
     close_data_list_suggestions(&mut main_thread, input);
 }
 
-/// Runs the steps for the user closing the drop-down box of `input`, having chosen the suggestion `chosen_id` if
-/// `has_choice` is true.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_input_data_list_suggestions_closed(input: EntryNode<'_>, has_choice: bool, chosen_id: u32) {
-    let (mut main_thread, input) = input.enter();
+/// Runs the steps for the user closing the drop-down box of `input`, having chosen the suggestion `chosen_id`, if any.
+pub(crate) fn data_list_suggestions_closed(main_thread: &mut MainThread<'_>, input: NodeRef, chosen_id: Option<u32>) {
     let choice = input_extras(input).and_then(|extras| {
         let suggestions = extras.shown_suggestions.suggestions.borrow();
-        let chosen = suggestions
-            .iter()
-            .find(|suggestion| has_choice && suggestion.id == chosen_id)?;
+        let chosen = suggestions.iter().find(|suggestion| Some(suggestion.id) == chosen_id)?;
         Some(chosen.value.clone())
     });
     did_close(input);
     if let Some(choice) = choice {
-        did_choose(&mut main_thread, input, &choice);
+        did_choose(main_thread, input, &choice);
     }
 }

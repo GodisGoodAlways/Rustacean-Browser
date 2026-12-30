@@ -328,8 +328,7 @@ pub struct KeyInputHooks {
     /// See [`input_type_name`].
     pub input_type_name: unsafe extern "C" fn(input_type: InputType) -> usize,
     /// See [`replace_word_after_typing`].
-    pub replace_word_after_typing:
-        unsafe extern "C" fn(document: RawNodeRef, target: RawNodeRef, typed_code_point: u32),
+    pub replace_word_after_typing: unsafe extern "C" fn(target: RawNodeRef, typed_code_point: u32),
     /// See [`event_handler_step`].
     pub event_handler_step: unsafe extern "C" fn(
         handler: EventHandlerRef,
@@ -398,7 +397,7 @@ pub struct EditingHooks {
     /// See [`queue_user_edit_tasks`].
     pub queue_user_edit_tasks: unsafe extern "C" fn(document: RawNodeRef, tasks: u8),
     /// See [`finish_editing_command`].
-    pub finish_editing_command: unsafe extern "C" fn(document: RawNodeRef, tasks: u8),
+    pub scroll_selection_focus_into_view: unsafe extern "C" fn(document: RawNodeRef),
     /// See [`request_spell_check`].
     pub request_spell_check: unsafe extern "C" fn(document: RawNodeRef, request_id: u64, text: usize),
     /// See [`is_accepted_spelling_word`].
@@ -406,6 +405,8 @@ pub struct EditingHooks {
     /// See [`request_writing_suggestion`].
     pub request_writing_suggestion:
         unsafe extern "C" fn(document: RawNodeRef, request_id: u64, text: usize, caret_offset: u32),
+    /// See [`schedule_translation_rescan`].
+    pub schedule_translation_rescan: extern "C" fn(document: RawNodeRef),
     /// See [`writing_suggestion_changed`].
     pub writing_suggestion_changed: unsafe extern "C" fn(text: RawNodeRef),
     /// See [`can_draw_writing_suggestion_at`].
@@ -518,6 +519,8 @@ pub struct ElementStepHooks {
     pub fullscreen_step: unsafe extern "C" fn(node: RawNodeRef, step: FullscreenStep, flag: bool) -> bool,
     /// See [`fullscreen_node`].
     pub fullscreen_node: unsafe extern "C" fn(node: RawNodeRef, which: FullscreenNode) -> RawNullableNodeRef,
+    /// See [`run_remaining_exit_fullscreen_steps`].
+    pub run_remaining_exit_fullscreen_steps: unsafe extern "C" fn(document: RawNodeRef, resize: bool),
     /// See [`dialog_step`].
     pub dialog_step: unsafe extern "C" fn(dialog: RawNodeRef, step: DialogStep),
     /// See [`inertness_step`].
@@ -542,9 +545,13 @@ pub struct ElementStepHooks {
     pub main_thread_task_generation: unsafe extern "C" fn() -> u64,
     /// See [`select_step`].
     pub select_step: unsafe extern "C" fn(select: RawNodeRef, step: SelectStep, other: RawNullableNodeRef) -> bool,
+    /// See [`show_picker`].
+    pub show_picker: unsafe extern "C" fn(input: RawNodeRef, picker: InputPicker) -> bool,
     /// See [`request_select_dropdown`].
     pub request_select_dropdown:
         unsafe extern "C" fn(select: RawNodeRef, items: ak::Span<'_, SelectPickerItem>) -> bool,
+    /// See [`close_select_dropdown`].
+    pub close_select_dropdown: extern "C" fn(element: RawNodeRef),
     /// See [`select_type_ahead`].
     pub select_type_ahead: unsafe extern "C" fn(
         select: RawNodeRef,
@@ -1052,12 +1059,6 @@ pub enum InputStep {
     /// Listens for the click events at the other node, the picker indicator or the file selector button of the target,
     /// to show the picker of the target, if applicable.
     ListenForPickerIndicatorClick,
-    /// Asks the page to show the file picker of the target.
-    ShowFilePicker,
-    /// Asks the page to show the color picker of the target. Answers whether it shows.
-    ShowColorPicker,
-    /// Asks the page to show the date picker of the target. Answers whether it shows.
-    ShowDatePicker,
     /// Tells the page that the target, the focused area, takes other text from input methods.
     InputMethodContextChanged,
     /// Whether the style engine records the state changes of the target.
@@ -1067,10 +1068,6 @@ pub enum InputStep {
     TypeStateChanged,
     /// Drops the TextInputParts of the target.
     DropTextInputParts,
-    /// Has the page close the drop-down box with the suggestions of the target.
-    CloseDataListSuggestions,
-    /// Whether an input method is composing text in the node document of the target.
-    IsInputMethodComposing,
 }
 
 /// What a part of a date and time that the formatter of the user's locale writes holds, as C++ hands it to Rust: a
@@ -1553,10 +1550,6 @@ pub enum FullscreenStep {
     FullscreenFlagChanged,
     /// Has the event loop run a rendering update for the document, whose list of pending fullscreen events grew.
     RequestRenderingUpdate,
-    /// Runs the steps of exiting fullscreen that run in parallel, for the document, without a promise, resizing where
-    /// the flag is true.
-    /// https://fullscreen.spec.whatwg.org/#exit-fullscreen
-    RunRemainingExitStepsInParallel,
 }
 
 /// Runs `step` for `node`, with `flag`, and answers what the step answers, or false.
@@ -1596,6 +1589,16 @@ pub(crate) fn fullscreen_node(
 ) -> Option<NodeRef> {
     // SAFETY: The callback is called on the main thread with a live node.
     unsafe { (hooks(main_thread).element_steps.fullscreen_node)(node, which) }.into()
+}
+
+/// Has the page of `document` run the steps of exiting fullscreen that run in parallel, for `document`, without a
+/// promise.
+///
+/// Allocates. Runs no script, and leaves the tree as it is.
+#[inline]
+pub(crate) fn run_remaining_exit_fullscreen_steps(main_thread: &mut MainThread<'_>, document: NodeRef, resize: bool) {
+    // SAFETY: The callback is called on the main thread with a live document.
+    unsafe { (hooks(main_thread).element_steps.run_remaining_exit_fullscreen_steps)(document, resize) };
 }
 
 /// A step that C++ takes for a details element, see [`details_step`].
@@ -1811,8 +1814,8 @@ pub enum SelectStep {
     /// Queues an element task on the DOM manipulation task source given the element, which sends the items of its open
     /// drop-down box again, see rust_html_select_update_picker().
     QueuePickerUpdate,
-    /// Has the page close the drop-down box of the element, where it shows one, without a choice.
-    ClosePicker,
+    /// Answers whether the node document of the element has a navigable and is fully active.
+    IsInShownDocument,
     /// Has the other node, the list box of the element, hand each mousedown event at it to
     /// rust_html_select_list_box_mousedown().
     ListenForListBoxMousedown,
@@ -1850,6 +1853,33 @@ pub(crate) fn select_step(
     unsafe { (hooks(main_thread).element_steps.select_step)(select, step, other.into()) }
 }
 
+/// A picker that the page shows for an input element, see [`show_picker`].
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum InputPicker {
+    File,
+    Color,
+    Date,
+}
+
+/// Has the page show `picker` for `input`. Answers whether it shows, which it does not while another picker does.
+///
+/// Allocates. Runs no script, and leaves the tree as it is.
+#[inline]
+pub(crate) fn show_picker(main_thread: &mut MainThread<'_>, input: NodeRef, picker: InputPicker) -> bool {
+    // SAFETY: The hook receives a live node and the call is on the main thread.
+    unsafe { (hooks(main_thread).element_steps.show_picker)(input, picker) }
+}
+
+/// Has the page close the drop-down box of `element`, a select or an input element, where it shows one, without a
+/// choice.
+///
+/// Runs no script, and leaves the tree as it is.
+#[inline]
+pub(crate) fn close_select_dropdown(main_thread: &mut MainThread<'_>, element: NodeRef) {
+    (hooks(main_thread).element_steps.close_select_dropdown)(element);
+}
+
 /// What an item of the drop-down box of a select or an input element is, see [`SelectPickerItem`].
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1866,7 +1896,7 @@ pub enum SelectPickerItemKind {
     DataListSuggestion,
 }
 
-/// An item of the drop-down box of a select or an input element, which C++ shows, see [`request_select_dropdown`].
+/// An item of the drop-down box of a select or an input element, which the page shows, see [`request_select_dropdown`].
 #[repr(C)]
 pub struct SelectPickerItem {
     pub kind: SelectPickerItemKind,
@@ -1874,9 +1904,9 @@ pub struct SelectPickerItem {
     pub disabled: bool,
     pub id: u32,
     /// The label of an option or a group, stripped and with its whitespace collapsed for an option, as a raw
-    /// AK::Utf16String that C++ adopts.
+    /// AK::Utf16String that the page adopts.
     pub label: usize,
-    /// The value of an option, as a raw AK::Utf16String that C++ adopts.
+    /// The value of an option, as a raw AK::Utf16String that the page adopts.
     pub value: usize,
 }
 
@@ -3411,8 +3441,10 @@ pub(crate) fn text_content_of_html_fragment(
 /// Runs no script, and leaves the tree as it is.
 #[inline]
 pub(crate) fn queue_user_edit_tasks(main_thread: &mut MainThread<'_>, document: NodeRef, tasks: u8) {
-    // SAFETY: The callback is called on the main thread with a live document.
-    unsafe { (hooks(main_thread).editing.queue_user_edit_tasks)(document, tasks) }
+    if tasks != 0 {
+        // SAFETY: The callback is called on the main thread with a live document.
+        unsafe { (hooks(main_thread).editing.queue_user_edit_tasks)(document, tasks) }
+    }
 }
 
 /// Finishes an editing command that ran in `document`: queues the global tasks `tasks`, as [`queue_user_edit_tasks`]
@@ -3421,12 +3453,13 @@ pub(crate) fn queue_user_edit_tasks(main_thread: &mut MainThread<'_>, document: 
 /// Runs no script.
 #[inline]
 pub(crate) fn finish_editing_command(main_thread: &mut MainThread<'_>, document: NodeRef, tasks: u8) {
+    queue_user_edit_tasks(main_thread, document, tasks);
     // SAFETY: The callback is called on the main thread with a live document.
-    unsafe { (hooks(main_thread).editing.finish_editing_command)(document, tasks) }
+    unsafe { (hooks(main_thread).editing.scroll_selection_focus_into_view)(document) }
 }
 
 /// Asks the user interface of the page of `document` to check the spelling of `text`, and to hand the misspellings it
-/// finds to rust_editing_did_check_spelling() with `request_id`, unless the document is gone by then.
+/// finds to spelling::did_receive_spelling_errors() with `request_id`, unless the document is gone by then.
 ///
 /// Allocates. Runs no script, and leaves the tree as it is.
 #[inline]
@@ -3438,6 +3471,15 @@ pub(crate) fn request_spell_check(
 ) {
     // SAFETY: The callback is called on the main thread with a live document, and copies the string during the call.
     unsafe { (hooks(main_thread).editing.request_spell_check)(document, request_id, text.raw_identity()) }
+}
+
+/// Queues a global task on the DOM manipulation task source, given the relevant global object of `document`, that calls
+/// translation::rescan() and then has the page send what is waiting to be translated.
+///
+/// Allocates. Runs no script, and leaves the tree as it is.
+#[inline]
+pub(crate) fn schedule_translation_rescan(main_thread: &mut MainThread<'_>, document: NodeRef) {
+    (hooks(main_thread).editing.schedule_translation_rescan)(document);
 }
 
 /// Whether the user told the spellchecker of the page of `document` to ignore or learn `word`.
@@ -3454,7 +3496,7 @@ pub(crate) fn is_accepted_spelling_word(
 }
 
 /// Asks the user interface of the page of `document` to predict how `text` continues at `caret_offset`, and to hand the
-/// answer to rust_editing_did_receive_writing_suggestion() with `request_id`, unless the document is gone by then.
+/// answer to writing_suggestions::did_receive_writing_suggestion() with `request_id`, unless the document is gone by then.
 ///
 /// Allocates. Runs no script, and leaves the tree as it is.
 #[inline]
@@ -3624,11 +3666,11 @@ pub(crate) fn input_type_name(main_thread: &mut MainThread<'_>, input_type: Inpu
     unsafe { (hooks(main_thread).key_input.input_type_name)(input_type) }
 }
 
-/// Runs Editing::replace_word_after_typing() for the InputEventsTarget whose node is `target`, the active one of its
-/// document, which asks the page for a replacement of the word that typing `typed_code_point` ended. Runs no script.
+/// Asks the page for a replacement of the word that typing `typed_code_point` ended in the InputEventsTarget whose node
+/// is `target`, the active one of its document. Runs no script.
 pub(crate) fn replace_word_after_typing(main_thread: &mut MainThread<'_>, target: NodeRef, typed_code_point: u32) {
     // SAFETY: The callback is called on the main thread with a live node.
-    unsafe { (hooks(main_thread).key_input.replace_word_after_typing)(target.document(), target, typed_code_point) }
+    unsafe { (hooks(main_thread).key_input.replace_word_after_typing)(target, typed_code_point) }
 }
 
 /// Takes the step of the event handler `handler`, which answers as the step says. Can run script.

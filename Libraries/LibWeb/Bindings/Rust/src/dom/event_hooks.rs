@@ -15,6 +15,7 @@ use crate::event_timing::event_timing::{finalize_event_timing_of_dispatch, initi
 use crate::gamepad::navigator_gamepad::notify_page_that_window_listens_for_gamepad_events;
 use crate::html::page_transition_event::create_page_transition_event;
 use crate::html::storage::connect_storage_for_storage_event_listener;
+use crate::ui_events::composition_event::create_composition_event;
 use crate::ui_events::focus_event::create_focus_event;
 use crate::ui_events::input_event::{create_beforeinput_event, create_input_event};
 use crate::ui_events::keyboard_event::create_keyboard_event;
@@ -34,6 +35,7 @@ pub(crate) fn register() {
         finalize_event_timing: finalize_event_timing_of_dispatch,
         create_keyboard_event,
         create_text_input_event,
+        create_composition_event,
         create_beforeinput_event,
         create_input_event,
         create_event: create_trusted_event,

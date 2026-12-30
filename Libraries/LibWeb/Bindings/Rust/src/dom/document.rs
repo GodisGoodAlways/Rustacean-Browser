@@ -114,6 +114,7 @@ use crate::x_path::x_path_expression::XPathExpression;
 use crate::x_path::x_path_result::XPathResult;
 use crate::x_path::{self, XPathNSResolver};
 
+use crate::page::fullscreen;
 use crate::page::page::CppPage;
 
 unsafe extern "C" {
@@ -1096,19 +1097,11 @@ enum DocumentObject {
     Selection = 1,
 }
 
-/// The steps of a document without arguments that web_dom_document_run() runs.
-#[derive(Clone, Copy)]
-#[repr(u8)]
-enum DocumentSteps {
-    WebkitExitFullscreen = 0,
-}
-
 unsafe extern "C" {
     fn web_dom_document_cookie_string(document: *mut c_void) -> usize;
     fn web_dom_document_receive_set_cookie_string(document: *mut c_void, set_cookie_string: usize);
     fn web_dom_document_set_design_mode(exception: *mut HookException, document: *mut c_void, value: usize) -> bool;
     fn web_dom_document_picture_in_picture_enabled(document: *mut c_void) -> bool;
-    fn web_dom_document_fullscreen_enabled(document: *mut c_void) -> bool;
     pub(crate) fn web_dom_document_scrolling_element(document: *mut c_void) -> *mut NodeCell;
     fn web_dom_document_object(document: *mut c_void, which: DocumentObject) -> *mut c_void;
     fn web_dom_document_default_view(document: *mut c_void) -> *mut c_void;
@@ -1129,8 +1122,7 @@ unsafe extern "C" {
     fn web_dom_document_set_navigation_id_for_webdriver_bidi_for_open(document: *mut c_void);
     fn web_html_navigable_inform_the_navigation_api_about_aborting_navigation(navigable: *mut c_void);
     fn web_html_navigable_ongoing_navigation_is_navigation_id(navigable: *mut c_void) -> bool;
-    fn web_dom_document_run(document: *mut c_void, steps: DocumentSteps);
-    fn web_dom_document_exit_fullscreen(document: *mut c_void, promise: *mut c_void);
+
     fn web_dom_document_exit_picture_in_picture(document: *mut c_void, promise: *mut c_void);
 }
 
@@ -1217,9 +1209,9 @@ pub(crate) fn fullscreen(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlR
 }
 
 /// https://fullscreen.spec.whatwg.org/#dom-document-fullscreenenabled
-pub(crate) fn fullscreen_enabled(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
-    // SAFETY: The node is a live document.
-    Ok(unsafe { web_dom_document_fullscreen_enabled(document_ptr(this)) })
+pub(crate) fn fullscreen_enabled(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
+    // FIXME: Implement check policy check and "is supported" check.
+    Ok(document_of(cx.vm(), this.cell()).is_allowed_to_use_feature(PolicyControlledFeature::Fullscreen))
 }
 
 /// https://html.spec.whatwg.org/multipage/dom.html#dom-document-head
@@ -2298,17 +2290,16 @@ pub(crate) fn exit_pointer_lock(this: &DomNode, cx: &BrandedCallContext<'_>) -> 
 }
 
 /// https://fullscreen.spec.whatwg.org/#dom-document-exitfullscreen
-pub(crate) fn exit_fullscreen(this: &DomNode, _: &BrandedCallContext<'_>, promise: StoredPromise) -> WebIdlResult<()> {
-    let promise = promise.raw();
-    // SAFETY: The node is a live document, and the promise is live.
-    unsafe { web_dom_document_exit_fullscreen(document_ptr(this), promise.as_ptr().cast()) };
+pub(crate) fn exit_fullscreen(this: &DomNode, cx: &BrandedCallContext<'_>, promise: StoredPromise) -> WebIdlResult<()> {
+    let document = document_of(cx.vm(), this.cell());
+    fullscreen::exit_fullscreen(cx.vm(), &document, Some(promise), None);
     Ok(())
 }
 
 /// https://fullscreen.spec.whatwg.org/#dom-document-webkitexitfullscreen
-pub(crate) fn webkit_exit_fullscreen(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<()> {
-    // SAFETY: The node is a live document.
-    unsafe { web_dom_document_run(document_ptr(this), DocumentSteps::WebkitExitFullscreen) };
+pub(crate) fn webkit_exit_fullscreen(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<()> {
+    let document = document_of(cx.vm(), this.cell());
+    fullscreen::exit_fullscreen(cx.vm(), &document, None, None);
     Ok(())
 }
 
