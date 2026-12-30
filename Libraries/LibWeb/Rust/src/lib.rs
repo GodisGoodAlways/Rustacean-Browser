@@ -59,6 +59,7 @@ pub(crate) mod style_layout_pool;
 pub(crate) mod svg;
 pub(crate) mod translation;
 mod unicode;
+pub mod webdriver;
 
 // What libweb_bindings_rust, whose interfaces are implemented in Rust, uses of this crate.
 pub use animations::animation::AnimationRecordRef;

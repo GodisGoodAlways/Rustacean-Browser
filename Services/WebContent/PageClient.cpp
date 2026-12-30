@@ -66,8 +66,8 @@
 #include <LibWeb/Platform/EventLoopPlugin.h>
 #include <LibWeb/PointerLock/PointerLock.h>
 #include <LibWeb/Streams/ReadableStreamDefaultReader.h>
+#include <LibWeb/WebDriver/Actions.h>
 #include <LibWeb/WebDriver/BiDi/BiDi.h>
-#include <LibWeb/WebDriver/InputState.h>
 #include <LibWeb/WebDriver/UserPrompt.h>
 #include <LibWeb/WebIDL/Promise.h>
 #include <LibWebCommon/Geolocation/GeolocationPositionErrorCode.h>
@@ -2834,8 +2834,7 @@ bool PageClient::prepare_webdriver_input_command(u64 command_id, Optional<Web::H
         return false;
     }
     auto envelope = move(payload).as_object();
-    auto top = navigable->top_level_traversable();
-    auto result = Web::WebDriver::restore_input_state(*top, *envelope.get("__webdriver_input_state"sv));
+    auto result = Web::WebDriver::restore_input_state(page(), *envelope.get("__webdriver_input_state"sv));
     if (result.is_error()) {
         webdriver_command_complete(command_id, result.release_error());
         return false;
@@ -2849,7 +2848,7 @@ void PageClient::webdriver_command_complete(u64 command_id, Web::WebDriver::Resp
 {
     if (auto top = m_webdriver_input_commands.take(command_id); top.has_value()) {
         JsonObject envelope;
-        envelope.set("__webdriver_input_state"sv, Web::WebDriver::serialize_input_state(Web::WebDriver::get_input_state(**top)));
+        envelope.set("__webdriver_input_state"sv, Web::WebDriver::serialize_input_state(page()));
         if (response.is_error()) {
             auto error = response.release_error();
             JsonObject serialized_error;

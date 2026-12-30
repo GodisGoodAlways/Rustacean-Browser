@@ -275,6 +275,8 @@ pub(super) struct Hit {
     /// The box that was hit, if it is committed.
     pub(super) row: Option<NodeSlotId>,
     pub(super) is_text_fragment: bool,
+    /// The offset in the text of the node that was hit, or 0.
+    pub(super) index_in_node: usize,
     /// The box whose resize handle was hit, if one was.
     pub(super) resize_handle: Option<NodeSlotId>,
     pub(super) is_scrollbar: bool,
@@ -383,6 +385,7 @@ impl<'a, 'm> MouseSelector<'a, 'm> {
             node,
             row,
             is_text_fragment: hit.resolved.is_text_fragment,
+            index_in_node: hit.resolved.index_in_node,
             resize_handle,
             is_scrollbar,
         })

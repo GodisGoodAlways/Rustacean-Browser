@@ -597,8 +597,6 @@ void web_navigable_scrolling_note_user_scroll_gesture_phase(GC::ForeignCell&, We
 void web_navigable_scrolling_did_handle_wheel_event(GC::ForeignCell&, bool gesture_lasts_until_fingers_lift);
 void web_navigable_scrolling_note_wheel_step_let_through(GC::ForeignCell&, Web::AsyncScrollNodeStableID const* scroll_chain, u64* last_scroll_request_ids, size_t count);
 void web_navigable_scrolling_follow_async_scroll_operation(GC::ForeignCell&, Compositing::AsyncScrollOperationID, GC::ForeignCell* followed_before, Compositing::AsyncScrollOperationID followed_operation_id);
-void web_navigable_scrolling_wait_for_async_scroll_operation(GC::ForeignCell&, Compositing::AsyncScrollOperationID, WebIDL::Promise*, bool navigable_is_gone);
-void web_navigable_scrolling_wait_for_wheel_scrolls(GC::ForeignCell&, void* receiver, void (*append)(void*, WebIDL::Promise*));
 void web_navigable_scrolling_snap_user_scroll_gestures_that_awaited_layout(GC::ForeignCell&);
 enum class ScrollingTeardown : u8 {
     HoverUpdate,

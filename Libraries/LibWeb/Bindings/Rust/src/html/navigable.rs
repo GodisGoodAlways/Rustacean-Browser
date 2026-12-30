@@ -21,10 +21,11 @@ use libweb_rust::html::navigable::{
 use libweb_rust::html::web_view_hints::WebViewHints;
 
 use crate::bindings::WebIdlResult;
-use crate::bindings::cpp_cell::CppCell;
+use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
 use crate::bindings::dom_node::{DomNode, dom_exception};
 use crate::bindings::global_object::CppWindow;
 use crate::dom::document::CppDocument;
+use crate::page::fullscreen::CrossProcessId;
 
 /// The windowType that the rules for choosing a navigable return, laid out as HTML::WindowType.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -76,6 +77,7 @@ unsafe extern "C" {
     fn web_html_browsing_context_opener_browsing_context_window_proxy(browsing_context: *mut c_void) -> *mut c_void;
     /// Sets the opener browsing context to `opener`, which may be null.
     fn web_html_browsing_context_set_opener_browsing_context(browsing_context: *mut c_void, opener: *mut c_void);
+    fn web_html_navigable_id(navigable: *mut c_void, id: &mut CrossProcessId);
 }
 
 /// https://html.spec.whatwg.org/multipage/document-sequences.html#navigable
@@ -159,12 +161,32 @@ impl CppNavigable {
         Self(unsafe { CppCell::from_raw(navigable) })
     }
 
+    pub(crate) fn from_lent(navigable: &LentCppCell<cpp_class::LocalNavigable>) -> Self {
+        Self(CppCell::from_lent(navigable))
+    }
+
     pub(crate) fn as_ptr(&self) -> *mut c_void {
         self.0.as_ptr()
     }
 
     pub(crate) fn as_cell(&self) -> &CppCell {
         &self.0
+    }
+
+    /// https://html.spec.whatwg.org/multipage/document-sequences.html#nav-id
+    pub(crate) fn id(&self) -> CrossProcessId {
+        let mut id = CrossProcessId::default();
+        // SAFETY: The navigable is live.
+        unsafe { web_html_navigable_id(self.0.as_ptr(), &mut id) };
+        id
+    }
+
+    /// https://html.spec.whatwg.org/multipage/document-sequences.html#nav-bc, unless the navigable has been destroyed.
+    pub(crate) fn active_browsing_context(&self) -> Option<CppBrowsingContext> {
+        // SAFETY: The navigable is live, and LibWeb returns null or a live browsing context.
+        let browsing_context = unsafe { web_html_navigable_active_browsing_context(self.0.as_ptr()) };
+        // SAFETY: The browsing context is live.
+        (!browsing_context.is_null()).then(|| unsafe { CppBrowsingContext::from_raw(browsing_context) })
     }
 
     /// https://html.spec.whatwg.org/multipage/document-sequences.html#nav-container-document
@@ -231,14 +253,6 @@ impl CppNavigable {
         unsafe { web_html_navigable_active_window_proxy(self.0.as_ptr()) }
     }
 
-    /// https://html.spec.whatwg.org/multipage/document-sequences.html#nav-bc, unless the navigable has been destroyed.
-    pub(crate) fn active_browsing_context(&self) -> Option<CppBrowsingContext> {
-        // SAFETY: The navigable is live, and LibWeb returns null or a live browsing context.
-        let browsing_context = unsafe { web_html_navigable_active_browsing_context(self.0.as_ptr()) };
-        // SAFETY: The browsing context is live.
-        (!browsing_context.is_null()).then(|| unsafe { CppBrowsingContext::from_raw(browsing_context) })
-    }
-
     /// https://html.spec.whatwg.org/multipage/browsing-the-web.html#allowed-to-navigate
     pub(crate) fn is_allowed_by_sandboxing_to_navigate(
         &self,
@@ -303,14 +317,7 @@ impl CppNavigable {
     ) -> WebIdlResult<()> {
         // SAFETY: A navigable is used on the main thread.
         let main_thread = unsafe { OnMainThreadByContract::new() };
-        dom_bindings::navigate(
-            main_thread,
-            self.0.non_null(),
-            url,
-            source_document.cell(),
-            params,
-        )
-        .map_err(|_| {
+        dom_bindings::navigate(main_thread, self.0.non_null(), url, source_document.cell(), params).map_err(|_| {
             dom_exception(
                 "SecurityError",
                 "Source document's node navigable is not allowed to navigate",
@@ -403,6 +410,10 @@ impl CppNavigable {
 pub(crate) struct CppBrowsingContext(CppCell);
 
 impl CppBrowsingContext {
+    pub(crate) fn from_lent(browsing_context: &LentCppCell<cpp_class::BrowsingContext>) -> Self {
+        Self(CppCell::from_lent(browsing_context))
+    }
+
     /// # Safety
     ///
     /// `browsing_context` must be a live BrowsingContext.
@@ -442,5 +453,13 @@ impl CppBrowsingContext {
         let opener = opener.map_or(core::ptr::null_mut(), CppBrowsingContext::as_ptr);
         // SAFETY: The browsing contexts are live.
         unsafe { web_html_browsing_context_set_opener_browsing_context(self.0.as_ptr(), opener) };
+    }
+
+    /// https://w3c.github.io/webdriver/#dfn-no-longer-open
+    pub(crate) fn is_no_longer_open(&self) -> bool {
+        // A browsing context is said to be no longer open if its navigable has been destroyed.
+        // NB: A navigable that has not been destroyed has an active browsing context.
+        let navigable = self.active_document().and_then(|document| document.navigable());
+        navigable.is_none_or(|navigable| navigable.active_browsing_context().is_none())
     }
 }

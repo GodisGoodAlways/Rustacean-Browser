@@ -14,17 +14,21 @@ use core::fmt::Display;
 use core::ptr::NonNull;
 
 use ak::{Utf16FlyString, Utf16String};
+use libcompositing_rust::css_pixels::{CssPixelPoint, CssPixels};
+use libcompositing_rust::display_list::commands::UniqueNodeId;
+use libcompositing_rust::ipc_types::Web_InputTraceStage as InputTraceStage;
 use libcompositing_rust::scrolling::{
-    AsyncScrollNodeKind, FirstWheelStepRouteForTesting, InputRoutingDecision, UniqueNodeId,
+    AsyncScrollNodeKind, AsyncScrollNodeStableID, FirstWheelStepRouteForTesting, InputRoutingDecision,
 };
 use libjs_rust::api::{
-    CellRoot, DEFAULT_ATTRIBUTES, EmbedderCell, EmbedderClass, EmbedderValue, ErrorKind, ErrorType, Gc, GcRefCell,
+    Array, DEFAULT_ATTRIBUTES, EmbedderCell, EmbedderClass, EmbedderValue, ErrorKind, ErrorType, Gc, GcRefCell,
     MarkedVec, Object, PrimitiveString, PropertyKey, Realm, Strict, Throw, Trace, Utf16View, Value, Vm,
     can_be_held_weakly, functions_share_code as js_functions_share_code, wrappable_of,
 };
 use libweb_rust::dom::bindings::{self as dom_bindings, AccessibilityReport, EventCell, HookException, MediaFlag};
 use libweb_rust::dom::node::NodeCell;
 use libweb_rust::dom::render_state_testing::{self, FrameHold, StyleRecordsDumpFacts};
+use libweb_rust::html::pointer_input;
 
 use crate::animations::animation::{Animation, existing_animation_object};
 use crate::animations::animation_timeline::{AnyAnimationTimeline, timeline_object_of_record};
@@ -34,7 +38,7 @@ use crate::bindings::conversions::{
 };
 use crate::bindings::cpp_cell::vm_of_cell;
 use crate::bindings::dom_node::{
-    dom_exception, hook_exception, wrap_node_in_realm, wrap_wrappable, wrapped_cpp_object,
+    DomNode, dom_exception, hook_exception, wrap_node_in_realm, wrap_wrappable, wrapped_cpp_object,
 };
 use crate::bindings::environment_settings_object::settings_object_of_realm;
 use crate::bindings::global_object::{
@@ -52,6 +56,8 @@ use crate::bindings::world_realms::principal_realm_of_window;
 use crate::css::font_computer::FontComputerRef;
 use crate::css::font_face::FontFace;
 use crate::dom::document::CppDocument;
+use crate::dom::document_or_shadow_root::query_selector_all_nodes;
+use crate::dom::element::CppElement;
 use crate::dom::event::AnyEvent;
 use crate::dom::html_collection::AnyHTMLCollection;
 use crate::dom::node_iterator::node_of_wrapper;
@@ -63,23 +69,30 @@ use crate::html::console_input_completion;
 use crate::html::devtools_object_table::{DebuggerObjectProperties, LoggedObjects, OwnedObjectTable, PropertiesError};
 use crate::html::environments::realm_execution_context_of_cell;
 use crate::html::message_port::MessagePort;
+use crate::html::navigable::CppBrowsingContext;
 use crate::html::scripts::javascript_state_of;
 use crate::html::timers::{GlobalTimersRef, timers_of, timers_of_window_if_any, unsafe_shared_current_time};
 use crate::html::window_proxy::web_html_window_proxy_window;
 use crate::infra::json::utf16_string_of_utf8;
+use crate::internals::byte_stream::stream_of_bytes;
 use crate::internals::internal_animation_timeline::InternalAnimationTimeline;
 use crate::internals::internal_gamepad::InternalGamepad;
+use crate::internals::session_history;
 use crate::media_capture::media_stream_track::AnyMediaStreamTrack;
 use crate::media_session::media_session::MediaSessionAction;
 use crate::notifications_api::notification::Notification;
+use crate::page::state::{PageState, PageStateRef};
 use crate::service_worker::service_worker::ServiceWorker;
 use crate::streams::readable_stream::ReadableStream;
 use crate::web_assembly::is_object_of_webassembly;
 use crate::web_rtc::rtc_encoded_audio_frame::{self, RTCEncodedAudioFrame};
 use crate::web_rtc::rtc_encoded_video_frame::{self, RTCEncodedVideoFrame};
+use crate::webdriver::action_objects::ActionsOptions;
+use crate::webdriver::element_references::get_or_create_a_reference;
+use crate::webdriver::input_commands::{Completion, perform_actions, release_actions};
 use crate::webdriver::json::{
-    ErrorSlot, Json, JsonBuilder, JsonCloneSteps, JsonNode, JsonNodeSteps, js_value_of_json_nodes, json_clone_steps,
-    json_node_steps,
+    ErrorSlot, Json, JsonBuilder, JsonCloneSteps, JsonNode, JsonNodeSteps, JsonObject, js_value_of_json_nodes,
+    json_clone_steps, json_node_steps,
 };
 use crate::xhr::xml_http_request::XMLHttpRequest;
 use libweb_rust::AnimationRecordRef;
@@ -229,7 +242,7 @@ unsafe extern "C" {
     ) -> NonNull<c_void>;
 
     /// Whether the wrappable is an event target that has pending activity in the window of the document, if it is not
-    /// null, or else in the relevant global, the Window or WorkerGlobalScope of the realm of its wrapper.
+    /// null, or else in the global object of the settings object of its wrapper's realm.
     fn web_internals_has_pending_activity(
         wrappable: NonNull<c_void>,
         document: *mut c_void,
@@ -242,12 +255,6 @@ unsafe extern "C" {
     /// Whether the wrappable, a global object, is a Window whose associated document has been destroyed.
     fn web_internals_window_has_destroyed_document(global: NonNull<c_void>) -> bool;
 
-    fn web_internals_compare_layout_tree_with_full_rebuild(
-        window: *mut c_void,
-        context: *mut c_void,
-        steps: JsonNodeSteps,
-    );
-
     /// Lends the scrolling state of the compositor to the steps, and returns the document that it names, if any.
     fn web_internals_compositor_scroll_state(
         window: *mut c_void,
@@ -256,21 +263,10 @@ unsafe extern "C" {
         steps: JsonNodeSteps,
     );
 
-    fn web_internals_take_input_trace(window: *mut c_void, context: *mut c_void, steps: JsonNodeSteps);
-    fn web_internals_compositor_wheel_target_at(
-        window: *mut c_void,
-        x: f64,
-        y: f64,
-        delta_x: f64,
-        delta_y: f64,
-        context: *mut c_void,
-        steps: JsonNodeSteps,
-    );
     fn web_internals_take_context_menu_request(window: *mut c_void, context: *mut c_void, steps: JsonNodeSteps);
     fn web_internals_active_media_session_state(window: *mut c_void, context: *mut c_void, steps: JsonNodeSteps);
     fn web_internals_now_playing_state_for_testing(window: *mut c_void, context: *mut c_void, steps: JsonNodeSteps);
 
-    fn web_internals_hit_test(window: *mut c_void, x: f64, y: f64, context: *mut c_void, steps: JsonNodeSteps);
     fn web_internals_image_animation_state_for_url(
         exception: *mut HookException,
         window: *mut c_void,
@@ -279,10 +275,28 @@ unsafe extern "C" {
         steps: JsonNodeSteps,
     ) -> bool;
 
-    /// Lends the JSON value that the text is to the steps, unless it is none.
-    fn web_internals_lend_json(text: usize, context: *mut c_void, steps: JsonNodeSteps);
     /// A reference to the text of the JSON value that the steps append.
     fn web_internals_json_text(context: *mut c_void, steps: JsonCloneSteps) -> usize;
+    fn web_internals_tear_down_layout_tree(window: *mut c_void);
+    fn web_internals_did_receive_reference_test_metadata(
+        window: *mut c_void,
+        context: *mut c_void,
+        steps: JsonCloneSteps,
+    );
+    fn web_internals_take_input_trace(
+        window: *mut c_void,
+        records: *mut c_void,
+        append: unsafe extern "C" fn(*mut c_void, &InputTraceRecord),
+    );
+    /// Writes where the compositor routes the wheel, with the document that decided it as the target, if it answers.
+    fn web_internals_compositor_wheel_target_at(
+        window: *mut c_void,
+        x: f64,
+        y: f64,
+        delta_x: f64,
+        delta_y: f64,
+        route: &mut InputTraceRecord,
+    );
     /// A reference to the text of what DevTools lists when an object is expanded, which the steps list: the names of
     /// its own properties, and if asked for, the class of its prototype.
     fn web_internals_devtools_properties_text(
@@ -291,21 +305,6 @@ unsafe extern "C" {
         with_prototype: bool,
     ) -> usize;
 
-    fn web_internals_mouse_down(
-        window: *mut c_void,
-        x: f64,
-        y: f64,
-        click_count: u16,
-        button: u16,
-        modifiers: u16,
-        buttons: Option<&u16>,
-    );
-    fn web_internals_mouse_up(window: *mut c_void, x: f64, y: f64, button: u16, modifiers: u16, buttons: u16);
-    fn web_internals_mouse_move(window: *mut c_void, x: f64, y: f64, modifiers: u16, buttons: u16);
-    fn web_internals_mouse_leave(window: *mut c_void);
-    fn web_internals_mouse_cancel(window: *mut c_void);
-    fn web_internals_click(window: *mut c_void, x: f64, y: f64, click_count: u16, button: u16, modifiers: u16);
-    fn web_internals_click_and_hold(window: *mut c_void, x: f64, y: f64, click_count: u16, button: u16, modifiers: u16);
     fn web_internals_pinch(window: *mut c_void, x: f64, y: f64, scale_delta: f64, modifiers: u16);
     fn web_internals_pinch_through_ui_process(
         window: *mut c_void,
@@ -315,33 +314,7 @@ unsafe extern "C" {
         continues_gesture: bool,
     );
     fn web_internals_reset_zoom(window: *mut c_void);
-    fn web_internals_send_text(window: *mut c_void, target: *mut c_void, text: usize, modifiers: u16);
-    fn web_internals_send_text_through_ui_process(window: *mut c_void, text: usize);
-    fn web_internals_send_key_through_ui_process(window: *mut c_void, key_name: usize, modifiers: u16);
-    fn web_internals_send_key(
-        window: *mut c_void,
-        target: *mut c_void,
-        key_name: usize,
-        modifiers: u16,
-        repeat_count: u32,
-    );
-    fn web_internals_send_key_at_position(
-        window: *mut c_void,
-        target: *mut c_void,
-        position_key_name: usize,
-        character: usize,
-        modifiers: u16,
-        unmodified_character: usize,
-    );
-    fn web_internals_send_text_editing_command(
-        exception: *mut HookException,
-        window: *mut c_void,
-        target: *mut c_void,
-        command_name: usize,
-        extend_selection: bool,
-    ) -> bool;
-    fn web_internals_paste(window: *mut c_void, target: *mut c_void, text: usize);
-    fn web_internals_commit_text(window: *mut c_void);
+    fn web_internals_paste(window: *mut c_void, text: usize);
     fn web_internals_set_marked_text_from_input_method(window: *mut c_void, text: usize);
     fn web_internals_commit_text_from_input_method(
         window: *mut c_void,
@@ -350,10 +323,8 @@ unsafe extern "C" {
         replacement_length: i32,
     );
     fn web_internals_unmark_text_from_input_method(window: *mut c_void);
-    /// The labels of the datalist suggestions, an AK::Utf16String that the callee gives up.
     fn web_internals_data_list_suggestions(window: *mut c_void) -> usize;
     fn web_internals_choose_data_list_suggestion(window: *mut c_void, index: u32);
-    /// The labels of the items of the open select picker, an AK::Utf16String that the callee gives up.
     fn web_internals_select_picker_items(window: *mut c_void) -> usize;
     fn web_internals_last_select_picker_anchor(
         window: *mut c_void,
@@ -366,6 +337,8 @@ unsafe extern "C" {
     fn web_internals_select_picker_item_id(window: *mut c_void, label: usize) -> u32;
     fn web_internals_select_picker_request_id(window: *mut c_void) -> u64;
     fn web_internals_complete_select_picker(window: *mut c_void, request_id: u64, item_id: u32);
+    /// The labels of the datalist suggestions, an AK::Utf16String that the callee gives up.
+    /// The labels of the items of the open select picker, an AK::Utf16String that the callee gives up.
     /// The hovered link, an AK::Utf16String that the callee gives up, or 0 for none.
     fn web_internals_hovered_link(window: *mut c_void) -> usize;
     /// The name of the current cursor, an AK::Utf16String that the callee gives up.
@@ -469,7 +442,6 @@ unsafe extern "C" {
     fn web_internals_dump_layout_tree(node: *mut c_void) -> usize;
     fn web_internals_dump_gc_graph() -> usize;
     fn web_internals_heap_census() -> usize;
-    fn web_internals_dump_session_history(window: *mut c_void) -> usize;
     fn web_internals_has_populated_document(window: *mut c_void, iframe: *mut c_void) -> bool;
     fn web_internals_documents_in_this_process(urls: *mut c_void, append: unsafe extern "C" fn(*mut c_void, usize));
     fn web_internals_flush_session_history_traversal_queue(window: *mut c_void) -> *mut c_void;
@@ -529,8 +501,9 @@ unsafe extern "C" {
     fn web_internals_set_show_line_box_borders(window: *mut c_void, enabled: bool);
     fn web_internals_set_force_dark_thresholds(window: *mut c_void, foreground: i32, background: i32);
     fn web_internals_send_mismatched_visual_context_tree_update_to_compositor(window: *mut c_void);
-    fn web_internals_load_reference_test_metadata(exception: *mut HookException, window: *mut c_void) -> bool;
     fn web_internals_has_pending_image_loads(window: *mut c_void) -> bool;
+    fn web_internals_discard_pixels_of_still_images(window: *mut c_void, includes_needed_pixels: bool) -> u64;
+    fn web_internals_set_delay_before_decoding_still_images_smaller(window: *mut c_void, milliseconds: u32);
     fn web_internals_describe_owners_of_visual_context_nodes(window: *mut c_void) -> u64;
     fn web_internals_begin_input_trace(window: *mut c_void);
     fn web_internals_record_display_list_for_testing(
@@ -552,6 +525,18 @@ unsafe extern "C" {
     fn web_internals_canvas_color_scheme(window: *mut c_void) -> usize;
     fn web_internals_viewport_overflow_x(window: *mut c_void) -> usize;
     fn web_internals_dictionary_lookup_at(window: *mut c_void, x: f64, y: f64) -> usize;
+    safe fn web_internals_gc();
+    safe fn web_internals_disconnect_image_decoder();
+    safe fn web_internals_release_memory();
+    fn web_internals_gc_async(move_cells: bool, promise: *mut c_void);
+    safe fn web_internals_worker_agent_count() -> u32;
+    safe fn web_internals_network_body_pump_count() -> u32;
+    safe fn web_internals_speculative_request_count() -> u64;
+    fn web_internals_set_time_zone(
+        exception: *mut HookException,
+        time_zone: usize,
+        previous_time_zone: &mut usize,
+    ) -> bool;
     fn web_internals_check_spelling_for_testing(window: *mut c_void, text: usize) -> *mut c_void;
     fn web_internals_spell_check_settled(window: *mut c_void) -> *mut c_void;
     fn web_internals_translate_page(window: *mut c_void, target_language: usize);
@@ -565,17 +550,6 @@ unsafe extern "C" {
     fn web_internals_writing_suggestion_settled(window: *mut c_void) -> *mut c_void;
     fn web_internals_writing_suggestion_request_sent(window: *mut c_void) -> *mut c_void;
     fn web_internals_text_replacement_settled(window: *mut c_void) -> *mut c_void;
-    safe fn web_internals_gc();
-    safe fn web_internals_release_memory();
-    fn web_internals_gc_async(move_cells: bool, promise: *mut c_void);
-    safe fn web_internals_worker_agent_count() -> u32;
-    safe fn web_internals_network_body_pump_count() -> u32;
-    safe fn web_internals_speculative_request_count() -> u64;
-    fn web_internals_set_time_zone(
-        exception: *mut HookException,
-        time_zone: usize,
-        previous_time_zone: &mut usize,
-    ) -> bool;
     fn web_internals_generate_text_fragment_url(window: *mut c_void, range: *mut c_void, current_url: usize) -> usize;
     fn web_internals_current_caret_rect(window: *mut c_void) -> *mut c_void;
     fn web_internals_activate_spelling_menu_item(
@@ -654,50 +628,8 @@ unsafe extern "C" {
         document_id: &mut i64,
     ) -> usize;
     fn web_internals_set_highlighted_node(window: *mut c_void, node: *mut c_void);
-    fn web_internals_click_through_ui_process(window: *mut c_void, x: f64, y: f64, promise: *mut c_void);
-    fn web_internals_mouse_event_through_ui_process(
-        window: *mut c_void,
-        r#type: MouseEventThroughUIProcessType,
-        x: f64,
-        y: f64,
-        options: &MouseEventOptions<'_>,
-        promise: *mut c_void,
-    );
-    /// The executor of the actions, or null if this rejected the promise instead of starting them.
-    fn web_internals_perform_actions(
-        window: *mut c_void,
-        internals: *mut c_void,
-        actions: usize,
-        promise: *mut c_void,
-    ) -> *mut c_void;
-    fn web_internals_web_element_reference(window: *mut c_void, element: *mut c_void) -> usize;
-    /// The executor of the actions.
-    fn web_internals_release_actions(window: *mut c_void, internals: *mut c_void, promise: *mut c_void) -> *mut c_void;
-    fn web_internals_wheel_through_ui_process(
-        window: *mut c_void,
-        x: f64,
-        y: f64,
-        delta_x: f64,
-        delta_y: f64,
-        precise: bool,
-        scroll_gesture_phase: ScrollGesturePhase,
-        ticks_x: Option<&f64>,
-        ticks_y: Option<&f64>,
-        modifiers: u16,
-        promise: *mut c_void,
-    );
-    fn web_internals_wheel(
-        window: *mut c_void,
-        x: f64,
-        y: f64,
-        delta_x: f64,
-        delta_y: f64,
-        precise: bool,
-        scroll_gesture_phase: ScrollGesturePhase,
-        ticks_x: Option<&f64>,
-        ticks_y: Option<&f64>,
-        promise: *mut c_void,
-    );
+    /// Lends the JSON value that the text is to the steps, unless it is none.
+    fn web_internals_lend_json(text: usize, context: *mut c_void, steps: JsonNodeSteps);
     fn web_internals_deliver_audio_frames(
         track: *mut c_void,
         sample_rate: u32,
@@ -730,19 +662,11 @@ unsafe extern "C" {
         seek_time: Option<&f64>,
         fast_seek: Option<&bool>,
     );
-    fn web_internals_create_stream_pulling_from_bytes(
-        window: *mut c_void,
-        bytes: ak::Span<'_, u8>,
-        pull_size: u32,
-    ) -> *mut c_void;
-    safe fn web_internals_disconnect_image_decoder();
-    fn web_internals_discard_pixels_of_still_images(window: *mut c_void, includes_needed_pixels: bool) -> u64;
-    fn web_internals_set_delay_before_decoding_still_images_smaller(window: *mut c_void, milliseconds: u32);
 }
 
 /// The report that the given C++ function lends, as a script reads it, whose objects have the prototype, with the
-/// result of the function. The unique ID of a node at one of the node keys of the report, or of an item of it, stands
-/// for the node, which C++ keeps alive while it lends the report.
+/// result of the function. The unique ID of a node at one of the node keys of the report stands for the node, which C++
+/// keeps alive while it lends the report.
 pub(crate) fn report_value<R>(
     cx: &BrandedCallContext<'_>,
     prototype: Option<Gc<Object>>,
@@ -766,16 +690,7 @@ fn lent_report<R>(
     let mut steps = |nodes: &[JsonNode<'_>]| {
         let value = js_value_of_json_nodes(vm, realm, nodes, prototype);
         if !node_keys.is_empty() && value.is_object() {
-            let object = value.as_object();
-            if object.is_array_exotic_object() {
-                let length = get_own(cx, object, const { &PropertyKey::from_constant_string("length") }).as_f64();
-                for index in 0..length as u64 {
-                    let item = get_own(cx, object, &PropertyKey::from_number(index));
-                    replace_node_ids(cx, item.as_object(), node_keys);
-                }
-            } else {
-                replace_node_ids(cx, object, node_keys);
-            }
+            replace_node_ids(cx, value.as_object(), node_keys);
         }
         report = Some(value);
     };
@@ -868,8 +783,40 @@ fn node_with_id_or_null(cx: &BrandedCallContext<'_>, node_id: i64) -> Value {
     }
 }
 
-/// The keys of the input hooks' reports whose values are nodes.
-const INPUT_NODE_KEYS: &[&str] = &["scroller", "target", "document"];
+/// As node_with_id_or_null(), but null for no ID as well.
+fn node_with_id_or_none(cx: &BrandedCallContext<'_>, node_id: Option<i64>) -> Value {
+    node_id.map_or(Value::NULL, |node_id| node_with_id_or_null(cx, node_id))
+}
+
+/// Defines what was decided about an input event on its report, with the scroller, if any: the document for its viewport,
+/// or the element whose box scrolls, with the pseudo-element that generated the box, if any.
+fn define_route_on_report(
+    cx: &BrandedCallContext<'_>,
+    report: Gc<Object>,
+    decision: InputRoutingDecision,
+    scroller: Option<AsyncScrollNodeStableID>,
+) {
+    define_on_report(cx, report, "decision", js_text(cx, &decision.name()));
+    let scroller_node_id = scroller.as_ref().map(|scroller| scroller.node_id.0);
+    define_on_report(cx, report, "scroller", node_with_id_or_none(cx, scroller_node_id));
+    if let Some(scroller) = scroller.filter(|scroller| scroller.kind == AsyncScrollNodeKind::PseudoElement) {
+        let name = pseudo_element_name(scroller.pseudo_element_type);
+        define_on_report(cx, report, "scrollerPseudoElement", js_text(cx, name));
+    }
+}
+
+/// The report of where the first step of a wheel gesture goes, which the scrolling state of the document decided.
+fn wheel_route_report<'w>(
+    cx: &BrandedCallContext<'w>,
+    decision: InputRoutingDecision,
+    scroller: Option<AsyncScrollNodeStableID>,
+    document_id: Option<i64>,
+) -> world::Value<'w> {
+    let report = Object::create(cx.vm(), cx.realm(), None);
+    define_route_on_report(cx, report, decision, scroller);
+    define_on_report(cx, report, "document", node_with_id_or_none(cx, document_id));
+    of_world_of_call(cx, report)
+}
 
 /// The state of a media session as a script reads it, made of ordinary objects, or null.
 fn media_session_state(cx: &BrandedCallContext<'_>, lend: impl FnOnce(*mut c_void, JsonNodeSteps)) -> Value {
@@ -886,15 +833,22 @@ struct DevToolsObjects {
     logged_objects: LoggedObjects,
 }
 
-/// The text of the JSON value.
-fn json_text(json: &Json) -> Utf16String {
+/// Runs the function with the steps that append the JSON value, given their context.
+fn with_json_clone_steps<R>(json: &Json, run: impl FnOnce(*mut c_void, JsonCloneSteps) -> R) -> R {
     let mut append = |builder: &JsonBuilder, _: &ErrorSlot| {
         json.append_to(builder);
         true
     };
     let (context, steps) = json_clone_steps(&mut append);
+    run(context, steps)
+}
+
+/// The text of the JSON value.
+fn json_text(json: &Json) -> Utf16String {
     // SAFETY: The steps outlive the call, and C++ transfers a reference to the string.
-    unsafe { Utf16String::from_raw_owned(web_internals_json_text(context, steps)) }
+    with_json_clone_steps(json, |context, steps| unsafe {
+        Utf16String::from_raw_owned(web_internals_json_text(context, steps))
+    })
 }
 
 /// The steps that list the prototype and the own properties of an object into the result given their context.
@@ -953,7 +907,6 @@ pub(crate) fn define_internals_property(realm: Gc<Realm>) {
     let internals = allocate(vm, |_| Internals {
         window,
         actions_running: Cell::new(false),
-        actions_executor: RefCell::default(),
         pending_action_test_result: RefCell::default(),
         display_list_dump_for_changes: RefCell::default(),
         gamepads: GcRefCell::default(),
@@ -968,14 +921,6 @@ pub(crate) fn define_internals_property(realm: Gc<Realm>) {
     );
 }
 
-/// Called once the actions of perform_actions() or release_actions() have finished and their promise is settled.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_internals_did_finish_actions(internals: &InterfaceCell) {
-    internals
-        .implementation::<Internals>()
-        .did_finish_actions(Vm::of_this_thread());
-}
-
 /// The associated Document of the window of the Internals object.
 fn associated_document<'c>(cx: &'c BrandedCallContext<'_>) -> &'c NodeCell {
     // SAFETY: The window keeps its associated Document alive across the call.
@@ -986,14 +931,18 @@ fn associated_document<'c>(cx: &'c BrandedCallContext<'_>) -> &'c NodeCell {
     }
 }
 
-fn node_of(node: &CppInterface) -> &NodeCell {
+pub(super) fn node_of(node: &CppInterface) -> &NodeCell {
     // SAFETY: The IDL names the interface of a node where this is used, and the wrapper keeps the node alive.
     unsafe { node.cell_ptr().cast::<NodeCell>().as_ref() }
 }
 
-fn font_computer(cx: &BrandedCallContext<'_>) -> FontComputerRef {
+pub(super) fn document(cx: &BrandedCallContext<'_>) -> CppDocument {
     // SAFETY: The window keeps its associated Document alive.
-    unsafe { CppDocument::from_raw(realm_window_associated_document(cx.realm())) }.font_computer()
+    unsafe { CppDocument::from_raw(realm_window_associated_document(cx.realm())) }
+}
+
+fn font_computer(cx: &BrandedCallContext<'_>) -> FontComputerRef {
+    document(cx).font_computer()
 }
 
 /// The time `frame_time_ms` milliseconds after the time origin of the window of the Internals object, in nanoseconds.
@@ -1030,8 +979,8 @@ fn request<const N: usize>(cx: &BrandedCallContext<'_>, action: &str, arguments:
 
 /// A promise in the realm of the window of the Internals object that the answer of the browser to a request of a test
 /// resolves, with an execution context of that realm on the stack.
-#[derive(Trace)]
-struct PendingAnswer {
+#[derive(Clone, Copy, Trace)]
+pub(crate) struct PendingAnswer {
     realm: Gc<Realm>,
     promise: StoredPromise,
 }
@@ -1052,7 +1001,18 @@ impl PendingAnswer {
         }
     }
 
-    fn resolve(&self, vm: &Vm, answer: Utf16String) {
+    /// The promise of an operation, which is resolved later.
+    pub(super) fn of_operation(cx: &BrandedCallContext<'_>, promise: StoredPromise) -> Self {
+        // SAFETY: The window is live.
+        let realm = unsafe { principal_realm_of_window(window(cx)) };
+        Self { realm, promise }
+    }
+
+    pub(super) fn realm(&self) -> Gc<Realm> {
+        self.realm
+    }
+
+    pub(crate) fn resolve(&self, vm: &Vm, answer: impl ToWorldValue) {
         with_temporary_execution_context(self.realm, || self.promise.resolve(vm, answer));
     }
 }
@@ -1093,6 +1053,11 @@ fn ask_with_action<'w>(cx: &BrandedCallContext<'w>, action: Utf16String, argumen
     promise.load(cx)
 }
 
+/// The state of the page of the window of the Internals object.
+pub(super) fn page(cx: &BrandedCallContext<'_>) -> PageStateRef {
+    PageState::of_document(&document(cx))
+}
+
 /// Runs steps of the Internals object that can throw, which put what they threw into the slot.
 fn run_internals_steps(
     cx: &BrandedCallContext<'_>,
@@ -1127,31 +1092,60 @@ unsafe extern "C" fn append_string(strings: *mut c_void, string: usize) {
     unsafe { (*strings.cast::<Vec<Utf16String>>()).push(Utf16String::from_raw_owned(string)) };
 }
 
-/// The members of a MouseEventThroughUIProcessOptions, laid out as MouseEventOptions in Internals.cpp.
+/// What was decided about an input event at one stage of its way, laid out as InternalsInputTraceRecord in
+/// Internals.cpp.
 #[repr(C)]
-struct MouseEventOptions<'a> {
-    button: u16,
-    modifiers: u16,
-    click_count: u16,
-    buttons: Option<&'a u16>,
-    locked_pointer_movement: Option<&'a LockedPointerMovement>,
-    pointer: Option<&'a PointerInit<'a>>,
+#[derive(Clone, Copy)]
+struct InputTraceRecord {
+    input_event_id: u64,
+    dom_target: i64,
+    scroller: i64,
+    has_dom_target: bool,
+    has_scroller: bool,
+    scroller_kind: AsyncScrollNodeKind,
+    scroller_pseudo_element_type: u8,
+    stage: InputTraceStage,
+    decision: InputRoutingDecision,
 }
 
-/// The members of an InternalPointerInit, laid out as PointerInit in Internals.cpp.
-#[repr(C)]
-struct PointerInit<'a> {
-    pointer_id: i32,
-    twist: i32,
-    width: f64,
-    height: f64,
-    pressure: f32,
-    tangential_pressure: f32,
-    tilt_x: Option<&'a i32>,
-    tilt_y: Option<&'a i32>,
-    altitude_angle: Option<&'a f64>,
-    azimuth_angle: Option<&'a f64>,
-    pointer_type: usize,
+impl Default for InputTraceRecord {
+    fn default() -> Self {
+        Self {
+            input_event_id: 0,
+            dom_target: 0,
+            scroller: 0,
+            has_dom_target: false,
+            has_scroller: false,
+            scroller_kind: AsyncScrollNodeKind::Element,
+            scroller_pseudo_element_type: 0,
+            stage: InputTraceStage::WebContent,
+            decision: InputRoutingDecision::NoAnswerFromCompositor,
+        }
+    }
+}
+
+impl InputTraceRecord {
+    fn dom_target(&self) -> Option<i64> {
+        self.has_dom_target.then_some(self.dom_target)
+    }
+
+    fn scroller(&self) -> Option<AsyncScrollNodeStableID> {
+        self.has_scroller.then_some(AsyncScrollNodeStableID {
+            node_id: UniqueNodeId(self.scroller),
+            kind: self.scroller_kind,
+            pseudo_element_type: self.scroller_pseudo_element_type,
+        })
+    }
+}
+
+/// The dump of the layout tree of the node, whose own layout is not brought up to date.
+fn layout_tree_dump(node: &NodeCell) -> Utf16String {
+    // SAFETY: The node is live, and the callee gives up the string.
+    unsafe {
+        Utf16String::from_raw_owned(web_internals_dump_layout_tree(
+            core::ptr::from_ref(node).cast_mut().cast(),
+        ))
+    }
 }
 
 /// The statistics of the style updates of a document, laid out as InternalsStyleUpdateStatistics in Internals.cpp.
@@ -1180,13 +1174,6 @@ pub(crate) struct Internals {
     window: CppWindow,
     #[gc(untraced)]
     actions_running: Cell<bool>,
-    /// Keeps the executor alive until its actions have finished, which clears this.
-    #[gc(untraced)]
-    #[cfg_attr(
-        ladybird_gc_lints,
-        expect(root_in_traced_type, reason = "the root is cleared once the actions finish")
-    )]
-    actions_executor: RefCell<Option<CellRoot<c_void>>>,
     #[gc(untraced)]
     pending_action_test_result: RefCell<Option<Utf16String>>,
     #[gc(untraced)]
@@ -1202,11 +1189,30 @@ impl Internals {
         &self,
         cx: &mut BrandedCallContext<'w>,
     ) -> WebIdlResult<world::Value<'w>> {
-        let window = self.window.as_ptr();
-        // SAFETY: The window is live, and the steps outlive the call.
-        let (report, ()) = report(cx, |context, steps| unsafe {
-            web_internals_compare_layout_tree_with_full_rebuild(window, context, steps);
-        });
+        let document = document(cx);
+        let dump_layout_tree = || {
+            render_state_testing::update_layout(&*cx, document.cell());
+            layout_tree_dump(document.cell())
+        };
+
+        let incremental = dump_layout_tree();
+        // SAFETY: The window is live.
+        unsafe { web_internals_tear_down_layout_tree(self.window.as_ptr()) };
+        let full = dump_layout_tree();
+
+        let report = Object::create(cx.vm(), cx.realm(), None);
+        let matches = incremental == full;
+        define_on_report(cx, report, "matches", Value::from_bool(matches));
+        if !matches {
+            for (name, dump) in [("incremental", incremental), ("full", full)] {
+                define_on_report(
+                    cx,
+                    report,
+                    name,
+                    Value::from_string(PrimitiveString::create(cx.vm(), dump)),
+                );
+            }
+        }
         Ok(of_world_of_call(cx, report))
     }
 
@@ -1301,12 +1307,33 @@ impl Internals {
     }
 
     pub(crate) fn take_input_trace<'w>(&self, cx: &mut BrandedCallContext<'w>) -> WebIdlResult<world::Value<'w>> {
-        let window = self.window.as_ptr();
-        // SAFETY: The window is live, and the steps outlive the call.
-        let (report, ()) = report_value(cx, None, INPUT_NODE_KEYS, |context, steps| unsafe {
-            web_internals_take_input_trace(window, context, steps);
+        unsafe extern "C" fn append(records: *mut c_void, record: &InputTraceRecord) {
+            // SAFETY: The context is the vector of records.
+            unsafe { &mut *records.cast::<Vec<InputTraceRecord>>() }.push(*record);
+        }
+        let mut records: Vec<InputTraceRecord> = Vec::new();
+        // SAFETY: The window is live, and the vector outlives the call.
+        unsafe { web_internals_take_input_trace(self.window.as_ptr(), (&raw mut records).cast(), append) };
+
+        // The compositor sees each input event from the UI before this process does. Events in UI order, and within an
+        // event the compositor's records first, read as the way the event went. Input that did not come from the UI goes
+        // last.
+        records.sort_by_key(|record| match record.input_event_id {
+            0 => u64::MAX,
+            id => id,
         });
-        Ok(report.to_world_value(cx))
+
+        let reports = MarkedVec::with_capacity(cx.vm(), records.len());
+        for record in records {
+            let report = Object::create(cx.vm(), cx.realm(), None);
+            define_on_report(cx, report, "id", Value::from_f64(record.input_event_id as f64));
+            define_on_report(cx, report, "stage", js_text(cx, &record.stage.name()));
+            define_route_on_report(cx, report, record.decision, record.scroller());
+            define_on_report(cx, report, "target", node_with_id_or_none(cx, record.dom_target()));
+            reports.push(Value::from_object(report));
+        }
+        let reports = Array::create_from_list(cx.vm(), cx.realm(), &reports);
+        Ok(Value::from_object(reports).to_world_value(cx))
     }
 
     pub(crate) fn compositor_wheel_target_at<'w>(
@@ -1317,12 +1344,17 @@ impl Internals {
         delta_x: f64,
         delta_y: f64,
     ) -> WebIdlResult<world::Value<'w>> {
-        let window = self.window.as_ptr();
-        // SAFETY: The window is live, and the steps outlive the call.
-        let (report, ()) = report_value(cx, None, INPUT_NODE_KEYS, |context, steps| unsafe {
-            web_internals_compositor_wheel_target_at(window, x, y, delta_x, delta_y, context, steps);
-        });
-        Ok(report.to_world_value(cx))
+        let mut route = InputTraceRecord::default();
+        // SAFETY: The window is live.
+        unsafe {
+            web_internals_compositor_wheel_target_at(self.window.as_ptr(), x, y, delta_x, delta_y, &mut route);
+        }
+        Ok(wheel_route_report(
+            cx,
+            route.decision,
+            route.scroller(),
+            route.dom_target(),
+        ))
     }
 
     pub(crate) fn recorded_display_list_wheel_target_at<'w>(
@@ -1346,21 +1378,12 @@ impl Internals {
             Some(FirstWheelStepRouteForTesting { route, document_id }) => (route.decision, route.scroller, document_id),
             None => (InputRoutingDecision::NoAsyncScrollingState, None, None),
         };
-        let node_or_null = |id: Option<UniqueNodeId>| id.map_or(Value::NULL, |id| node_with_id_or_null(cx, id.0));
-        let report = Object::create(cx.vm(), cx.realm(), None);
-        define_on_report(cx, report, "decision", js_text(cx, &decision.name()));
-        define_on_report(
+        Ok(wheel_route_report(
             cx,
-            report,
-            "scroller",
-            node_or_null(scroller.map(|scroller| scroller.node_id)),
-        );
-        if let Some(scroller) = scroller.filter(|scroller| scroller.kind == AsyncScrollNodeKind::PseudoElement) {
-            let name = pseudo_element_name(scroller.pseudo_element_type);
-            define_on_report(cx, report, "scrollerPseudoElement", js_text(cx, name));
-        }
-        define_on_report(cx, report, "document", node_or_null(document_id));
-        Ok(of_world_of_call(cx, report))
+            decision,
+            scroller,
+            document_id.map(|document_id| document_id.0),
+        ))
     }
 
     pub(crate) fn take_context_menu_request<'w>(
@@ -1405,12 +1428,33 @@ impl Internals {
         x: f64,
         y: f64,
     ) -> WebIdlResult<Option<world::Value<'w>>> {
-        let window = self.window.as_ptr();
-        // SAFETY: The window is live, and the steps outlive the call.
-        let (report, ()) = report_value(cx, None, &["node"], |context, steps| unsafe {
-            web_internals_hit_test(window, x, y, context, steps);
+        let position = CssPixelPoint {
+            x: CssPixels::nearest_value_for(x),
+            y: CssPixels::nearest_value_for(y),
+        };
+        let document = document(cx);
+        // NB: The layout tree that is hit tested may not have been built yet.
+        if !pointer_input::update_layout(&*cx, document.cell()) {
+            return Ok(None);
+        }
+        let Some(hit) = pointer_input::hit_test(&*cx, document.cell(), position, None) else {
+            return Ok(None);
+        };
+        let vm = cx.vm();
+        // SAFETY: The node that was hit is live.
+        let node = hit.node.map_or(Value::NULL, |node| {
+            Value::from_object(wrap_node_in_realm(cx.realm(), unsafe { node.as_ref() }))
         });
-        Ok(report.is_object().then(|| report.to_world_value(cx)))
+        let report = Object::create(vm, cx.realm(), None);
+        for (name, value) in [
+            ("node", node),
+            ("indexInNode", Value::from_f64(hit.index_in_node as f64)),
+        ] {
+            report
+                .create_data_property_or_throw(vm, &PropertyKey::from_utf8(name), value)
+                .expect("CreateDataPropertyOrThrow does not throw on a new ordinary object");
+        }
+        Ok(Some(of_world_of_call(cx, report)))
     }
 
     pub(crate) fn image_animation_state_for_url<'w>(
@@ -1874,11 +1918,23 @@ impl Internals {
         Ok(())
     }
 
+    pub(crate) fn disconnect_image_decoder(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<()> {
+        web_internals_disconnect_image_decoder();
+        Ok(())
+    }
+
     pub(crate) fn discard_decoded_image_frames(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<u64> {
         // SAFETY: The window is live.
         let discarded_by_compositor =
             unsafe { web_internals_discard_pixels_of_still_images(self.window.as_ptr(), true) };
         Ok(libweb_rust::html::bitmap_image::discard_all_discardable_frames(cx) as u64 + discarded_by_compositor)
+    }
+
+    pub(crate) fn discard_unneeded_image_frames(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<u64> {
+        // SAFETY: The window is live.
+        let discarded_by_compositor =
+            unsafe { web_internals_discard_pixels_of_still_images(self.window.as_ptr(), false) };
+        Ok(libweb_rust::html::bitmap_image::discard_unneeded_frames(cx) as u64 + discarded_by_compositor)
     }
 
     pub(crate) fn inject_clock_tick(
@@ -2653,99 +2709,6 @@ impl Internals {
         Ok(ask(cx, "popup-state-change", state))
     }
 
-    #[expect(clippy::too_many_arguments, reason = "the arguments of mouseDown()")]
-    pub(crate) fn mouse_down(
-        &self,
-        _: &BrandedCallContext<'_>,
-        x: f64,
-        y: f64,
-        click_count: u16,
-        button: u16,
-        modifiers: u16,
-        buttons: Option<u16>,
-    ) -> WebIdlResult<()> {
-        // SAFETY: The window is live.
-        unsafe {
-            web_internals_mouse_down(
-                self.window.as_ptr(),
-                x,
-                y,
-                click_count,
-                button,
-                modifiers,
-                buttons.as_ref(),
-            );
-        }
-        Ok(())
-    }
-
-    pub(crate) fn mouse_up(
-        &self,
-        _: &BrandedCallContext<'_>,
-        x: f64,
-        y: f64,
-        button: u16,
-        modifiers: u16,
-        buttons: u16,
-    ) -> WebIdlResult<()> {
-        // SAFETY: The window is live.
-        unsafe { web_internals_mouse_up(self.window.as_ptr(), x, y, button, modifiers, buttons) };
-        Ok(())
-    }
-
-    pub(crate) fn mouse_move(
-        &self,
-        _: &BrandedCallContext<'_>,
-        x: f64,
-        y: f64,
-        modifiers: u16,
-        buttons: u16,
-    ) -> WebIdlResult<()> {
-        // SAFETY: The window is live.
-        unsafe { web_internals_mouse_move(self.window.as_ptr(), x, y, modifiers, buttons) };
-        Ok(())
-    }
-
-    pub(crate) fn mouse_leave(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<()> {
-        // SAFETY: The window is live.
-        unsafe { web_internals_mouse_leave(self.window.as_ptr()) };
-        Ok(())
-    }
-
-    pub(crate) fn mouse_cancel(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<()> {
-        // SAFETY: The window is live.
-        unsafe { web_internals_mouse_cancel(self.window.as_ptr()) };
-        Ok(())
-    }
-
-    pub(crate) fn click(
-        &self,
-        _: &BrandedCallContext<'_>,
-        x: f64,
-        y: f64,
-        click_count: u16,
-        button: u16,
-        modifiers: u16,
-    ) -> WebIdlResult<()> {
-        // SAFETY: The window is live.
-        unsafe { web_internals_click(self.window.as_ptr(), x, y, click_count, button, modifiers) };
-        Ok(())
-    }
-
-    pub(crate) fn click_and_hold(
-        &self,
-        _: &BrandedCallContext<'_>,
-        x: f64,
-        y: f64,
-        click_count: u16,
-        button: u16,
-        modifiers: u16,
-    ) -> WebIdlResult<()> {
-        // SAFETY: The window is live.
-        unsafe { web_internals_click_and_hold(self.window.as_ptr(), x, y, click_count, button, modifiers) };
-        Ok(())
-    }
-
     pub(crate) fn pinch(
         &self,
         _: &BrandedCallContext<'_>,
@@ -2778,124 +2741,15 @@ impl Internals {
         Ok(())
     }
 
-    pub(crate) fn send_text(
-        &self,
-        _: &BrandedCallContext<'_>,
-        target: CppInterface,
-        text: Utf16String,
-        modifiers: u16,
-    ) -> WebIdlResult<()> {
-        // SAFETY: The window and the target are live, and the text is lent for the call.
-        unsafe {
-            web_internals_send_text(
-                self.window.as_ptr(),
-                target.cell().as_ptr(),
-                text.raw_identity(),
-                modifiers,
-            );
-        }
-        Ok(())
-    }
-
-    pub(crate) fn send_text_through_ui_process(
-        &self,
-        _: &BrandedCallContext<'_>,
-        text: Utf16String,
-    ) -> WebIdlResult<()> {
-        // SAFETY: The window is live, and the text is lent for the call.
-        unsafe { web_internals_send_text_through_ui_process(self.window.as_ptr(), text.raw_identity()) };
-        Ok(())
-    }
-
-    pub(crate) fn send_key_through_ui_process(
-        &self,
-        _: &BrandedCallContext<'_>,
-        key_name: Utf16String,
-        modifiers: u16,
-    ) -> WebIdlResult<()> {
-        // SAFETY: The window is live, and the key name is lent for the call.
-        unsafe { web_internals_send_key_through_ui_process(self.window.as_ptr(), key_name.raw_identity(), modifiers) };
-        Ok(())
-    }
-
-    pub(crate) fn send_key(
-        &self,
-        _: &BrandedCallContext<'_>,
-        target: CppInterface,
-        key_name: Utf16String,
-        modifiers: u16,
-        repeat_count: u32,
-    ) -> WebIdlResult<()> {
-        // SAFETY: The window and the target are live, and the key name is lent for the call.
-        unsafe {
-            web_internals_send_key(
-                self.window.as_ptr(),
-                target.cell().as_ptr(),
-                key_name.raw_identity(),
-                modifiers,
-                repeat_count,
-            );
-        }
-        Ok(())
-    }
-
-    pub(crate) fn send_key_at_position(
-        &self,
-        _: &BrandedCallContext<'_>,
-        target: CppInterface,
-        position_key_name: Utf16String,
-        character: Utf16String,
-        modifiers: u16,
-        unmodified_character: Utf16String,
-    ) -> WebIdlResult<()> {
-        // SAFETY: The window and the target are live, and the strings are lent for the call.
-        unsafe {
-            web_internals_send_key_at_position(
-                self.window.as_ptr(),
-                target.cell().as_ptr(),
-                position_key_name.raw_identity(),
-                character.raw_identity(),
-                modifiers,
-                unmodified_character.raw_identity(),
-            );
-        }
-        Ok(())
-    }
-
-    pub(crate) fn send_text_editing_command(
+    pub(crate) fn paste(
         &self,
         cx: &BrandedCallContext<'_>,
         target: CppInterface,
-        command_name: Utf16String,
-        extend_selection: bool,
-    ) -> WebIdlResult<()> {
-        // SAFETY: The window and the target are live, the slot holds no exception, and the command name is lent
-        // for the call.
-        run_internals_steps(cx, |exception| unsafe {
-            web_internals_send_text_editing_command(
-                exception,
-                self.window.as_ptr(),
-                target.cell().as_ptr(),
-                command_name.raw_identity(),
-                extend_selection,
-            )
-        })
-    }
-
-    pub(crate) fn paste(
-        &self,
-        _: &BrandedCallContext<'_>,
-        target: CppInterface,
         text: Utf16String,
     ) -> WebIdlResult<()> {
-        // SAFETY: The window and the target are live, and the text is lent for the call.
-        unsafe { web_internals_paste(self.window.as_ptr(), target.cell().as_ptr(), text.raw_identity()) };
-        Ok(())
-    }
-
-    pub(crate) fn commit_text(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<()> {
-        // SAFETY: The window is live.
-        unsafe { web_internals_commit_text(self.window.as_ptr()) };
+        dom_bindings::focus(cx, node_of(&target), false, None);
+        // SAFETY: The window is live, and the text is lent for the call.
+        unsafe { web_internals_paste(self.window.as_ptr(), text.raw_identity()) };
         Ok(())
     }
 
@@ -3369,7 +3223,7 @@ impl Internals {
         _: &BrandedCallContext<'_>,
         element: CppInterface,
     ) -> WebIdlResult<bool> {
-        // SAFETY: The node is a live media element, and the bindings run on the main thread.
+        // SAFETY: The element is live.
         Ok(unsafe { dom_bindings::media_flag(node_of(&element), MediaFlag::IsPlayingAudio) })
     }
 
@@ -3438,7 +3292,7 @@ impl Internals {
         else {
             return Ok(());
         };
-        // SAFETY: The element is a live media element.
+        // SAFETY: The element is live.
         unsafe { dom_bindings::set_media_ready_state(node_of(&element), ready_state) };
         Ok(())
     }
@@ -3449,7 +3303,7 @@ impl Internals {
         element: CppInterface,
         paused: bool,
     ) -> WebIdlResult<()> {
-        // SAFETY: The element is a live media element.
+        // SAFETY: The element is live.
         unsafe { dom_bindings::set_media_paused(node_of(&element), paused) };
         Ok(())
     }
@@ -3460,7 +3314,7 @@ impl Internals {
         element: CppInterface,
         seeking: bool,
     ) -> WebIdlResult<()> {
-        // SAFETY: The element is a live media element.
+        // SAFETY: The element is live.
         unsafe { dom_bindings::set_media_seeking(node_of(&element), seeking) };
         Ok(())
     }
@@ -3564,8 +3418,7 @@ impl Internals {
     }
 
     pub(crate) fn dump_layout_tree(&self, _: &BrandedCallContext<'_>, node: CppInterface) -> WebIdlResult<Utf16String> {
-        // SAFETY: The node is live, and the callee gives up the string.
-        Ok(unsafe { Utf16String::from_raw_owned(web_internals_dump_layout_tree(node.cell().as_ptr())) })
+        Ok(layout_tree_dump(node_of(&node)))
     }
 
     pub(crate) fn dump_stacking_context_tree(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
@@ -3594,9 +3447,12 @@ impl Internals {
         Ok(unsafe { Utf16String::from_raw_owned(web_internals_heap_census()) })
     }
 
-    pub(crate) fn dump_session_history(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
-        // SAFETY: The window is live, and the callee gives up the string.
-        Ok(unsafe { Utf16String::from_raw_owned(web_internals_dump_session_history(self.window.as_ptr())) })
+    pub(crate) fn dump_session_history(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
+        let Some(navigable) = document(cx).navigable() else {
+            return Ok(text("(no navigable)"));
+        };
+        let history = String::from_utf16_lossy(&request(cx, "ui-process-session-history", []).to_utf16());
+        Ok(text(session_history::dump(&history, &navigable)))
     }
 
     pub(crate) fn has_populated_document(
@@ -3689,7 +3545,7 @@ impl Internals {
     }
 
     pub(crate) fn has_shadow_root(&self, cx: &BrandedCallContext<'_>, element: CppInterface) -> WebIdlResult<bool> {
-        // SAFETY: The node is not used.
+        // SAFETY: The element is live, and the shadow root, if there is one, is wrapped before this reads it.
         Ok(unsafe { dom_bindings::shadow_root(cx, node_of(&element)) }.is_some())
     }
 
@@ -3700,7 +3556,8 @@ impl Internals {
     ) -> WebIdlResult<Option<CppInterface>> {
         let element = node_of(&element);
         dom_bindings::ensure_input_shadow_tree(cx, element);
-        // SAFETY: The shadow root is wrapped before anything calls into C++, and is wrapped as a ShadowRoot.
+        // SAFETY: The element and shadow root are live, and the shadow root is wrapped before anything calls into C++,
+        // and is wrapped as a ShadowRoot.
         Ok(
             unsafe { dom_bindings::shadow_root(cx, element) }.map(|shadow_root| unsafe {
                 CppInterface::from_wrapper(wrap_wrappable(cx, NonNull::from(shadow_root).cast()))
@@ -4051,10 +3908,72 @@ impl Internals {
     }
 
     pub(crate) fn load_reference_test_metadata(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<()> {
-        // SAFETY: The window is live, and the slot holds no exception.
-        run_internals_steps(cx, |exception| unsafe {
-            web_internals_load_reference_test_metadata(exception, self.window.as_ptr())
-        })
+        // https://web-platform-tests.org/writing-tests/reftests.html#components-of-a-reftest
+        let document = document(cx);
+        let attribute_values = |selector: &str, name: &Utf16FlyString| {
+            let elements = query_selector_all_nodes(
+                cx.vm(),
+                DomNode::from(document.cell()),
+                &Utf16String::from_utf8(selector),
+            )
+            .expect("the selector is valid");
+            let values: Vec<_> = elements
+                .values()
+                .iter()
+                // SAFETY: The selector matches live elements.
+                .map(|element| unsafe { CppElement::from_raw(element.as_ptr()) })
+                .map(|element| element.get_attribute(name).unwrap_or_default())
+                .collect();
+            values
+        };
+        let references = |selector| {
+            let urls = attribute_values(selector, &ak::fly_string!("href"))
+                .into_iter()
+                .map(|href| {
+                    let url = document.encoding_parse_url(&href).ok_or_else(|| {
+                        dom_exception(
+                            "OperationError",
+                            &format!(
+                                "Failed to construct URL for '{}'",
+                                String::from_utf16_lossy(&href.to_utf16())
+                            ),
+                        )
+                    })?;
+                    Ok(Json::string(url.as_str()))
+                });
+            urls.collect::<WebIdlResult<Vec<_>>>().map(Json::Array)
+        };
+
+        let mut metadata = JsonObject::default();
+        metadata.set("match_references", references("link[rel=match i]")?);
+        metadata.set("mismatch_references", references("link[rel=mismatch i]")?);
+
+        let mut fuzzy_configurations = Vec::new();
+        for content in attribute_values("meta[name=fuzzy i]", &ak::fly_string!("content")) {
+            let content = String::from_utf16_lossy(&content.to_utf16());
+            let mut configuration = JsonObject::default();
+            let content = match content.split_once(':') {
+                Some((reference, content)) => {
+                    let url = document
+                        .encoding_parse_url(&Utf16String::from_utf8(reference))
+                        .ok_or_else(|| {
+                            dom_exception("OperationError", &format!("Failed to construct URL for '{reference}'"))
+                        })?;
+                    configuration.set("reference", Json::string(url.as_str()));
+                    content
+                }
+                None => &content,
+            };
+            configuration.set("content", Json::string(content));
+            fuzzy_configurations.push(Json::Object(configuration));
+        }
+        metadata.set("fuzzy", Json::Array(fuzzy_configurations));
+
+        // SAFETY: The window is live, and the steps outlive the call.
+        with_json_clone_steps(&Json::Object(metadata), |context, steps| unsafe {
+            web_internals_did_receive_reference_test_metadata(self.window.as_ptr(), context, steps);
+        });
+        Ok(())
     }
 
     pub(crate) fn has_completed_initial_paint(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
@@ -4586,6 +4505,7 @@ impl Internals {
         Ok(())
     }
 
+    /// Every position request then fails with POSITION_UNAVAILABLE, as it does when no position can be found.
     pub(crate) fn set_geolocation_emulated_position_unavailable(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<()> {
         // SAFETY: The window is live.
         unsafe { web_internals_set_geolocation_emulated_position_unavailable(self.window.as_ptr()) };
@@ -4851,90 +4771,31 @@ impl Internals {
         ))
     }
 
-    pub(crate) fn click_through_ui_process(
-        &self,
-        _: &BrandedCallContext<'_>,
-        promise: StoredPromise,
-        x: f64,
-        y: f64,
-    ) -> WebIdlResult<()> {
-        let promise = promise.raw();
-        // SAFETY: The window and the promise are live.
-        unsafe { web_internals_click_through_ui_process(self.window.as_ptr(), x, y, promise.as_ptr().cast()) };
-        Ok(())
-    }
-
-    pub(crate) fn mouse_event_through_ui_process(
-        &self,
-        _: &BrandedCallContext<'_>,
-        promise: StoredPromise,
-        r#type: MouseEventThroughUIProcessType,
-        x: f64,
-        y: f64,
-        options: MouseEventThroughUIProcessOptions,
-    ) -> WebIdlResult<()> {
-        let promise = promise.raw();
-        let pointer = options.pointer.as_ref().map(|pointer| PointerInit {
-            pointer_id: pointer.pointer_id,
-            twist: pointer.twist,
-            width: pointer.width,
-            height: pointer.height,
-            pressure: pointer.pressure,
-            tangential_pressure: pointer.tangential_pressure,
-            tilt_x: pointer.tilt_x.as_ref(),
-            tilt_y: pointer.tilt_y.as_ref(),
-            altitude_angle: pointer.altitude_angle.as_ref(),
-            azimuth_angle: pointer.azimuth_angle.as_ref(),
-            pointer_type: pointer.pointer_type.raw_identity(),
-        });
-        let event_options = MouseEventOptions {
-            button: options.button,
-            modifiers: options.modifiers,
-            click_count: options.click_count,
-            buttons: options.buttons.as_ref(),
-            locked_pointer_movement: options.locked_pointer_movement.as_ref(),
-            pointer: pointer.as_ref(),
-        };
-        // SAFETY: The window and the promise are live, and the options are lent for the call.
-        unsafe {
-            web_internals_mouse_event_through_ui_process(
-                self.window.as_ptr(),
-                r#type,
-                x,
-                y,
-                &event_options,
-                promise.as_ptr().cast(),
-            );
-        }
-        Ok(())
-    }
-
-    /// Runs an action sequence, which the steps start given the cell of the Internals object, unless one is running.
+    /// Runs an action sequence, which the steps start, unless one is running.
     fn run_actions(
         this: &Ref<Self>,
         cx: &BrandedCallContext<'_>,
         promise: StoredPromise,
-        start: impl FnOnce(*mut c_void) -> *mut c_void,
+        start: impl FnOnce(PageStateRef, CppBrowsingContext, Completion),
     ) {
         if this.actions_running.replace(true) {
             promise.reject(cx.vm(), Utf16String::from_utf8("An action sequence is already running"));
             return;
         }
-        let Some(executor) = NonNull::new(start(cell_into_abi(*this))) else {
-            this.actions_running.set(false);
-            return;
+        let browsing_context = this
+            .window
+            .browsing_context()
+            .expect("a document that runs script has one");
+        let completion = Completion::Internals {
+            internals: *this,
+            promise,
         };
-        // NB: The actions may have finished already.
-        if this.actions_running.get() {
-            // SAFETY: C++ returns a live cell.
-            let executor = CellRoot::new(unsafe { Gc::from_non_null(executor) });
-            this.actions_executor.replace(Some(executor));
-        }
+        start(PageState::of_document(&document(cx)), browsing_context, completion);
     }
 
-    fn did_finish_actions(&self, vm: &Vm) {
+    /// Called once the actions of perform_actions() or release_actions() have finished and their promise is settled.
+    pub(crate) fn did_finish_actions(&self, vm: &Vm) {
         self.actions_running.set(false);
-        self.actions_executor.take();
         if let Some(text) = self.pending_action_test_result.take() {
             self.finish_test(vm, text);
         }
@@ -4946,107 +4807,52 @@ impl Internals {
         promise: StoredPromise,
         actions: Utf16String,
     ) -> WebIdlResult<()> {
-        // SAFETY: The window, the Internals object and the promise are live, and the actions are lent for the call.
-        Self::run_actions(this, cx, promise, |internals| unsafe {
-            web_internals_perform_actions(
-                this.window.as_ptr(),
-                internals,
-                actions.raw_identity(),
-                promise.raw().as_ptr().cast(),
-            )
+        let vm = cx.vm();
+        let mut parameters = None;
+        let mut take_in = |nodes: &[JsonNode<'_>]| parameters = Some(Json::of_nodes(&mut nodes.iter()));
+        let (context, steps) = json_node_steps(&mut take_in);
+        // SAFETY: The actions are lent for the call, which the context outlives.
+        unsafe { web_internals_lend_json(actions.raw_identity(), context, steps) };
+        let Some(parameters) = parameters else {
+            promise.reject(vm, Utf16String::from_utf8("Invalid action JSON"));
+            return Ok(());
+        };
+
+        // SAFETY: The window is live.
+        unsafe { web_internals_synchronize_compositor(this.window.as_ptr()) };
+        let options = ActionsOptions::WebElementOrigins;
+        Self::run_actions(this, cx, promise, |page, browsing_context, completion| {
+            perform_actions(vm, page, browsing_context, &parameters, options, completion);
         });
         Ok(())
     }
 
     pub(crate) fn web_element_reference(
         &self,
-        _: &BrandedCallContext<'_>,
+        cx: &BrandedCallContext<'_>,
         element: CppInterface,
     ) -> WebIdlResult<Utf16String> {
-        // SAFETY: The window and the element are live, and the callee gives up the string.
-        Ok(unsafe {
-            Utf16String::from_raw_owned(web_internals_web_element_reference(
-                self.window.as_ptr(),
-                element.cell().as_ptr(),
-            ))
-        })
+        let browsing_context = self
+            .window
+            .browsing_context()
+            .expect("a document that runs script has one");
+        // SAFETY: The element is live.
+        let element = unsafe { DomNode::from_ptr(element.cell().as_ptr()) }.expect("the element is not null");
+        let reference = get_or_create_a_reference(cx.vm(), &browsing_context, element)
+            .map_err(|_| dom_exception("InvalidStateError", "The window is closed"))?;
+        Ok(Utf16String::from_utf8(&reference))
     }
 
+    /// https://w3c.github.io/webdriver/#release-actions
     pub(crate) fn release_actions(
         this: &Ref<Self>,
         cx: &BrandedCallContext<'_>,
         promise: StoredPromise,
     ) -> WebIdlResult<()> {
-        // SAFETY: The window, the Internals object and the promise are live.
-        Self::run_actions(this, cx, promise, |internals| unsafe {
-            web_internals_release_actions(this.window.as_ptr(), internals, promise.raw().as_ptr().cast())
+        let options = ActionsOptions::WebElementOrigins;
+        Self::run_actions(this, cx, promise, |page, browsing_context, completion| {
+            release_actions(cx.vm(), page, browsing_context, options, completion);
         });
-        Ok(())
-    }
-
-    #[allow(clippy::too_many_arguments, reason = "the IDL operation has these arguments")]
-    pub(crate) fn wheel_through_ui_process(
-        &self,
-        _: &BrandedCallContext<'_>,
-        promise: StoredPromise,
-        x: f64,
-        y: f64,
-        delta_x: f64,
-        delta_y: f64,
-        precise: bool,
-        scroll_gesture_phase: ScrollGesturePhase,
-        ticks: WheelTicks,
-        modifiers: u16,
-    ) -> WebIdlResult<()> {
-        let promise = promise.raw();
-        // SAFETY: The window and the promise are live.
-        unsafe {
-            web_internals_wheel_through_ui_process(
-                self.window.as_ptr(),
-                x,
-                y,
-                delta_x,
-                delta_y,
-                precise,
-                scroll_gesture_phase,
-                ticks.x.as_ref(),
-                ticks.y.as_ref(),
-                modifiers,
-                promise.as_ptr().cast(),
-            );
-        }
-        Ok(())
-    }
-
-    #[allow(clippy::too_many_arguments, reason = "the IDL operation has these arguments")]
-    pub(crate) fn wheel(
-        &self,
-        _: &BrandedCallContext<'_>,
-        promise: StoredPromise,
-        x: f64,
-        y: f64,
-        delta_x: f64,
-        delta_y: f64,
-        precise: bool,
-        scroll_gesture_phase: ScrollGesturePhase,
-        ticks: WheelTicks,
-    ) -> WebIdlResult<()> {
-        let promise = promise.raw();
-        // SAFETY: The window and the promise are live.
-        unsafe {
-            web_internals_wheel(
-                self.window.as_ptr(),
-                x,
-                y,
-                delta_x,
-                delta_y,
-                precise,
-                scroll_gesture_phase,
-                ticks.x.as_ref(),
-                ticks.y.as_ref(),
-                promise.as_ptr().cast(),
-            );
-        }
         Ok(())
     }
 
@@ -5156,39 +4962,12 @@ impl Internals {
 
     pub(crate) fn create_stream_pulling_from_bytes(
         &self,
-        _: &BrandedCallContext<'_>,
+        cx: &BrandedCallContext<'_>,
         bytes: ByteString,
         pull_size: u32,
     ) -> WebIdlResult<Ref<ReadableStream>> {
-        // SAFETY: The window is live, the bytes are lent for the call, and C++ returns a live ReadableStream.
-        Ok(unsafe {
-            cell_from_abi(web_internals_create_stream_pulling_from_bytes(
-                self.window.as_ptr(),
-                ak::Span::new(bytes.as_bytes()),
-                pull_size,
-            ))
-        })
-    }
-
-    pub(crate) fn disconnect_image_decoder(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<()> {
-        web_internals_disconnect_image_decoder();
-        Ok(())
-    }
-
-    pub(crate) fn discard_unneeded_image_frames(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<u64> {
         // SAFETY: The window is live.
-        let discarded_by_compositor =
-            unsafe { web_internals_discard_pixels_of_still_images(self.window.as_ptr(), false) };
-        Ok(libweb_rust::html::bitmap_image::discard_unneeded_frames(cx) as u64 + discarded_by_compositor)
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn display_list_dump_formats_are_distinct() {
-        assert_ne!(DisplayListDumpFormat::Text, DisplayListDumpFormat::Jsonl);
+        let realm = unsafe { principal_realm_of_window(window(cx)) };
+        Ok(stream_of_bytes(cx.vm(), realm, bytes.as_bytes(), pull_size))
     }
 }

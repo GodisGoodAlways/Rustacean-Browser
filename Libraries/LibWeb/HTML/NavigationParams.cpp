@@ -52,6 +52,7 @@ void* web_html_navigable_parent(Navigable const&);
 void* web_html_navigable_container(Navigable const&);
 WindowProxy* web_html_navigable_active_window_proxy(Navigable&);
 BrowsingContext* web_html_navigable_active_browsing_context(LocalNavigable&);
+void web_html_navigable_id(LocalNavigable const&, CrossProcessId&);
 }
 
 GC_DEFINE_ALLOCATOR(NavigationParams);
@@ -92,6 +93,11 @@ DOM::Document* web_html_navigable_container_document(LocalNavigable const& navig
 bool web_html_navigable_is_top_level_traversable(LocalNavigable const& navigable)
 {
     return navigable.is_top_level_traversable();
+}
+
+void web_html_navigable_id(LocalNavigable const& navigable, CrossProcessId& id)
+{
+    id = navigable.id();
 }
 
 Window* web_html_navigable_active_window(LocalNavigable& navigable)

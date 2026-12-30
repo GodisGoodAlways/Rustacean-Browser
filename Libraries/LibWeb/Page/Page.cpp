@@ -85,6 +85,8 @@ void web_webgl_restore_contexts_of_this_thread();
 namespace Web {
 
 extern "C" GC::ForeignCell* web_page_state_create(Page&, PageClient&);
+extern "C" GC::ForeignCell* web_page_state_of_document(DOM::Document&);
+extern "C" void web_page_for_each_hosted_document(Page&, void*, void (*)(void*, DOM::Document*));
 
 GC_DEFINE_ALLOCATOR(Page);
 
@@ -3371,6 +3373,20 @@ void web_page_hosted_navigables(Page const& page, void* navigables, void (*on_na
 {
     for (auto const& navigable : page.hosted_navigables())
         on_navigable(navigables, navigable.ptr());
+}
+
+// Called by Bindings/Rust/src/page/state.rs.
+GC::ForeignCell* web_page_state_of_document(DOM::Document& document)
+{
+    return document.page().state().ptr();
+}
+
+void web_page_for_each_hosted_document(Page& page, void* context, void (*append)(void*, DOM::Document*))
+{
+    for (auto const& navigable : page.hosted_navigables()) {
+        if (auto document = navigable->active_document())
+            append(context, document.ptr());
+    }
 }
 
 u64 web_page_client_id(PageClient const& page_client)

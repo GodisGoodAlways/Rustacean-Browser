@@ -26,7 +26,7 @@ use super::ui_event::{UIEvent, UIEventData};
 use super::wheel_event::WheelEvent;
 use crate::bindings::dom_node::DomNode;
 use crate::bindings::event_target::{CppEventTarget, current_high_resolution_time_of_node_document};
-use crate::bindings::interface::{Ref, allocate, cell_into_abi};
+use crate::bindings::interface::{Ref, allocate};
 use crate::bindings::lent_string::LentUtf16FlyString;
 use crate::bindings::world::on_main_thread;
 use crate::dom::document::window_proxy_of_document;
@@ -37,7 +37,7 @@ use crate::dom::event_target;
 pub(crate) const KEY_MODIFIER_ALT: u32 = 1 << 0;
 pub(crate) const KEY_MODIFIER_CTRL: u32 = 1 << 1;
 pub(crate) const KEY_MODIFIER_SHIFT: u32 = 1 << 2;
-const KEY_MODIFIER_SUPER: u32 = 1 << 3;
+pub(crate) const KEY_MODIFIER_SUPER: u32 = 1 << 3;
 
 /// UIEvents::MouseButton::Primary.
 pub(crate) const PRIMARY_BUTTON: u32 = 1;
@@ -151,7 +151,7 @@ fn mouse_event_modifiers(key_modifiers: u32) -> u16 {
 
 /// The value of the button attribute that stands for a UIEvents::MouseButton.
 /// https://w3c.github.io/pointerevents/#the-button-property
-fn button_code(button: u32) -> i16 {
+pub(crate) fn button_code(button: u32) -> i16 {
     match button {
         0 => -1,
         PRIMARY_BUTTON => 0,
@@ -180,15 +180,15 @@ pub(crate) enum PointerType {
 pub(crate) struct PointerProperties {
     pub(crate) pointer_id: i32,
     pub(crate) pointer_type: PointerType,
-    width: f64,
-    height: f64,
+    pub(crate) width: f64,
+    pub(crate) height: f64,
     pub(crate) pressure: f64,
-    tangential_pressure: f64,
-    tilt_x: i32,
-    tilt_y: i32,
-    twist: i32,
-    altitude_angle: f64,
-    azimuth_angle: f64,
+    pub(crate) tangential_pressure: f64,
+    pub(crate) tilt_x: i32,
+    pub(crate) tilt_y: i32,
+    pub(crate) twist: i32,
+    pub(crate) altitude_angle: f64,
+    pub(crate) azimuth_angle: f64,
 }
 
 impl PointerProperties {
@@ -232,11 +232,7 @@ const DEFAULT_POINTER_EVENT_DATA: PointerEventData = PointerEventData {
 };
 
 /// A mouse event whose attributes but the type have their default values, for WebDriver.
-#[unsafe(no_mangle)]
-pub(crate) extern "C" fn web_ui_events_create_mouse_event(
-    r#type: LentUtf16FlyString<'_>,
-    time_stamp: f64,
-) -> *mut c_void {
+pub(crate) fn create_mouse_event(vm: &Vm, r#type: &Utf16FlyString, time_stamp: f64) -> Ref<MouseEvent> {
     let event = UIEventData {
         r#type: r#type.raw_identity(),
         time_stamp,
@@ -248,9 +244,7 @@ pub(crate) extern "C" fn web_ui_events_create_mouse_event(
     };
     // SAFETY: The caller lends the type for the call, and there is no view.
     let ui_event = unsafe { UIEvent::from_data::<MouseEvent>(EventKind::MouseEvent, &event) };
-    cell_into_abi(allocate(Vm::of_this_thread(), |_| {
-        MouseEvent::new(ui_event, MouseEventData::default())
-    }))
+    allocate(vm, |_| MouseEvent::new(ui_event, MouseEventData::default()))
 }
 
 /// Fires a synthetic pointer event of the type at `target`, an element, while the UIEvents::KeyModifier keys `modifiers`

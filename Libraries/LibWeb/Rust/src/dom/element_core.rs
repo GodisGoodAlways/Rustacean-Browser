@@ -1588,9 +1588,9 @@ impl InstalledStyleField {
     }
 }
 
-/// Where Element::RareData keeps its ElementRareCore, in bytes from its start, right after Node::RareData, whose
-/// WebDriver node ID makes it larger than upstream's, which Element.cpp asserts.
-pub const RARE_DATA_ELEMENT_CORE_OFFSET: usize = 48;
+/// Where Element::RareData keeps its ElementRareCore, in bytes from its start, right after Node::RareData, which
+/// Element.cpp asserts.
+pub const RARE_DATA_ELEMENT_CORE_OFFSET: usize = 40;
 
 /// The state that few elements have, which C++ embeds in Element::RareData and visits.
 #[repr(C)]

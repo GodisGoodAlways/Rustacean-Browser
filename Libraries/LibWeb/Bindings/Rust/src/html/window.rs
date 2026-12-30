@@ -1259,6 +1259,11 @@ fn window_cell(this: &DomEventTarget) -> *mut c_void {
     core::ptr::from_ref(this.cell()).cast_mut().cast()
 }
 
+/// The scrollX and the scrollY of the window.
+pub(crate) fn scroll_offset_of(window: &CppWindow) -> (f64, f64) {
+    let state = window.state();
+    (state.scroll_x(), state.scroll_y())
+}
 /// https://drafts.csswg.org/cssom-view/#dom-window-innerwidth
 pub(crate) fn inner_width(this: &DomEventTarget, cx: &BrandedCallContext<'_>) -> WebIdlResult<i32> {
     let window = window_state(this);
