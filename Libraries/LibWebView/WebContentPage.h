@@ -27,7 +27,6 @@
 #include <LibWebCommon/Page/PageId.h>
 #include <LibWebCommon/PermissionsPolicy/PermissionsPolicy.h>
 #include <LibWebCommon/StorageAPI/StorageEndpoint.h>
-#include <LibWebView/AuthenticatorManager.h>
 #include <LibWebView/CaptureAuthorizer.h>
 #include <LibWebView/Export.h>
 #include <LibWebView/Forward.h>
@@ -586,35 +585,8 @@ private:
     WeakPtr<CanonicalTraversable> m_traversable;
     bool m_is_open { true };
 
-    // The requests of the page that a WebAuthn ceremony runs for, each with what takes it back and with the timer
-    // that ends it.
-    struct ActiveWebAuthenticationRequest {
-        NonnullRefPtr<AuthenticatorManager::CeremonyCancellation> cancellation;
-        RefPtr<Core::Timer> lifetime_timer;
-    };
-    HashMap<u64, ActiveWebAuthenticationRequest> m_active_web_authentication_requests;
     HashMap<u64, Function<void(bool)>> m_text_directive_user_activation_takers;
     u64 m_next_text_directive_user_activation_request_id { 0 };
-    enum class WebAuthenticationCeremony : u8 {
-        MakeCredential,
-        GetAssertion,
-        // NB: A request with conditional mediation waits for the user to come to it, for as long as that takes.
-        GetAssertionWithConditionalMediation,
-    };
-    NonnullRefPtr<AuthenticatorManager::CeremonyCancellation> start_web_authentication_request(u64 request_id, WebAuthenticationCeremony, Optional<u32> timeout);
-    void end_web_authentication_request(u64 request_id);
-    // https://w3c.github.io/webauthn/#GetAssn-ConditionalMediation-Interact-FormControl
-    // The request with conditional mediation, which waits for the user to use a form control with the "webauthn"
-    // autofill detail token.
-    struct ConditionalGetAssertionRequest {
-        u64 request_id { 0 };
-        Web::HTML::CrossProcessId document_id;
-        Web::WebAuthentication::GetAssertionRequest request;
-        bool is_asking_user { false };
-    };
-    // NB: A document has one, and a page can host more than one document.
-    Vector<ConditionalGetAssertionRequest> m_conditional_get_assertion_requests;
-    void run_get_assertion(u64 request_id, Web::HTML::CrossProcessId document_id, Web::WebAuthentication::GetAssertionRequest);
     RefPtr<WebUI> m_web_ui;
     Audio::Audibility m_audibility { Audio::Audibility::Inaudible };
     RefPtr<SharedSystemSleepInhibitor> m_system_sleep_inhibitor;
