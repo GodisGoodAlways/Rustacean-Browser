@@ -17,13 +17,13 @@ mod rust_panic;
 mod ffi_test_stubs;
 
 pub mod content_security_policy;
-pub mod download_filename;
 pub mod fetch;
 pub mod ffi_bytes;
 pub mod high_resolution_time;
 pub mod html;
 pub mod indexed_db;
 pub mod infra;
+pub mod loader;
 pub mod mime_sniff;
 pub mod permissions_policy;
 pub mod site_compatibility;

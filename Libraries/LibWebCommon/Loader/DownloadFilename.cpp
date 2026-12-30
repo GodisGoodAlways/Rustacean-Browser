@@ -4,7 +4,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <AK/LexicalPath.h>
 #include <AK/String.h>
 #include <LibHTTP/ContentDisposition.h>
 #include <LibHTTP/HeaderList.h>
@@ -15,39 +14,16 @@
 
 namespace Web {
 
-static void set_string_from_ffi(void* ctx, ReadonlyBytes bytes)
-{
-    *static_cast<String*>(ctx) = String::from_utf8_without_validation(bytes);
-}
-
-static void set_byte_string_from_ffi(void* ctx, ReadonlyBytes bytes)
-{
-    *static_cast<ByteString*>(ctx) = ByteString { bytes };
-}
-
-ByteString truncate_filename_to_byte_length(ByteString filename, size_t maximum_byte_length)
-{
-    auto length = FFI::web_common_truncate_filename_to_byte_length(filename.bytes(), maximum_byte_length);
-    return filename.substring(0, length);
-}
-
 String sanitize_suggested_download_filename(StringView filename)
 {
     // NB: The filename may come from raw header bytes or percent-decoding, so it is not necessarily valid UTF-8.
     auto valid_filename = String::from_utf8_with_replacement_character(filename, String::WithBOMHandling::No);
 
-    auto basename = LexicalPath::basename(valid_filename.to_byte_string());
-    String result;
-    FFI::web_common_sanitize_download_filename(basename.bytes(), &result, set_string_from_ffi);
-    return result;
-}
-
-ByteString numbered_download_filename(ByteString const& filename, u64 index)
-{
-    auto lexical_filename = LexicalPath { filename };
-    ByteString result;
-    FFI::web_common_numbered_download_filename(lexical_filename.title().bytes(), lexical_filename.extension().bytes(), index, &result, set_byte_string_from_ffi);
-    return result;
+    String sanitized;
+    FFI::loader_sanitize_download_filename(valid_filename.bytes(), &sanitized, [](void* ctx, ReadonlyBytes bytes) {
+        *static_cast<String*>(ctx) = MUST(String::from_utf8(bytes));
+    });
+    return sanitized;
 }
 
 // https://html.spec.whatwg.org/multipage/links.html#getting-the-suggested-filename

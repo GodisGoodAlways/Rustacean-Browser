@@ -92,8 +92,6 @@ set(TEST_SOURCES
     TestAutocompleteRanker.cpp
     TestCanonicalBrowsingContextGroup.cpp
     TestCookieJar.cpp
-    TestCrashReportDiagnostics.cpp
-    TestDownloadSegmentation.cpp
     TestDownloadStore.cpp
     TestExtension.cpp
     TestExtensionNewTab.cpp
@@ -154,7 +152,7 @@ if (LINUX)
 endif()
 
 if (WIN32)
-    list(APPEND TEST_SOURCES TestCrashReportStore.cpp TestCrashReportWindows.cpp TestHTTPAuthentication.cpp)
+    list(APPEND TEST_SOURCES TestCrashReport.cpp TestCrashReportStore.cpp TestCrashReportWindows.cpp TestFileDownloader.cpp TestHTTPAuthentication.cpp)
 
     add_dependencies(TestLibWebView TestLibCoreCrashHandlerChild)
 endif()
