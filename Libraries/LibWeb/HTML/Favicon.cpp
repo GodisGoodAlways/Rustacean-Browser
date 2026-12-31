@@ -90,6 +90,10 @@ NonnullRefPtr<Core::Promise<GC::Root<Favicon>>> Favicon::decode(ReadonlyBytes fa
 {
     auto promise = Core::Promise<GC::Root<Favicon>>::construct();
 
+    // NB: An empty icon, such as the one in <link rel="icon" href="data:,">, has no data to decode.
+    if (favicon_data.is_empty())
+        return Core::Promise<GC::Root<Favicon>>::rejected(Error::from_string_literal("Empty favicon"));
+
     auto is_svg_icon = (mime_type.has_value() && mime_type.value().essence() == "image/svg+xml"sv) || response_url.basename().ends_with(".svg"sv);
 
     if (is_svg_icon) {
