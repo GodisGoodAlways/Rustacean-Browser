@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <AK/Array.h>
 #include <AK/LexicalPath.h>
 #include <AK/Platform.h>
 #include <AK/Random.h>
@@ -32,6 +33,24 @@ static ErrorOr<Core::Process> launch_process(StringView application, ReadonlySpa
     for (auto const& path : paths) {
         auto path_view = path.view();
         result = Core::Process::spawn(path_view, arguments);
+        if (!result.is_error())
+            break;
+    }
+    return result;
+}
+
+static ErrorOr<Core::Process> launch_browser(ReadonlySpan<ByteString> arguments)
+{
+    // NB: The Windows package keeps the engine in rustacean-engine.exe, next to the Rust UI in rustacean.exe. A
+    //     Windows build tree names the engine rustacean.exe, so it is tried if the installed name cannot start.
+#if defined(AK_OS_WINDOWS)
+    static constexpr Array<StringView, 2> application_names = { "rustacean-engine"sv, "rustacean"sv };
+#else
+    static constexpr Array<StringView, 1> application_names = { "rustacean"sv };
+#endif
+    ErrorOr<Core::Process> result = Error::from_string_literal("All paths failed to launch");
+    for (auto application : application_names) {
+        result = launch_process(application, arguments);
         if (!result.is_error())
             break;
     }
@@ -211,7 +230,7 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
 
         auto launch_browser_callback = [&](ByteString const& webdriver_endpoint, bool headless, Optional<ByteString> const& proxy_autoconfig_url) {
             auto arguments = create_arguments(webdriver_endpoint, profile_name, profile_path, headless, expose_experimental_interfaces, expose_internals_object, force_cpu_painting, disable_sandbox, debug_process, default_time_zone, resource_substitution_map_path, proxy_autoconfig_url);
-            return launch_process("ladybird"sv, arguments.span());
+            return launch_browser(arguments.span());
         };
 
         auto maybe_client = WebDriver::Client::try_create(maybe_buffered_socket.release_value(), move(launch_browser_callback));
