@@ -68,8 +68,10 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
 
     auto& event_loop = Core::EventLoop::initialize_for_current_thread();
 
+#if !defined(AK_OS_ANDROID)
     if (!disable_sandbox)
         TRY(ImageDecoder::apply_sandbox(mach_server_name));
+#endif
 
     if (auto result = image_decoder_initialize(mach_server_name.bytes()); result != 0)
         return result;

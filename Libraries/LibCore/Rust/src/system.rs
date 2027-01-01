@@ -10,7 +10,7 @@ use std::io;
 use std::os::fd::{FromRawFd, OwnedFd};
 
 /// Creates a file that only its descriptors keep alive, to share memory through.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "android"))]
 pub fn create_anonymous_file() -> io::Result<OwnedFd> {
     // NB: memfd_create() reads a NUL-terminated name and returns a new descriptor.
     let fd = unsafe { libc::memfd_create(c"".as_ptr(), libc::MFD_CLOEXEC | libc::MFD_ALLOW_SEALING) };
@@ -22,13 +22,13 @@ pub fn create_anonymous_file() -> io::Result<OwnedFd> {
 }
 
 /// Creates a file that only its descriptors keep alive, to share memory through.
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", target_os = "android")))]
 pub fn create_anonymous_file() -> io::Result<OwnedFd> {
     with_new_shared_memory_object(|_, file| Ok(file))
 }
 
 /// Calls the function with a new shared memory object, which has its name only until the function returns.
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", target_os = "android")))]
 pub(crate) fn with_new_shared_memory_object(
     use_object: impl FnOnce(&std::ffi::CStr, OwnedFd) -> io::Result<OwnedFd>,
 ) -> io::Result<OwnedFd> {

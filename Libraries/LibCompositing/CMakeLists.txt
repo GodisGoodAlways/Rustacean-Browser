@@ -54,7 +54,6 @@ add_dependencies(LibCompositing libmedia_vocabulary_headers-ffi-headers)
 target_link_libraries(LibCompositing PUBLIC LibWebCommon)
 target_link_libraries(LibCompositing PRIVATE LibCore LibGfx LibIPC libcompositing_rust)
 
-get_target_property(_libcompositing_rust_lib libcompositing_rust IMPORTED_LOCATION)
 if ((LINUX OR BSD) AND BUILD_SHARED_LIBS)
     # The crate is an implementation detail of this library, and LibWeb carries its own copy of the
     # same entry points. Keep the crate's symbols, including its copy of the Rust standard library,
@@ -63,21 +62,7 @@ if ((LINUX OR BSD) AND BUILD_SHARED_LIBS)
     target_link_options(LibCompositing PRIVATE LINKER:--exclude-libs=liblibcompositing_rust.a)
 endif()
 
-# MSVC-style linkers resolve the circular references between this library and its crate without a merged archive.
-if(NOT BUILD_SHARED_LIBS AND NOT MSVC)
-    add_custom_command(TARGET LibCompositing POST_BUILD
-        COMMAND ${CMAKE_AR} -x $<TARGET_FILE:libcompositing_rust>
-        COMMAND ${CMAKE_AR} -qS $<TARGET_FILE:LibCompositing> *.o
-        COMMAND ${CMAKE_RANLIB} $<TARGET_FILE:LibCompositing>
-        COMMAND ${CMAKE_COMMAND} -E remove -f *.o
-        WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/rust_merge_tmp
-        COMMENT "Merging Rust archive into LibCompositing"
-    )
-    file(MAKE_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/rust_merge_tmp)
-
-    # POST_BUILD steps don't track inputs, so the bridge files depend on the Rust archive: when it
-    # changes, LibCompositing re-archives and the merge picks up the fresh objects.
-    foreach(bridge IN ITEMS DisplayList/RegisteredImageFrames.cpp Scrolling/SmoothScrollAnimation.cpp)
-        set_property(SOURCE ${bridge} APPEND PROPERTY OBJECT_DEPENDS ${_libcompositing_rust_lib})
-    endforeach()
-endif()
+merge_rust_crate_archive(LibCompositing libcompositing_rust
+    DisplayList/RegisteredImageFrames.cpp
+    Scrolling/SmoothScrollAnimation.cpp
+)

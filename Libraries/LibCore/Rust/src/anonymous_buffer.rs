@@ -259,7 +259,7 @@ mod platform {
 
     // Written through the descriptor: the write seal fails with EBUSY while any process maps the memory writable, which
     // a helper forked by the main thread would do until it execs.
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "android"))]
     pub fn create_immutable_shared_memory(bytes: &[u8]) -> io::Result<OwnedFd> {
         use std::io::Write;
 
@@ -275,7 +275,7 @@ mod platform {
 
     // Without file seals, hand out a descriptor that was opened read-only, so that a helper cannot map the data writable
     // and change it for every other process that uses it. Fill the object through a descriptor that nobody else sees.
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(any(target_os = "linux", target_os = "android")))]
     pub fn create_immutable_shared_memory(bytes: &[u8]) -> io::Result<OwnedFd> {
         use std::os::fd::FromRawFd;
 
@@ -306,7 +306,7 @@ mod platform {
 
     pub fn map(file: &OwnedFd, size: usize, access: Access) -> io::Result<NonNull<u8>> {
         // Sealed first, or the holder could shrink it after the check.
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "android"))]
         {
             // SAFETY: F_GET_SEALS only reads the seals of the open file.
             let seals = unsafe { libc::fcntl(file.as_raw_fd(), libc::F_GET_SEALS) };

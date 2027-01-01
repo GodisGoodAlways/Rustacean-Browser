@@ -380,6 +380,41 @@ function(build_rust_binary)
     endif()
 endfunction()
 
+# merge_rust_crate_archive(target crate)
+#
+# Merges the static archive of crate into the static archive of target, for libraries whose C++ and Rust code call each
+# other. MSVC-style linkers resolve the circular references without a merged archive.
+function(merge_rust_crate_archive target crate)
+    if(BUILD_SHARED_LIBS OR MSVC)
+        return()
+    endif()
+
+    set(merge_dir "${CMAKE_CURRENT_BINARY_DIR}/rust_merge_tmp")
+    file(MAKE_DIRECTORY "${merge_dir}")
+
+    # Start from an empty directory so objects left by an interrupted merge can never be appended again.
+    add_custom_command(TARGET ${target} PRE_LINK
+        COMMAND ${CMAKE_COMMAND} -E remove_directory "${merge_dir}"
+        COMMAND ${CMAKE_COMMAND} -E make_directory "${merge_dir}"
+    )
+    add_custom_command(TARGET ${target} POST_BUILD
+        COMMAND ${CMAKE_AR} -x $<TARGET_FILE:${crate}>
+        COMMAND ${CMAKE_AR} -qS $<TARGET_FILE:${target}> *.o
+        COMMAND ${CMAKE_RANLIB} $<TARGET_FILE:${target}>
+        COMMAND ${CMAKE_COMMAND} "-DRUST_MERGE_DIR=${merge_dir}"
+            -P "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/remove_rust_merge_objects.cmake"
+        WORKING_DIRECTORY "${merge_dir}"
+        COMMENT "Merging Rust archive into ${target}"
+    )
+
+    # POST_BUILD steps don't track inputs, so the bridge files depend on the Rust archive: when it changes, the target
+    # re-archives and the merge picks up the fresh objects.
+    get_target_property(rust_archive ${crate} IMPORTED_LOCATION)
+    foreach(bridge IN LISTS ARGN)
+        set_property(SOURCE ${bridge} APPEND PROPERTY OBJECT_DEPENDS ${rust_archive})
+    endforeach()
+endfunction()
+
 function(test_rust_crate)
     cmake_parse_arguments(PARSE_ARGV 0 ARG "WITHOUT_UNREACHED_CXX_SYMBOLS" "MANIFEST_PATH;CRATE_NAME" "ENVIRONMENT;IMPORT_LIBRARIES")
     _rust_crate_common_setup(

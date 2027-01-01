@@ -116,9 +116,12 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
-#include <io.h>
-#include <fcntl.h>
 #include <thread>
+
+#if defined(AK_OS_WINDOWS)
+#    include <fcntl.h>
+#    include <io.h>
+#endif
 
 namespace Ladybird {
 
@@ -984,8 +987,8 @@ static void handle_command(Bridge& bridge, u8 type, ReadonlySpan<u8> payload)
             auto now = MonotonicTime::now();
             auto is_double_click = bridge.last_click_time.has_value()
                 && (now - *bridge.last_click_time) < AK::Duration::from_milliseconds(500)
-                && std::abs(position.x() - bridge.last_click_position.x()) < 5 * dpr
-                && std::abs(position.y() - bridge.last_click_position.y()) < 5 * dpr
+                && std::abs((position.x() - bridge.last_click_position.x()).value()) < 5 * dpr
+                && std::abs((position.y() - bridge.last_click_position.y()).value()) < 5 * dpr
                 && button == Web::UIEvents::MouseButton::Primary;
             if (is_double_click)
                 ++bridge.click_count;
@@ -1555,8 +1558,10 @@ static Hub::View::InitialState make_initial_state(Bridge const& bridge)
 ErrorOr<int> run_rust_ui_bridge(Application& application)
 {
     // The pipe to the UI is binary.
+#if defined(AK_OS_WINDOWS)
     _setmode(_fileno(stdin), _O_BINARY);
     _setmode(_fileno(stdout), _O_BINARY);
+#endif
     setvbuf(stdout, nullptr, _IONBF, 0);
 
     static Bridge bridge;

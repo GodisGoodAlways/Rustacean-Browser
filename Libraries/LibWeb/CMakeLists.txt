@@ -454,6 +454,11 @@ set(GENERATED_SOURCES
 )
 
 ladybird_lib(LibWeb web EXPLICIT_SYMBOL_EXPORT)
+if (ANDROID OR (LINUX AND CMAKE_CXX_COMPILER_ID MATCHES "Clang"))
+    # The C++ side of the Rust FFI shims are extern "C" definitions without C++ headers, and NDK Clang and Linux Clang
+    # warn on each.
+    target_compile_options(LibWeb PRIVATE -Wno-missing-prototypes)
+endif()
 # LibJS's C++ API is part of this library, over the Rust runtime that the library's crate builds below
 # (Libraries/LibJS/CMakeLists.txt). The API's objects export JS_API, and so does the library's own code that includes
 # LibJS's headers.
@@ -696,31 +701,14 @@ test_rust_crate(MANIFEST_PATH Rust/Cargo.toml CRATE_NAME libweb_rust IMPORT_LIBR
 test_rust_crate(MANIFEST_PATH WebAudio/Rust/Cargo.toml CRATE_NAME libweb_webaudio IMPORT_LIBRARIES AK LibCore LibIPC LibUnicode LibURL WITHOUT_UNREACHED_CXX_SYMBOLS)
 
 target_link_libraries(LibWeb PRIVATE libweb_bindings_rust)
-get_target_property(_libweb_rust_lib libweb_bindings_rust IMPORTED_LOCATION)
 
-# MSVC-style linkers resolve the circular references between this library and its crate without a merged archive.
-if(NOT BUILD_SHARED_LIBS AND NOT MSVC)
-    add_custom_command(TARGET LibWeb POST_BUILD
-        COMMAND ${CMAKE_AR} -x $<TARGET_FILE:libweb_bindings_rust>
-        COMMAND ${CMAKE_AR} -qS $<TARGET_FILE:LibWeb> *.o
-        COMMAND ${CMAKE_RANLIB} $<TARGET_FILE:LibWeb>
-        COMMAND ${CMAKE_COMMAND} -E remove -f *.o
-        WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/rust_merge_tmp
-        COMMENT "Merging Rust archive into LibWeb"
-    )
-    file(MAKE_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/rust_merge_tmp)
-
-    # POST_BUILD steps don't track inputs, so when a Rust archive changes
-    # ninja leaves liblagom-web.a alone and the merged archive ends up with
-    # stale Rust objects. Force the C++ FFI bridge files to depend on the
-    # Rust archives: when they change, LibWeb re-archives, and POST_BUILD
-    # re-merges the fresh Rust objects.
-    set_property(SOURCE CSS/Parser/RustSyntaxParsing.cpp APPEND PROPERTY OBJECT_DEPENDS ${_libweb_rust_lib})
-    set_property(SOURCE HTML/Parser/HTMLEncodingDetection.cpp APPEND PROPERTY OBJECT_DEPENDS ${_libweb_rust_lib})
-    set_property(SOURCE Layout/LayoutRustBridge.cpp APPEND PROPERTY OBJECT_DEPENDS ${_libweb_rust_lib})
-    set_property(SOURCE Layout/UpdateLayout.cpp APPEND PROPERTY OBJECT_DEPENDS ${_libweb_rust_lib})
-    set_property(SOURCE Painting/PaintingRustBridge.cpp APPEND PROPERTY OBJECT_DEPENDS ${_libweb_rust_lib})
-endif()
+merge_rust_crate_archive(LibWeb libweb_bindings_rust
+    CSS/Parser/RustSyntaxParsing.cpp
+    HTML/Parser/HTMLEncodingDetection.cpp
+    Layout/LayoutRustBridge.cpp
+    Layout/UpdateLayout.cpp
+    Painting/PaintingRustBridge.cpp
+)
 
 if (HAS_FONTCONFIG)
     target_link_libraries(LibWeb PRIVATE Fontconfig::Fontconfig)
